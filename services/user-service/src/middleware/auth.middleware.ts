@@ -16,17 +16,6 @@ export class AuthMiddleware implements NestMiddleware {
   private readonly logger = new Logger(AuthMiddleware.name);
 
   async use(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
-    // Fast path: API Gateway forwarded headers
-    const gwUserId = req.headers["x-user-id"] as string;
-    if (gwUserId) {
-      req.user = {
-        id: gwUserId,
-        email: (req.headers["x-user-email"] as string) || "",
-        role: (req.headers["x-user-role"] as string) || "",
-      };
-      return next();
-    }
-
     const authHeader = req.headers["authorization"];
     if (!authHeader || !authHeader.startsWith("Bearer ")) {
       throw new UnauthorizedException("Missing or malformed Authorization header");
@@ -45,6 +34,7 @@ export class AuthMiddleware implements NestMiddleware {
       );
 
       req.user = response.data.user;
+      req.headers["x-user-id"] = req.user?.id;
       next();
     } catch (error: any) {
       this.logger.warn(`Auth validation failed: ${error?.response?.data?.message || error.message}`);

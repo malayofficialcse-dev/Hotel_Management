@@ -3,6 +3,7 @@ import { Server as SocketIOServer, type Socket } from "socket.io";
 import * as amqp from "amqplib";
 import { HousekeepingTaskModel } from "../models/housekeeping-task.model.js";
 import mongoose from "mongoose";
+import axios from "axios";
 
 const RABBITMQ_URL = process.env.RABBITMQ_URL || "amqp://localhost:5672";
 const EXCHANGE = "hotel_events";
@@ -48,14 +49,34 @@ export async function attachWebSocketGateway(httpServer: HttpServer): Promise<So
     transports: ["websocket", "polling"],
   });
 
+  io.use(async (socket, next) => {
+    const token = socket.handshake.auth?.token;
+    if (typeof token !== "string" || !token) return next(new Error("Authentication required"));
+    try {
+      const response = await axios.post(
+        `${(process.env.AUTH_SERVICE_URL || "http://localhost:8001").replace(/\/$/, "")}/internal/auth/validate`,
+        { token },
+        { timeout: 4000 },
+      );
+      const user = response.data?.user;
+      if (!response.data?.valid || !user?.id || !user?.role) return next(new Error("Invalid token"));
+      socket.data.user = user;
+      next();
+    } catch {
+      next(new Error("Invalid token"));
+    }
+  });
+
   io.on("connection", (socket: Socket) => {
-    console.log(`[WS Gateway] Client connected: ${socket.id}`);
+    const user = socket.data.user as { id: string; role: string; hotelId?: string };
+    if (["ADMIN", "SUPER_ADMIN"].includes(user.role.toUpperCase())) socket.join("staff:global");
 
     // Client joins a hotel-scoped room to receive targeted updates
     socket.on("join:hotel", (hotelId: string) => {
       if (typeof hotelId === "string" && hotelId.trim()) {
+        const role = user.role.toUpperCase();
+        if (role !== "ADMIN" && (!user.hotelId || user.hotelId !== hotelId.trim())) return;
         socket.join(`hotel:${hotelId.trim()}`);
-        console.log(`[WS Gateway] ${socket.id} joined hotel:${hotelId.trim()}`);
       }
     });
 
@@ -72,7 +93,12 @@ export async function attachWebSocketGateway(httpServer: HttpServer): Promise<So
       updatedBy?: string;
     }) => {
       try {
+        const role = user.role.toUpperCase();
+        if (role === "CUSTOMER" || !["ADMIN", "HOTEL_STAFF", "STAFF", "MANAGER", "HOUSEKEEPING"].includes(role)) return;
         if (!mongoose.isValidObjectId(payload.taskId)) return;
+
+        const existing = await HousekeepingTaskModel.findById(payload.taskId).select("hotelId").lean();
+        if (!existing || (role !== "ADMIN" && existing.hotelId !== user.hotelId)) return;
 
         const allowedStatuses = ["DIRTY", "IN_PROGRESS", "CLEAN", "INSPECTED", "MAINTENANCE"];
         if (!allowedStatuses.includes(payload.newStatus)) return;
@@ -81,7 +107,7 @@ export async function attachWebSocketGateway(httpServer: HttpServer): Promise<So
         if (payload.newStatus === "CLEAN" || payload.newStatus === "INSPECTED") {
           updateData.completedAt = new Date();
         }
-        if (payload.updatedBy) updateData.inspectedBy = payload.updatedBy;
+        updateData.inspectedBy = user.id;
 
         const updated = await HousekeepingTaskModel.findByIdAndUpdate(
           payload.taskId,
@@ -102,14 +128,14 @@ export async function attachWebSocketGateway(httpServer: HttpServer): Promise<So
           bookingReference: updated.bookingReference,
           assignedTo: updated.assignedTo,
           taskType: updated.taskType,
-          updatedBy: payload.updatedBy,
+          updatedBy: user.id,
           timestamp: new Date().toISOString(),
         };
 
         // Broadcast to all clients in that hotel's room
         io?.to(`hotel:${updated.hotelId}`).emit("room:status_changed", event);
         // Also broadcast globally for supervisors watching all hotels
-        io?.emit("room:status_changed_global", event);
+        io?.to("staff:global").emit("room:status_changed_global", event);
 
         // Publish to RabbitMQ for downstream services
         publishToRabbitMQ("room.status_changed", event);
@@ -263,8 +289,8 @@ async function handleRabbitMQEvent(routingKey: string, body: Record<string, unkn
       };
 
       io?.to(`hotel:${hotelId}`).emit("room:status_changed", event);
-      io?.emit("room:status_changed_global", event);
-      io?.emit("room:checkout_alert", event);
+      io?.to("staff:global").emit("room:status_changed_global", event);
+      io?.to("staff:global").emit("room:checkout_alert", event);
       break;
     }
 
@@ -285,7 +311,7 @@ async function handleRabbitMQEvent(routingKey: string, body: Record<string, unkn
       };
 
       io?.to(`hotel:${hotelId}`).emit("room:status_changed", event);
-      io?.emit("room:status_changed_global", event);
+      io?.to("staff:global").emit("room:status_changed_global", event);
       break;
     }
 
@@ -303,7 +329,7 @@ async function handleRabbitMQEvent(routingKey: string, body: Record<string, unkn
       };
 
       io?.to(`hotel:${hotelId}`).emit("room:status_changed", event);
-      io?.emit("room:status_changed_global", event);
+      io?.to("staff:global").emit("room:status_changed_global", event);
       break;
     }
 
@@ -324,7 +350,7 @@ async function handleRabbitMQEvent(routingKey: string, body: Record<string, unkn
       };
 
       io?.to(`hotel:${hotelId}`).emit("room:status_changed", event);
-      io?.emit("room:status_changed_global", event);
+      io?.to("staff:global").emit("room:status_changed_global", event);
       break;
     }
 
@@ -342,5 +368,5 @@ export function getSocketIOServer(): SocketIOServer | null {
 export function emitRoomStatusChange(event: RoomStatusEvent): void {
   if (!io) return;
   io.to(`hotel:${event.hotelId}`).emit("room:status_changed", event);
-  io.emit("room:status_changed_global", event);
+  io.to("staff:global").emit("room:status_changed_global", event);
 }

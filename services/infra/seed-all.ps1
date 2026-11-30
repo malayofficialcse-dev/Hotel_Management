@@ -10,11 +10,12 @@ param(
     [string]$PostgresHost = "localhost",
     [int]$PostgresPort = 55432,
     [string]$PostgresUser = "postgres",
-    [string]$PostgresPassword = "postgrespassword",
+    [string]$PostgresPassword = $env:POSTGRES_PASSWORD,
     [string]$MongoUri = "mongodb://localhost:27017"
 )
 
 $ErrorActionPreference = "Continue"
+if ([string]::IsNullOrWhiteSpace($PostgresPassword)) { throw "Set POSTGRES_PASSWORD before running the database seeder." }
 
 Write-Host ""
 Write-Host "=================================================================" -ForegroundColor Cyan

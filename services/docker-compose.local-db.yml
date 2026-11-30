@@ -1,4 +1,4 @@
-﻿version: "3.9"
+version: "3.9"
 
 # =============================================================
 # StayEase Services - Docker Compose with Local Databases
@@ -7,7 +7,7 @@
 # =============================================================
 
 services:
-  # â”€â”€ In-Memory Cache & Message Broker â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  # ── In-Memory Cache & Message Broker ─────────────────────────
   redis:
     image: redis:7-alpine
     container_name: stayease-redis
@@ -23,10 +23,10 @@ services:
       - "5672:5672"
       - "15672:15672"
     environment:
-      RABBITMQ_DEFAULT_USER: hotel_admin
-      RABBITMQ_DEFAULT_PASS: hotel_rabbit_pass
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:?Set_RABBITMQ_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?Set_RABBITMQ_PASSWORD}
 
-  # â”€â”€ API Gateway (NestJS :8000) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  # ── API Gateway (NestJS :8000) ───────────────────────────────
   api-gateway:
     build:
       context: ..
@@ -38,7 +38,7 @@ services:
       - "host.docker.internal:host-gateway"
     environment:
       PORT: 8000
-      JWT_ACCESS_SECRET: hotel-jwt-secret-key-2026
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?Set_JWT_ACCESS_SECRET}
       CLIENT_URL: http://localhost:3000
       AUTH_SERVICE_URL: http://host.docker.internal:8001
       USER_SERVICE_URL: http://user-service:8002
@@ -56,7 +56,7 @@ services:
       - operations-service
       - booking-service
 
-  # â”€â”€ 1. Auth Service (NestJS + Local PostgreSQL :8001) â”€â”€â”€â”€â”€â”€â”€â”€
+  # ── 1. Auth Service (NestJS + Local PostgreSQL :8001) ────────
   auth-service:
     build: ./auth-service
     container_name: stayease-auth-service
@@ -68,11 +68,11 @@ services:
       PORT: 8001
       DATABASE_URL: ${DATABASE_URL}
       EMPLOYEE_SERVICE_URL: http://operations-service:8020
-      JWT_ACCESS_SECRET: hotel-jwt-access-secret-2026
-      JWT_REFRESH_SECRET: hotel-jwt-refresh-secret-2026
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?Set_JWT_ACCESS_SECRET}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?Set_JWT_REFRESH_SECRET}
       REDIS_URL: redis://redis:6379
 
-  # â”€â”€ 2. User Service (NestJS + Local PostgreSQL :8002) â”€â”€â”€â”€â”€â”€â”€â”€
+  # ── 2. User Service (NestJS + Local PostgreSQL :8002) ────────
   user-service:
     build: ./user-service
     container_name: stayease-user-service
@@ -105,7 +105,7 @@ services:
       REVIEW_MONGODB_URI: mongodb://host.docker.internal:27017/hotel_reviews
       AUTH_SERVICE_URL: http://auth-service:8001
       BOOKING_SERVICE_URL: http://booking-service:8005
-      RABBITMQ_URL: amqp://hotel_admin:hotel_rabbit_pass@rabbitmq:5672
+      RABBITMQ_URL: ${RABBITMQ_URL:?Set_RABBITMQ_URL}
       CLIENT_URL: http://localhost:3000
   booking-service:
     build: ./booking-service
@@ -121,7 +121,7 @@ services:
       GRPC_PORT: 50051
       DATABASE_URL: ${DATABASE_URL}
       REDIS_URL: redis://redis:6379
-      RABBITMQ_URL: amqp://hotel_admin:hotel_rabbit_pass@rabbitmq:5672
+      RABBITMQ_URL: ${RABBITMQ_URL:?Set_RABBITMQ_URL}
       HOTEL_SERVICE_URL: http://host.docker.internal:8020
       ROOM_SERVICE_URL: http://host.docker.internal:8020
       AUTH_SERVICE_URL: http://host.docker.internal:8001
@@ -130,7 +130,7 @@ services:
       - redis
       - rabbitmq
 
-  # â”€â”€ 6. Payment Service (NestJS + Local PostgreSQL :8006) â”€â”€â”€â”€â”€
+  # ── 6. Payment Service (NestJS + Local PostgreSQL :8006) ─────
   payment-service:
     build: ./payment-service
     container_name: stayease-payment-service
@@ -141,10 +141,10 @@ services:
     environment:
       PORT: 8006
       DATABASE_URL: ${DATABASE_URL}
-      RABBITMQ_URL: amqp://hotel_admin:hotel_rabbit_pass@rabbitmq:5672
+      RABBITMQ_URL: ${RABBITMQ_URL:?Set_RABBITMQ_URL}
       BOOKING_SERVICE_URL: http://booking-service:8005
       AUTH_SERVICE_URL: http://host.docker.internal:8001
-      STRIPE_SECRET_KEY: sk_test_mock_stripe_key
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:?Set_STRIPE_SECRET_KEY}
     depends_on:
       - rabbitmq
 
@@ -161,13 +161,13 @@ services:
     environment:
       PORT: 8010
       GRPC_PORT: 50052
-      RABBITMQ_URL: amqp://hotel_admin:hotel_rabbit_pass@rabbitmq:5672
+      RABBITMQ_URL: ${RABBITMQ_URL:?Set_RABBITMQ_URL}
       DATABASE_URL: ${DATABASE_URL}
       MONGODB_URI: mongodb://host.docker.internal:27017/hotel_notifications
     depends_on:
       - rabbitmq
 
-  # â”€â”€ 11. Analytics Service (Go + Local PostgreSQL :8011) â”€â”€â”€â”€â”€â”€
+  # ── 11. Analytics Service (Go + Local PostgreSQL :8011) ──────
   analytics-service:
     build: ./analytics-service
     container_name: stayease-analytics-service
@@ -179,7 +179,7 @@ services:
       PORT: 8011
       DATABASE_URL: ${DATABASE_URL}
       REDIS_URL: redis://redis:6379
-      RABBITMQ_URL: amqp://hotel_admin:hotel_rabbit_pass@rabbitmq:5672
+      RABBITMQ_URL: ${RABBITMQ_URL:?Set_RABBITMQ_URL}
     depends_on:
       - redis
       - rabbitmq

@@ -22,13 +22,7 @@ func Load() *Config {
 		grpcPort = "50052"
 	}
 	rabbitURL := os.Getenv("RABBITMQ_URL")
-	if rabbitURL == "" {
-		rabbitURL = "amqp://hotel_admin:hotel_rabbit_pass@localhost:5672"
-	}
 	dbURL := os.Getenv("DATABASE_URL")
-	if dbURL == "" {
-		dbURL = "postgres://postgres:postgrespassword@localhost:5432/hotel_notifications_db?sslmode=disable"
-	}
 	mongoURI := os.Getenv("MONGODB_URI")
 	if mongoURI == "" {
 		mongoURI = "mongodb://localhost:27017/hotel_notifications"

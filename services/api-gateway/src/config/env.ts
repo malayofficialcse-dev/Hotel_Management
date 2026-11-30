@@ -4,7 +4,7 @@ dotenv.config();
 export const env = {
   PORT: parseInt(process.env.PORT || '8000', 10),
   NODE_ENV: process.env.NODE_ENV || 'development',
-  JWT_ACCESS_SECRET: process.env.JWT_ACCESS_SECRET || 'hotel-jwt-secret-key-2026',
+  JWT_ACCESS_SECRET: process.env.JWT_ACCESS_SECRET || '',
   CLIENT_URL: process.env.CLIENT_URL || 'http://localhost:3000',
 
   AUTH_SERVICE_URL: process.env.AUTH_SERVICE_URL || 'http://localhost:8001',

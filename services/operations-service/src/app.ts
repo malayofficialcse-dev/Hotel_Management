@@ -11,6 +11,7 @@ import { reviewRoutes } from "./domains/review/routes/review.routes.js";
 import { prisma } from "./domains/employee/config/database.js";
 import { attachWebSocketGateway } from "./domains/housekeeping/websocket/ws-gateway.js";
 import { catalogDb, departmentDb, housekeepingDb, reviewDb } from "./config/databases.js";
+import { operationsAccessControl } from "./middleware/access-control.js";
 
 export async function createApp() {
   const app = express();
@@ -25,6 +26,7 @@ export async function createApp() {
   }
   app.use(cors({ origin: [...allowedClientOrigins], credentials: true }));
   app.use(express.json({ limit: "2mb" }));
+  app.use(operationsAccessControl);
   app.get("/health", async (_req, res) => {
     try {
       await prisma.$queryRaw`SELECT 1`;

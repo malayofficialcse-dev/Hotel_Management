@@ -1,4 +1,5 @@
-import { Controller, Get, Patch, Post, Delete, Body, Param, Headers } from "@nestjs/common";
+import { Controller, Get, Patch, Post, Delete, Body, Param, Req } from "@nestjs/common";
+import type { Request } from "express";
 import { UserService } from "../services/user.service.js";
 import { UpdateProfileDto, AddWishlistDto } from "../models/user.dto.js";
 
@@ -12,32 +13,32 @@ export class UserController {
   }
 
   @Get("me")
-  getProfile(@Headers("x-user-id") userId?: string) {
-    const id = userId || "default-guest";
+  getProfile(@Req() request: Request & { user?: { id: string } }) {
+    const id = request.user!.id;
     return this.userService.getProfile(id);
   }
 
   @Patch("me")
-  updateProfile(@Headers("x-user-id") userId: string, @Body() dto: UpdateProfileDto) {
-    const id = userId || "default-guest";
+  updateProfile(@Req() request: Request & { user?: { id: string } }, @Body() dto: UpdateProfileDto) {
+    const id = request.user!.id;
     return this.userService.updateProfile(id, dto);
   }
 
   @Get("me/wishlist")
-  getWishlist(@Headers("x-user-id") userId?: string) {
-    const id = userId || "default-guest";
+  getWishlist(@Req() request: Request & { user?: { id: string } }) {
+    const id = request.user!.id;
     return this.userService.getWishlist(id);
   }
 
   @Post("me/wishlist")
-  addToWishlist(@Headers("x-user-id") userId: string, @Body() dto: AddWishlistDto) {
-    const id = userId || "default-guest";
+  addToWishlist(@Req() request: Request & { user?: { id: string } }, @Body() dto: AddWishlistDto) {
+    const id = request.user!.id;
     return this.userService.addToWishlist(id, dto);
   }
 
   @Delete("me/wishlist/:hotelId")
-  removeFromWishlist(@Headers("x-user-id") userId: string, @Param("hotelId") hotelId: string) {
-    const id = userId || "default-guest";
+  removeFromWishlist(@Req() request: Request & { user?: { id: string } }, @Param("hotelId") hotelId: string) {
+    const id = request.user!.id;
     return this.userService.removeFromWishlist(id, hotelId);
   }
 }

@@ -26,7 +26,7 @@ func Load() *Config {
 		GRPCPort:          getEnv("GRPC_PORT", "50051"),
 		DatabaseURL:       mustEnv("DATABASE_URL"),
 		RedisURL:          mustEnv("REDIS_URL"),
-		RabbitMQURL:       getEnv("RABBITMQ_URL", "amqp://hotel_admin:hotel_rabbit_pass@localhost:5672"),
+		RabbitMQURL:       mustEnv("RABBITMQ_URL"),
 		AuthServiceURL:    mustEnv("AUTH_SERVICE_URL"),
 		PaymentServiceURL: mustEnv("PAYMENT_SERVICE_URL"),
 		HotelServiceURL:   getEnv("ROOM_SERVICE_URL", getEnv("HOTEL_SERVICE_URL", "http://localhost:8020")),

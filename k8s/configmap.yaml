@@ -7,7 +7,6 @@ data:
   NODE_ENV: "production"
   CLIENT_URL: "https://yourhotelapp.vercel.app"
   REDIS_URL: "redis://redis-service:6379"
-  RABBITMQ_URL: "amqp://hotel_admin:hotel_rabbit_pass@rabbitmq-service:5672"
   AUTH_SERVICE_URL: "http://auth-service:8001"
   USER_SERVICE_URL: "http://user-guest-service:8002"
   OPERATIONS_SERVICE_URL: "http://operations-service:8020"

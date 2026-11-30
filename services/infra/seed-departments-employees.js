@@ -18,7 +18,8 @@ const mongoose = require(path.resolve(__dirname, '../operations-service/node_mod
 const { PrismaClient } = require(path.resolve(__dirname, '../operations-service/node_modules/@prisma/client'));
 
 const MONGO_URI = process.env.MONGODB_URI || 'mongodb://localhost:27017';
-const POSTGRES_URL = process.env.DATABASE_URL || 'postgresql://postgres:postgrespassword@localhost:55432/hotel_operations_db?schema=public';
+const POSTGRES_URL = process.env.DATABASE_URL;
+if (!POSTGRES_URL) throw new Error('DATABASE_URL must be configured before running the employee seeder.');
 
 // Helper to create a deterministic 24-char hex string (valid MongoDB ObjectId)
 function createDeterministicObjectId(seed) {

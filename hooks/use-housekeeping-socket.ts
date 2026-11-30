@@ -41,9 +41,12 @@ export function useHousekeepingSocket({
 
     import("socket.io-client").then(({ io }) => {
       if (destroyed) return;
+      const token = typeof window === "undefined" ? "" : window.localStorage.getItem("stayease-token") || "";
+      if (!token) return;
 
       socket = io(WS_URL, {
         path: "/ws/housekeeping",
+        auth: { token },
         transports: ["websocket", "polling"],
         reconnectionAttempts: 10,
         reconnectionDelay: 2000,

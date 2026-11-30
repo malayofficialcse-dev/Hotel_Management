@@ -5,8 +5,10 @@ import { aiRouter } from "./routes/ai.routes.js";
 export function createApp() {
   const app = express();
 
-  app.use(cors());
-  app.use(express.json());
+  const allowedOrigins = new Set(["http://localhost:3000", "http://127.0.0.1:3000"]);
+  try { allowedOrigins.add(new URL(process.env.CLIENT_URL || "http://localhost:3000").origin); } catch { /* Keep local origins. */ }
+  app.use(cors({ origin: [...allowedOrigins], credentials: true }));
+  app.use(express.json({ limit: "256kb" }));
 
   // Mount AI routes at both root and /api/v1/ai for direct and gateway proxies
   app.use("/api/v1/ai", aiRouter);

@@ -3,6 +3,7 @@ import { PaymentRepository } from "../repository/payment.repository.js";
 import { CreatePaymentIntentDto, ConfirmPaymentDto, RefundDto } from "../models/payment.dto.js";
 import { PaymentStatus } from "../models/payment.entity.js";
 import { RabbitMQService } from "./rabbitmq.service.js";
+import { StripeService } from "./stripe.service.js";
 import { env } from "../config/env.js";
 import axios from "axios";
 
@@ -11,18 +12,38 @@ export class PaymentService {
   constructor(
     @Inject(PaymentRepository) private readonly repo: PaymentRepository,
     @Inject(RabbitMQService) private readonly rabbitmq: RabbitMQService,
+    @Inject(StripeService) private readonly stripe: StripeService,
   ) { }
 
-  async createIntent(dto: CreatePaymentIntentDto) {
-    const mockIntentId = `pi_mock_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  async createIntent(dto: CreatePaymentIntentDto, userId: string, authorization: string) {
+    let booking: any;
+    try {
+      const response = await axios.get(`${env.BOOKING_SERVICE_URL}/api/v1/bookings/${encodeURIComponent(dto.bookingId)}`, {
+        headers: { Authorization: authorization }, timeout: 5000,
+      });
+      booking = response.data?.data;
+    } catch {
+      throw new BadRequestException("Booking not found or not accessible");
+    }
+    const amount = Number(booking?.total_price);
+    if (!booking || !Number.isFinite(amount) || amount <= 0 || booking.status !== "PENDING_PAYMENT") {
+      throw new BadRequestException("Booking is not eligible for payment");
+    }
+    const bookingCode = String(booking.booking_code || "");
+    const intent = await this.stripe.createPaymentIntent({
+      amount,
+      currency: "inr",
+      metadata: { bookingId: dto.bookingId, bookingCode, userId },
+    });
 
     let existing = null;
     if (dto.bookingId) {
       existing = await this.repo.findByBookingId(dto.bookingId);
     }
-    if (!existing && dto.bookingCode) {
-      existing = await this.repo.findByBookingCode(dto.bookingCode);
+    if (!existing && bookingCode) {
+      existing = await this.repo.findByBookingCode(bookingCode);
     }
+    if (existing && existing.userId !== userId) throw new BadRequestException("Payment not found");
 
     let payment;
     if (existing) {
@@ -39,32 +60,31 @@ export class PaymentService {
       }
 
       payment = await this.repo.updatePaymentIntent(existing.id, {
-        amount: dto.amount,
-        stripeIntentId: mockIntentId,
+        amount,
+        stripeIntentId: intent.id,
         paymentMethod: dto.paymentMethod,
         status: PaymentStatus.PENDING,
         metadata: {
           ...existingMeta,
           paymentHistory: history,
-          additionalCharge: dto.amount,
-          lastIntentId: mockIntentId,
+          lastIntentId: intent.id,
         },
       });
     } else {
       payment = await this.repo.createPayment({
         bookingId: dto.bookingId,
-        bookingCode: dto.bookingCode,
-        amount: dto.amount,
-        currency: dto.currency || "INR",
-        userId: dto.userId,
-        stripeIntentId: mockIntentId,
+        bookingCode,
+        amount,
+        currency: "INR",
+        userId,
+        stripeIntentId: intent.id,
       });
     }
 
-    const clientSecret = `pi_mock_${payment.id}_secret_${Date.now()}`;
+    if (!intent.client_secret) throw new ServiceUnavailableException("Payment provider did not return a client secret");
     return {
       success: true,
-      clientSecret,
+      clientSecret: intent.client_secret,
       paymentId: payment.id,
       amount: payment.amount,
       currency: payment.currency,
@@ -72,7 +92,7 @@ export class PaymentService {
     };
   }
 
-  async confirmPayment(dto: ConfirmPaymentDto) {
+  async confirmPayment(dto: ConfirmPaymentDto, userId: string, authorization: string) {
     let payment = null;
     if (dto.paymentId) {
       payment = await this.repo.findById(dto.paymentId);
@@ -82,6 +102,18 @@ export class PaymentService {
     }
     if (!payment) {
       throw new BadRequestException("Payment record not found");
+    }
+    if (payment.userId !== userId) throw new BadRequestException("Payment record not found");
+
+    if (!payment.stripeIntentId) throw new ConflictException("Payment provider intent is missing");
+    let stripeIntent;
+    try {
+      stripeIntent = await this.stripe.retrievePaymentIntent(payment.stripeIntentId);
+    } catch {
+      throw new ServiceUnavailableException("Could not verify payment with the payment provider");
+    }
+    if (stripeIntent.status !== "succeeded" || stripeIntent.metadata.bookingId !== payment.bookingId || stripeIntent.metadata.userId !== userId) {
+      throw new ConflictException("Payment has not been completed by the payment provider");
     }
 
     if (payment.status === PaymentStatus.SUCCESS) {
@@ -98,7 +130,7 @@ export class PaymentService {
     // Inventory is authoritative in Booking Service. Confirm its live hold
     // before recording payment success so expired holds cannot be charged.
     try {
-      const confirmation = await axios.post(`${env.BOOKING_SERVICE_URL}/api/v1/bookings/${payment.bookingId}/confirm`, null, { timeout: 5000 });
+      const confirmation = await axios.post(`${env.BOOKING_SERVICE_URL}/api/v1/bookings/${payment.bookingId}/confirm`, null, { headers: { Authorization: authorization }, timeout: 5000 });
       if (!confirmation.data?.success) throw new Error("Booking service did not confirm the reservation");
     } catch (error) {
       if (axios.isAxiosError(error) && (error.response?.status === 400 || error.response?.status === 409)) {
@@ -143,11 +175,11 @@ export class PaymentService {
       guestPhone: dto.guestPhone || "",
       checkInDate: dto.checkInDate || "",
       checkOutDate: dto.checkOutDate || "",
-      totalNights: dto.totalNights || 1,
-      roomCount: dto.roomCount || 1,
-      subtotal: dto.subtotal || payment.amount,
-      taxesAndFees: dto.taxesAndFees || 0,
-      totalAmount: dto.totalAmount || payment.amount,
+      totalNights: Math.max(1, Number(dto.totalNights) || 1),
+      roomCount: Math.max(1, Number(dto.roomCount) || 1),
+      subtotal: payment.amount,
+      taxesAndFees: 0,
+      totalAmount: payment.amount,
       status: "PAID",
     };
 
@@ -155,7 +187,7 @@ export class PaymentService {
 
     const updatedPayment = await this.repo.updateStatus(payment.id, {
       status: PaymentStatus.SUCCESS,
-      amount: dto.totalAmount || payment.amount,
+      amount: payment.amount,
       paymentMethod: dto.paymentMethod || "Credit / Debit card",
       receiptUrl,
       metadata,
@@ -188,6 +220,8 @@ export class PaymentService {
 
   async processRefund(dto: RefundDto) {
     const payment = await this.repo.findById(dto.paymentId);
+    if (!payment) throw new BadRequestException("Payment record not found");
+    if (dto.amount !== undefined && dto.amount > payment.amount) throw new BadRequestException("Refund amount exceeds the remaining payment amount");
     const refund = await this.repo.createRefund({
       paymentId: dto.paymentId,
       amount: dto.amount || 0,

@@ -12,10 +12,11 @@
 [CmdletBinding()]
 param(
     [string]$MongoUri = "mongodb://localhost:27017",
-    [string]$PostgresUrl = "postgresql://postgres:postgrespassword@localhost:55432/hotel_operations_db?schema=public"
+    [string]$PostgresUrl = $env:DATABASE_URL
 )
 
 $ErrorActionPreference = "Stop"
+if ([string]::IsNullOrWhiteSpace($PostgresUrl)) { throw "Set DATABASE_URL before running the employee seeder." }
 
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $NodeScript = Join-Path $ScriptDir "seed-departments-employees.js"

@@ -139,7 +139,7 @@ func RequireAdmin(authServiceURL string) func(next http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return requireAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			role, _ := r.Context().Value(UserRoleKey).(string)
-			if role == "" || role == "CUSTOMER" {
+			if role != "ADMIN" && role != "SUPER_ADMIN" {
 				http.Error(w, `{"error":"forbidden","message":"staff or administrator access required"}`, http.StatusForbidden)
 				return
 			}

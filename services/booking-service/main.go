@@ -17,6 +17,10 @@ import (
 )
 
 func main() {
+	jwtSecret := os.Getenv("JWT_ACCESS_SECRET")
+	if len(jwtSecret) < 32 {
+		log.Fatal("JWT_ACCESS_SECRET must be configured with at least 32 characters")
+	}
 	cfg := config.Load()
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 

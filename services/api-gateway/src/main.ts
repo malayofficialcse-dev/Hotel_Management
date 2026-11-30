@@ -51,6 +51,14 @@ async function bootstrap() {
       legacyHeaders: false,
     }),
   );
+  app.use(
+    ["/api/v1/auth/login", "/api/v1/auth/register", "/api/v1/auth/refresh"],
+    rateLimit({ windowMs: env.rateLimit.auth.windowMs, max: env.rateLimit.auth.max, standardHeaders: true, legacyHeaders: false }),
+  );
+  app.use(
+    "/api/v1/ai/chat",
+    rateLimit({ windowMs: 15 * 60 * 1000, max: 40, standardHeaders: true, legacyHeaders: false }),
+  );
 
   for (const { route, target } of proxyRoutes) {
     const baseTarget = target.replace(/\/$/, "");

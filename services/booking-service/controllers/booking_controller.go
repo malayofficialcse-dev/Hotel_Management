@@ -24,6 +24,22 @@ func NewBookingController(bookingService *services.BookingService) *BookingContr
 	return &BookingController{bookingService: bookingService}
 }
 
+func mayAccessBooking(r *http.Request, booking *models.Booking) bool {
+	if booking == nil {
+		return false
+	}
+	role, _ := r.Context().Value(middleware.UserRoleKey).(string)
+	if role == "ADMIN" || role == "SUPER_ADMIN" {
+		return true
+	}
+	if role != "CUSTOMER" {
+		hotelID, _ := r.Context().Value(middleware.UserHotelIDKey).(string)
+		return hotelID != "" && hotelID == booking.HotelID
+	}
+	userID, ok := r.Context().Value(middleware.UserIDKey).(uuid.UUID)
+	return ok && booking.UserID != nil && *booking.UserID == userID
+}
+
 func (c *BookingController) HealthCheck(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]interface{}{
@@ -79,6 +95,11 @@ func (c *BookingController) ConfirmBooking(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	current, err := c.bookingService.GetBookingByID(r.Context(), bookingID)
+	if err != nil || !mayAccessBooking(r, current) {
+		http.Error(w, `{"success":false,"message":"Booking not found"}`, http.StatusNotFound)
+		return
+	}
 	booking, err := c.bookingService.ConfirmBooking(r.Context(), bookingID)
 	if err != nil {
 		w.Header().Set("Content-Type", "application/json")
@@ -143,30 +164,12 @@ func (c *BookingController) UpdateMyBooking(w http.ResponseWriter, r *http.Reque
 			userID = uid
 		}
 	}
-	email, _ := r.Context().Value(middleware.UserEmailKey).(string)
-	if email == "" {
-		email = r.Header.Get("x-user-email")
-	}
 	role, _ := r.Context().Value(middleware.UserRoleKey).(string)
-	if role == "" {
-		role = r.Header.Get("x-user-role")
-	}
 	hotelScope, _ := r.Context().Value(middleware.UserHotelIDKey).(string)
-	if hotelScope == "" {
-		hotelScope = r.Header.Get("x-user-hotel-id")
-	}
 
 	roleUpper := strings.ToUpper(strings.TrimSpace(role))
-	headerRoleUpper := strings.ToUpper(strings.TrimSpace(r.Header.Get("x-user-role")))
-	headerEmail := strings.TrimSpace(r.Header.Get("x-user-email"))
-	adminContext := r.Header.Get("x-admin-context") == "true" || strings.Contains(r.URL.Path, "/admin/")
-
-	isAdmin := adminContext || roleUpper == "ADMIN" || roleUpper == "SUPER_ADMIN" ||
-		headerRoleUpper == "ADMIN" || headerRoleUpper == "SUPER_ADMIN" ||
-		strings.EqualFold(email, "mala@gmail.com") || strings.EqualFold(headerEmail, "mala@gmail.com") ||
-		strings.Contains(strings.ToLower(email), "admin") || strings.Contains(strings.ToLower(headerEmail), "admin")
-	isStaff := isAdmin || roleUpper == "HOTEL_MANAGER" || roleUpper == "STAFF" || roleUpper == "HOTEL_STAFF" ||
-		headerRoleUpper == "HOTEL_MANAGER" || headerRoleUpper == "STAFF" || headerRoleUpper == "HOTEL_STAFF"
+	isAdmin := roleUpper == "ADMIN" || roleUpper == "SUPER_ADMIN"
+	isStaff := isAdmin || roleUpper == "HOTEL_MANAGER" || roleUpper == "STAFF" || roleUpper == "HOTEL_STAFF"
 
 	bookingID, err := uuid.Parse(chi.URLParam(r, "id"))
 	var input models.UpdateBookingRequest
@@ -236,7 +239,7 @@ func (c *BookingController) GetBookingByID(w http.ResponseWriter, r *http.Reques
 	}
 
 	booking, err := c.bookingService.GetBookingByID(r.Context(), bookingID)
-	if err != nil {
+	if err != nil || !mayAccessBooking(r, booking) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusNotFound)
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{"success": false, "message": "Booking not found"})
@@ -256,7 +259,7 @@ func (c *BookingController) GetBookingByCode(w http.ResponseWriter, r *http.Requ
 		code = r.URL.Query().Get("code")
 	}
 	booking, err := c.bookingService.GetBookingByCode(r.Context(), code)
-	if err != nil {
+	if err != nil || !mayAccessBooking(r, booking) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusNotFound)
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{"success": false, "message": "Booking not found"})
@@ -470,6 +473,16 @@ func (c *BookingController) GetQRPass(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		bookingID = booking.ID
+		if !mayAccessBooking(r, booking) {
+			w.WriteHeader(http.StatusNotFound)
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"success": false, "message": "Booking not found"})
+			return
+		}
+	}
+	if parsed, getErr := c.bookingService.GetBookingByID(r.Context(), bookingID); getErr != nil || !mayAccessBooking(r, parsed) {
+		w.WriteHeader(http.StatusNotFound)
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"success": false, "message": "Booking not found"})
+		return
 	}
 
 	token, booking, err := c.bookingService.GenerateQRPass(r.Context(), bookingID)
