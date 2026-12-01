@@ -10,4 +10,5 @@ export const env = {
   STRIPE_SECRET_KEY: process.env.STRIPE_SECRET_KEY || "",
   STRIPE_WEBHOOK_SECRET: process.env.STRIPE_WEBHOOK_SECRET || "",
   FRONTEND_URL: process.env.FRONTEND_URL || "http://localhost:3000",
+  INTERNAL_SERVICE_SECRET: process.env.INTERNAL_SERVICE_SECRET || "",
 };

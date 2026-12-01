@@ -1,10 +1,12 @@
 package controllers
 
 import (
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 
@@ -86,6 +88,22 @@ func (c *BookingController) HoldRoom(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *BookingController) ConfirmBooking(w http.ResponseWriter, r *http.Request) {
+	internalSecret := strings.TrimSpace(os.Getenv("INTERNAL_SERVICE_SECRET"))
+	providedSecret := r.Header.Get("X-Internal-Service-Secret")
+	hasValidInternalSecret := internalSecret != "" &&
+		len(providedSecret) == len(internalSecret) &&
+		subtle.ConstantTimeCompare([]byte(providedSecret), []byte(internalSecret)) == 1
+
+	role, _ := r.Context().Value(middleware.UserRoleKey).(string)
+	roleUpper := strings.ToUpper(strings.TrimSpace(role))
+	isAuthorizedStaff := roleUpper == "ADMIN" || roleUpper == "SUPER_ADMIN" || roleUpper == "HOTEL_MANAGER" || roleUpper == "STAFF" || roleUpper == "HOTEL_STAFF"
+	if !hasValidInternalSecret && !isAuthorizedStaff {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"success": false, "message": "Only payment confirmation or authorized staff may confirm a reservation"})
+		return
+	}
+
 	idStr := chi.URLParam(r, "id")
 	bookingID, err := uuid.Parse(idStr)
 	if err != nil {
@@ -520,6 +538,15 @@ type verifyQRRequest struct {
 func (c *BookingController) VerifyQRPass(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 
+	role, _ := r.Context().Value(middleware.UserRoleKey).(string)
+	hotelScope, _ := r.Context().Value(middleware.UserHotelIDKey).(string)
+	roleUpper := strings.ToUpper(strings.TrimSpace(role))
+	if roleUpper != "ADMIN" && roleUpper != "SUPER_ADMIN" && hotelScope == "" {
+		w.WriteHeader(http.StatusForbidden)
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"success": false, "message": "Your staff account is not assigned to a hotel"})
+		return
+	}
+
 	var req verifyQRRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.Token) == "" {
 		w.WriteHeader(http.StatusBadRequest)
@@ -531,6 +558,11 @@ func (c *BookingController) VerifyQRPass(w http.ResponseWriter, r *http.Request)
 	if err != nil {
 		w.WriteHeader(http.StatusBadRequest)
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{"success": false, "message": err.Error()})
+		return
+	}
+	if roleUpper != "ADMIN" && roleUpper != "SUPER_ADMIN" && booking != nil && booking.HotelID != hotelScope {
+		w.WriteHeader(http.StatusForbidden)
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"success": false, "message": "Not authorized to check in guests for this property"})
 		return
 	}
 

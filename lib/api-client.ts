@@ -386,12 +386,6 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const isFormData = typeof FormData !== "undefined" && init.body instanceof FormData;
   if (init.body && !isFormData && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
   const accessToken = getToken(); if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
-  const currentUser = getUser();
-  if (currentUser) {
-    if (currentUser.role && !headers.has("x-user-role")) headers.set("x-user-role", currentUser.role);
-    if (currentUser.email && !headers.has("x-user-email")) headers.set("x-user-email", currentUser.email);
-    if (currentUser.id && !headers.has("x-user-id")) headers.set("x-user-id", currentUser.id);
-  }
   let response = await fetch(`${API_BASE_URL}${path}`, { ...init, headers, cache: "no-store" });
   const authPathsWithoutRefresh = ["/auth/login", "/auth/refresh", "/auth/validate"];
   if (response.status === 401 && accessToken && !authPathsWithoutRefresh.includes(path)) {
@@ -538,9 +532,9 @@ export const api = {
   async getAdminReservations(params?: { page?: number; limit?: number }) {
     const qs = params && (params.page || params.limit)
       ? `?${new URLSearchParams({
-          ...(params.page ? { page: String(params.page) } : {}),
-          ...(params.limit ? { limit: String(params.limit) } : {}),
-        }).toString()}`
+        ...(params.page ? { page: String(params.page) } : {}),
+        ...(params.limit ? { limit: String(params.limit) } : {}),
+      }).toString()}`
       : "";
     const result = await request<{
       bookings: AdminBooking[];
@@ -663,38 +657,18 @@ export const api = {
     };
     const result = await request<UserBooking>(`/bookings/admin/${encodeURIComponent(bookingId)}`, {
       method: "PATCH",
-      headers: {
-        "x-admin-context": "true",
-        "x-user-role": "ADMIN",
-      },
       body: JSON.stringify(payload),
-    }).catch(async () => {
-      return request<UserBooking>(`/bookings/${encodeURIComponent(bookingId)}`, {
-        method: "PATCH",
-        headers: {
-          "x-admin-context": "true",
-          "x-user-role": "ADMIN",
-        },
-        body: JSON.stringify(payload),
-      });
     });
     publishReservationChange();
     return result;
   },
   async updateMyBooking(bookingId: string, data: Record<string, unknown>) {
-    const isAdminRoute = typeof window !== "undefined" && window.location.pathname.startsWith("/admin");
     const payload = {
       ...data,
       roomCount: data.roomCount ?? data.rooms_count,
     };
-    const headers: Record<string, string> = {};
-    if (isAdminRoute) {
-      headers["x-admin-context"] = "true";
-      headers["x-user-role"] = "ADMIN";
-    }
     const result = await request<UserBooking>(`/bookings/${encodeURIComponent(bookingId)}`, {
       method: "PATCH",
-      headers,
       body: JSON.stringify(payload),
     });
     publishReservationChange();

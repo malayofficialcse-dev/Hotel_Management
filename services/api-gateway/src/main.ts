@@ -52,6 +52,16 @@ async function bootstrap() {
     }),
   );
   app.use(
+    GATEWAY_ROUTES.AUTH,
+    rateLimit({
+      windowMs: env.rateLimit.auth.windowMs,
+      max: env.rateLimit.auth.max,
+      standardHeaders: true,
+      legacyHeaders: false,
+      message: { message: "Too many authentication attempts. Please try again later." },
+    }),
+  );
+  app.use(
     ["/api/v1/auth/login", "/api/v1/auth/register", "/api/v1/auth/refresh"],
     rateLimit({ windowMs: env.rateLimit.auth.windowMs, max: env.rateLimit.auth.max, standardHeaders: true, legacyHeaders: false }),
   );
@@ -68,16 +78,25 @@ async function bootstrap() {
         target: `${baseTarget}${route}`,
         changeOrigin: true,
         on: {
-          proxyReq: fixRequestBody,
-          error: (error, _request, response) => {
-            const service = route.split("/").pop() || "upstream";
-            console.error(`[API Gateway] ${service} proxy failed`, error.message);
-            if (!(response instanceof ServerResponse) || response.headersSent) return;
-            response.writeHead(503, { "Content-Type": "application/json" });
-            response.end(JSON.stringify({ message: `${service} service unavailable` }));
-          },
+            proxyReq: (proxyReq, req) => {
+              // Strip client-supplied identity/privilege headers before forwarding upstream.
+              proxyReq.removeHeader("x-user-id");
+              proxyReq.removeHeader("x-user-email");
+              proxyReq.removeHeader("x-user-role");
+              proxyReq.removeHeader("x-user-hotel-id");
+              proxyReq.removeHeader("x-admin-context");
+              proxyReq.removeHeader("x-internal-service-secret");
+              fixRequestBody(proxyReq, req);
+            },
+              error: (error, _request, response) => {
+                const service = route.split("/").pop() || "upstream";
+                console.error(`[API Gateway] ${service} proxy failed`, error.message);
+                if (!(response instanceof ServerResponse) || response.headersSent) return;
+                response.writeHead(503, { "Content-Type": "application/json" });
+                response.end(JSON.stringify({ message: `${service} service unavailable` }));
+              },
         },
-      }),
+        }),
     );
   }
 

@@ -51,7 +51,7 @@ export default function BillPage() {
 
   const effectivePerms = user ? getEffectivePermissions(user) : null;
   const isSuperAdmin = Boolean(
-    user && (user.role === "ADMIN" || user.email?.toLowerCase() === "mala@gmail.com")
+    user && (user.role === "ADMIN" || user.role === "SUPER_ADMIN")
   );
   const canViewReservations = Boolean(
     user && (isSuperAdmin || effectivePerms?.reservations?.view)
@@ -111,7 +111,6 @@ export default function BillPage() {
         }
 
         const billNumber =
-          inv ||
           meta.billNumber ||
           meta.invoiceNumber ||
           `${hotelShort}/BILL/${year}/0001`;

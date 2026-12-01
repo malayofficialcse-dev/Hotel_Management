@@ -13,8 +13,8 @@ import (
 
 // QRPassClaims is the signed payload embedded inside the QR code JWT.
 type QRPassClaims struct {
-	Sub          string `json:"sub"`           // booking UUID
-	BookingCode  string `json:"code"`          // e.g. "SE-ABC123"
+	Sub          string `json:"sub"`  // booking UUID
+	BookingCode  string `json:"code"` // e.g. "SE-ABC123"
 	HotelID      string `json:"hotel_id"`
 	HotelName    string `json:"hotel_name"`
 	RoomTypeID   string `json:"room_type_id"`
@@ -33,6 +33,7 @@ var (
 	ErrQRPassExpired   = errors.New("QR pass has expired")
 	ErrQRPassInvalid   = errors.New("QR pass signature is invalid")
 	ErrQRPassMalformed = errors.New("QR pass token is malformed")
+	ErrQRSecretMissing = errors.New("QR pass signing secret is not configured")
 )
 
 // jwtHeader is a fixed HS256 header, base64url-encoded.
@@ -40,6 +41,9 @@ var jwtHeader = base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"HS256","typ
 
 // SignQRPass creates a compact JWS (Header.Payload.Signature) using HMAC-SHA256.
 func SignQRPass(secret string, claims QRPassClaims) (string, error) {
+	if strings.TrimSpace(secret) == "" {
+		return "", ErrQRSecretMissing
+	}
 	payload, err := json.Marshal(claims)
 	if err != nil {
 		return "", fmt.Errorf("marshal QR claims: %w", err)
@@ -54,11 +58,26 @@ func SignQRPass(secret string, claims QRPassClaims) (string, error) {
 	return signingInput + "." + sig, nil
 }
 
-// VerifyQRPass parses, validates signature, and checks expiry of a QR pass token.
+// VerifyQRPass parses, validates header, signature, and expiry of a QR pass token.
 func VerifyQRPass(secret string, token string) (*QRPassClaims, error) {
+	if strings.TrimSpace(secret) == "" {
+		return nil, ErrQRSecretMissing
+	}
 	parts := strings.Split(token, ".")
 	if len(parts) != 3 {
 		return nil, ErrQRPassMalformed
+	}
+
+	headerBytes, err := base64.RawURLEncoding.DecodeString(parts[0])
+	if err != nil {
+		return nil, ErrQRPassMalformed
+	}
+	var hdr struct {
+		Alg string `json:"alg"`
+		Typ string `json:"typ"`
+	}
+	if err := json.Unmarshal(headerBytes, &hdr); err != nil || hdr.Alg != "HS256" {
+		return nil, ErrQRPassInvalid
 	}
 
 	signingInput := parts[0] + "." + parts[1]

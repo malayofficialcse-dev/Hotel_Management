@@ -14,6 +14,12 @@ export async function POST(req: Request) {
 
     const aiServiceBase = process.env.AI_SERVICE_URL || "http://localhost:8013";
     const gatewayBase = process.env.API_GATEWAY_URL || "http://localhost:8000";
+    const authHeader = req.headers.get("authorization");
+
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (authHeader) {
+      headers["Authorization"] = authHeader;
+    }
 
     let res: Response | null = null;
 
@@ -21,24 +27,23 @@ export async function POST(req: Request) {
     try {
       res = await fetch(`${gatewayBase}/api/v1/ai/chat`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify({ message: message.trim(), history, context }),
       });
     } catch {
       try {
         res = await fetch(`${aiServiceBase}/api/v1/ai/chat`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers,
           body: JSON.stringify({ message: message.trim(), history, context }),
         });
-      } catch (err: any) {
-        throw new Error(err?.message || "AI Service unavailable");
+      } catch {
+        throw new Error("AI Service unavailable");
       }
     }
 
     if (!res || !res.ok) {
-      const errText = await res?.text().catch(() => "");
-      throw new Error(`AI Service returned ${res?.status}: ${errText}`);
+      throw new Error(`AI Service returned ${res?.status || 503}`);
     }
 
     const data = await res.json();
@@ -60,7 +65,7 @@ export async function POST(req: Request) {
     return NextResponse.json(
       {
         success: false,
-        message: err?.message || "AI Concierge service temporarily unavailable",
+        message: "AI Concierge service temporarily unavailable",
       },
       { status: 500 }
     );

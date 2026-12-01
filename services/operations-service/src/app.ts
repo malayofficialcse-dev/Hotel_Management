@@ -15,6 +15,14 @@ import { operationsAccessControl } from "./middleware/access-control.js";
 
 export async function createApp() {
   const app = express();
+  app.disable("x-powered-by");
+  app.use((_req, res, next) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("X-Frame-Options", "SAMEORIGIN");
+    res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+    next();
+  });
+
   const allowedClientOrigins = new Set(["http://localhost:3000", "http://127.0.0.1:3000"]);
   try {
     const configuredOrigin = new URL(process.env.CLIENT_URL || "http://localhost:3000").origin;
@@ -63,7 +71,7 @@ export async function createApp() {
   app.use("/api/v1/reviews", reviewRoutes);
   app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
     console.error("[Operations Service] request failed", error);
-    res.status(500).json({ message: error instanceof Error ? error.message : "Internal server error" });
+    res.status(500).json({ message: "Internal server error" });
   });
   const server = new Server(app);
   await attachWebSocketGateway(server);

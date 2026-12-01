@@ -9,7 +9,8 @@ import type { ConciergeState, GuestContext } from "./state.js";
 export async function executeLangGraphPipeline(
   query: string,
   history: { role: "user" | "assistant"; content: string }[] = [],
-  context?: GuestContext
+  context?: GuestContext,
+  authorization?: string
 ): Promise<ConciergeState> {
   const trace = langsmith.startTrace("concierge_rag_pipeline", {
     query,
@@ -21,6 +22,7 @@ export async function executeLangGraphPipeline(
     query,
     history,
     context,
+    authorization,
     intent: "GENERAL",
     extractedEntities: {
       amenities: [],
@@ -31,11 +33,9 @@ export async function executeLangGraphPipeline(
   };
 
   try {
-    // Node 1: Supervisor Router
     const routerUpdate = await routerNode(state);
     Object.assign(state, routerUpdate);
 
-    // Node 2: Conditional Branching based on classified intent
     switch (state.intent) {
       case "HOTEL_RECOMMENDATION": {
         const searchUpdate = await vectorSearchNode(state);
@@ -53,11 +53,9 @@ export async function executeLangGraphPipeline(
         break;
       }
       default:
-        // General query - no tools needed
         break;
     }
 
-    // Node 3: Synthesizer & Grounding LLM
     const synthUpdate = await synthesizerNode(state);
     Object.assign(state, synthUpdate);
 

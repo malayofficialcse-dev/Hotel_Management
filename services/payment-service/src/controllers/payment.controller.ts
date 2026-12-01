@@ -1,11 +1,24 @@
-import { Controller, Post, Body, Get, Param, Req, ForbiddenException, Inject, UnauthorizedException, NotFoundException } from "@nestjs/common";
-import type { Request } from "express";
+import { Controller, Post, Body, Get, Param, Req, ForbiddenException, UnauthorizedException, Inject } from "@nestjs/common";
 import { PaymentService } from "../services/payment.service.js";
 import { CreatePaymentIntentDto, ConfirmPaymentDto, RefundDto } from "../models/payment.dto.js";
+import type { AuthenticatedRequest } from "../middleware/auth.middleware.js";
 
 @Controller("api/v1/payments")
 export class PaymentController {
   constructor(@Inject(PaymentService) private readonly paymentService: PaymentService) { }
+
+  private getAuthContext(request: AuthenticatedRequest) {
+    const userId = request.user?.id;
+    const authorization = request.headers["authorization"] as string | undefined;
+    if (!userId || !authorization) {
+      throw new UnauthorizedException("Authenticated session is required");
+    }
+    return {
+      userId,
+      role: String(request.user?.role || "CUSTOMER").toUpperCase(),
+      authorization,
+    };
+  }
 
   @Get("health")
   healthCheck() {
@@ -13,51 +26,46 @@ export class PaymentController {
   }
 
   @Post("intent")
-  createIntent(@Body() dto: CreatePaymentIntentDto, @Req() request: Request & { user?: { id: string } }) {
-    if (!request.user?.id) throw new UnauthorizedException();
-    return this.paymentService.createIntent(dto, request.user.id, request.headers.authorization || "");
+  createIntent(@Body() dto: CreatePaymentIntentDto, @Req() request: AuthenticatedRequest) {
+    const { userId, role, authorization } = this.getAuthContext(request);
+    return this.paymentService.createIntent(dto, userId, role, authorization);
   }
 
   @Post("confirm")
-  confirmPayment(@Body() dto: ConfirmPaymentDto, @Req() request: Request & { user?: { id: string } }) {
-    if (!request.user?.id) throw new UnauthorizedException();
-    return this.paymentService.confirmPayment(dto, request.user.id, request.headers.authorization || "");
+  confirmPayment(@Body() dto: ConfirmPaymentDto, @Req() request: AuthenticatedRequest) {
+    const { userId, role, authorization } = this.getAuthContext(request);
+    return this.paymentService.confirmPayment(dto, userId, role, authorization);
   }
 
   @Post("refund")
-  processRefund(@Body() dto: RefundDto, @Req() request: Request & { user?: { role?: string } }) {
-    if (request.user?.role !== "ADMIN" && request.user?.role !== "SUPER_ADMIN") {
-      throw new ForbiddenException("Administrator access required");
-    }
-    return this.paymentService.processRefund(dto);
+  processRefund(@Body() dto: RefundDto, @Req() request: AuthenticatedRequest) {
+    const { userId, role } = this.getAuthContext(request);
+    return this.paymentService.processRefund(dto, userId, role);
   }
 
   @Get("booking/:bookingId")
-  async getByBooking(@Param("bookingId") bookingId: string, @Req() request: Request & { user?: { id: string } }) {
-    const payment = await this.paymentService.getByBookingId(bookingId);
-    if (!payment || payment.userId !== request.user?.id) throw new NotFoundException("Payment not found");
-    return payment;
+  getByBooking(@Param("bookingId") bookingId: string, @Req() request: AuthenticatedRequest) {
+    const { userId, role } = this.getAuthContext(request);
+    return this.paymentService.getByBookingId(bookingId, userId, role);
   }
 
   @Get("lookup")
-  async lookupByCode(@Req() request: Request & { user?: { id: string } }) {
+  lookupByCode(@Req() request: AuthenticatedRequest) {
+    const { userId, role } = this.getAuthContext(request);
     const code = (request.query.code as string) || "";
-    const payment = await this.paymentService.getByBookingCode(code);
-    if (!payment || payment.userId !== request.user?.id) throw new NotFoundException("Payment not found");
-    return payment;
+    return this.paymentService.getByBookingCode(code, userId, role);
   }
 
   @Get("code/:code")
-  async getByBookingCode(@Param("code") code: string, @Req() request: Request & { user?: { id: string } }) {
-    const payment = await this.paymentService.getByBookingCode(code);
-    if (!payment || payment.userId !== request.user?.id) throw new NotFoundException("Payment not found");
-    return payment;
+  getByBookingCode(@Param("code") code: string, @Req() request: AuthenticatedRequest) {
+    const { userId, role } = this.getAuthContext(request);
+    return this.paymentService.getByBookingCode(code, userId, role);
   }
 
   @Get("admin")
-  getAdminPayments(@Req() request: Request & { user?: { role?: string } }) {
-    if (request.user?.role !== "ADMIN" && request.user?.role !== "SUPER_ADMIN") throw new ForbiddenException("Administrator access required");
+  getAdminPayments(@Req() request: AuthenticatedRequest) {
+    const role = String(request.user?.role || "CUSTOMER").toUpperCase();
+    if (role === "CUSTOMER") throw new ForbiddenException("Staff or administrator access required");
     return this.paymentService.getAdminPayments();
   }
 }
-

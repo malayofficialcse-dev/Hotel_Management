@@ -33,6 +33,10 @@ export class AuthMiddleware implements NestMiddleware {
         }
       );
 
+      if (!response.data?.valid || !response.data?.user?.id) {
+        throw new UnauthorizedException("Invalid or expired token");
+      }
+
       req.user = response.data.user;
       next();
     } catch (error: any) {
@@ -41,4 +45,3 @@ export class AuthMiddleware implements NestMiddleware {
     }
   }
 }
-

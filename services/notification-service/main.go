@@ -22,12 +22,11 @@ func main() {
 	// Start RabbitMQ async consumer
 	services.StartRabbitMQConsumer(cfg.RabbitMQURL, notifService)
 
-	router := routes.SetupRoutes(controller)
+	router := routes.SetupRoutes(controller, cfg.AuthServiceURL)
 
 	addr := fmt.Sprintf(":%s", cfg.Port)
-	log.Printf("🚀 [Go] Notification Service running on port %s (gRPC on port %s)", cfg.Port, cfg.GRPCPort)
+	log.Printf("[Go] Notification Service running on port %s (gRPC on port %s)", cfg.Port, cfg.GRPCPort)
 	if err := http.ListenAndServe(addr, router); err != nil {
 		log.Fatalf("Server exited: %v", err)
 	}
 }
-

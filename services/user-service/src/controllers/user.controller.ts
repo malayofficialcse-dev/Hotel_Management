@@ -1,11 +1,19 @@
-import { Controller, Get, Patch, Post, Delete, Body, Param, Req } from "@nestjs/common";
-import type { Request } from "express";
+import { Controller, Get, Patch, Post, Delete, Body, Param, Req, UnauthorizedException } from "@nestjs/common";
 import { UserService } from "../services/user.service.js";
 import { UpdateProfileDto, AddWishlistDto } from "../models/user.dto.js";
+import type { AuthenticatedRequest } from "../middleware/auth.middleware.js";
 
 @Controller("api/v1/users")
 export class UserController {
-  constructor(private readonly userService: UserService) {}
+  constructor(private readonly userService: UserService) { }
+
+  private requireUserId(req: AuthenticatedRequest): string {
+    const id = req.user?.id;
+    if (!id) {
+      throw new UnauthorizedException("Authenticated user context is missing");
+    }
+    return id;
+  }
 
   @Get("health")
   healthCheck() {
@@ -13,33 +21,27 @@ export class UserController {
   }
 
   @Get("me")
-  getProfile(@Req() request: Request & { user?: { id: string } }) {
-    const id = request.user!.id;
-    return this.userService.getProfile(id);
+  getProfile(@Req() req: AuthenticatedRequest) {
+    return this.userService.getProfile(this.requireUserId(req));
   }
 
   @Patch("me")
-  updateProfile(@Req() request: Request & { user?: { id: string } }, @Body() dto: UpdateProfileDto) {
-    const id = request.user!.id;
-    return this.userService.updateProfile(id, dto);
+  updateProfile(@Req() req: AuthenticatedRequest, @Body() dto: UpdateProfileDto) {
+    return this.userService.updateProfile(this.requireUserId(req), dto);
   }
 
   @Get("me/wishlist")
-  getWishlist(@Req() request: Request & { user?: { id: string } }) {
-    const id = request.user!.id;
-    return this.userService.getWishlist(id);
+  getWishlist(@Req() req: AuthenticatedRequest) {
+    return this.userService.getWishlist(this.requireUserId(req));
   }
 
   @Post("me/wishlist")
-  addToWishlist(@Req() request: Request & { user?: { id: string } }, @Body() dto: AddWishlistDto) {
-    const id = request.user!.id;
-    return this.userService.addToWishlist(id, dto);
+  addToWishlist(@Req() req: AuthenticatedRequest, @Body() dto: AddWishlistDto) {
+    return this.userService.addToWishlist(this.requireUserId(req), dto);
   }
 
   @Delete("me/wishlist/:hotelId")
-  removeFromWishlist(@Req() request: Request & { user?: { id: string } }, @Param("hotelId") hotelId: string) {
-    const id = request.user!.id;
-    return this.userService.removeFromWishlist(id, hotelId);
+  removeFromWishlist(@Req() req: AuthenticatedRequest, @Param("hotelId") hotelId: string) {
+    return this.userService.removeFromWishlist(this.requireUserId(req), hotelId);
   }
 }
-

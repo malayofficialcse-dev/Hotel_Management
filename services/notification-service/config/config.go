@@ -5,11 +5,12 @@ import (
 )
 
 type Config struct {
-	Port        string
-	GRPCPort    string
-	RabbitMQURL string
-	DatabaseURL string
-	MongoDBURI  string
+	Port           string
+	GRPCPort       string
+	RabbitMQURL    string
+	DatabaseURL    string
+	MongoDBURI     string
+	AuthServiceURL string
 }
 
 func Load() *Config {
@@ -27,13 +28,16 @@ func Load() *Config {
 	if mongoURI == "" {
 		mongoURI = "mongodb://localhost:27017/hotel_notifications"
 	}
+	authServiceURL := os.Getenv("AUTH_SERVICE_URL")
+	if authServiceURL == "" {
+		authServiceURL = "http://localhost:8001"
+	}
 
 	return &Config{
-		Port:        port,
-		GRPCPort:    grpcPort,
-		RabbitMQURL: rabbitURL,
-		DatabaseURL: dbURL,
-		MongoDBURI:  mongoURI,
+		Port:           port,
+		GRPCPort:       grpcPort,
+		RabbitMQURL:    rabbitURL,
+		DatabaseURL:    dbURL,
+		MongoDBURI:     mongoURI,
+		AuthServiceURL: authServiceURL,
 	}
-}
-

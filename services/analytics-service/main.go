@@ -22,12 +22,11 @@ func main() {
 	// Start RabbitMQ metrics consumer
 	services.StartRabbitMQConsumer(cfg.RabbitMQURL, repo)
 
-	router := routes.SetupRoutes(controller)
+	router := routes.SetupRoutes(controller, cfg.AuthServiceURL)
 
 	addr := fmt.Sprintf(":%s", cfg.Port)
-	log.Printf("🚀 [Go] Analytics Service running on port %s", cfg.Port)
+	log.Printf("[Go] Analytics Service running on port %s", cfg.Port)
 	if err := http.ListenAndServe(addr, router); err != nil {
 		log.Fatalf("Server exited: %v", err)
 	}
 }
-

@@ -661,9 +661,12 @@ func (s *BookingService) GetOverlappingCount(ctx context.Context, roomTypeID, ch
 // QR Check-In
 // --------------------------------------------------------------------------
 
-// qrPassSecret returns the configured JWT signing secret.
+// qrPassSecret returns the configured QR pass signing secret.
 func qrPassSecret() string {
-	return os.Getenv("JWT_ACCESS_SECRET")
+	if secret := strings.TrimSpace(os.Getenv("QR_PASS_SECRET")); secret != "" {
+		return secret
+	}
+	return strings.TrimSpace(os.Getenv("JWT_ACCESS_SECRET"))
 }
 
 // GenerateQRPass creates a signed HMAC-SHA256 JWT pass for a confirmed booking.

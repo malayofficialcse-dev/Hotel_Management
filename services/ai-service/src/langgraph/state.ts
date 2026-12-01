@@ -26,6 +26,7 @@ export interface ConciergeState {
   query: string;
   history: { role: "user" | "assistant"; content: string }[];
   context?: GuestContext;
+  authorization?: string;
   intent: "HOTEL_RECOMMENDATION" | "IN_STAY_SERVICE" | "ITINERARY_PLANNER" | "GENERAL";
   extractedEntities: {
     city?: string;

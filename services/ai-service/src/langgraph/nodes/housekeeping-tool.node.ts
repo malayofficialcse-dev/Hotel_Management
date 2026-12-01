@@ -10,7 +10,7 @@ export async function housekeepingToolNode(state: ConciergeState): Promise<Parti
   });
 
   const room = state.extractedEntities.roomNumber || state.context?.roomNumber;
-  const hotelId = state.context?.currentHotel;
+  const bookingCode = state.context?.bookingCode?.trim();
   const service = state.extractedEntities.serviceType || "Guest in-stay assistance";
   const priority = /urgent|emergency|flood|leak|broken/i.test(state.query)
     ? "URGENT"
@@ -18,56 +18,78 @@ export async function housekeepingToolNode(state: ConciergeState): Promise<Parti
       ? "HIGH"
       : "NORMAL";
 
-  if (!hotelId || !room) {
-    const serviceError = !hotelId
-      ? "I need your active hotel booking before I can send a room service request."
-      : "Please include your room number so I can send this request to the right room.";
-    langsmith.endSpan(state.traceId, spanId, { serviceError });
-    return { serviceError };
-  }
+  if (!state.authorization || !/^Bearer\s+\S+$/i.test(state.authorization)) {
+      const serviceError = "Please sign in to your StayEase account before submitting an in-stay room service request.";
+      langsmith.endSpan(state.traceId, spanId, { serviceError });
+      return { serviceError };
+    }
 
-  // Attempt to forward to actual housekeeping service microservice
-  try {
-    const housekeepingUrl = `${env.SERVICES.HOUSEKEEPING}/api/v1/housekeeping`;
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 2000);
+    if (!bookingCode || !room) {
+      const serviceError = !bookingCode
+        ? "I need an active confirmed booking before I can dispatch a room service request."
+        : "Please include your room number so I can send this request to the right room.";
+      langsmith.endSpan(state.traceId, spanId, { serviceError });
+      return { serviceError };
+    }
 
-    const res = await fetch(housekeepingUrl, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        hotelId,
-        roomNumber: room,
-        taskType: service,
-        guestName: state.context?.guestName || "Guest",
-        guestEmail: state.context?.userEmail || "",
-        bookingReference: state.context?.bookingCode || "",
-        priority,
-        status: "DIRTY",
-        notes: state.query,
-        taskDate: new Date().toISOString(),
-      }),
-      signal: controller.signal,
-    });
-    clearTimeout(timeout);
+    try {
+        // Verify booking ownership and active stay server-side via booking-service
+        const bookingServiceUrl = (process.env.BOOKING_SERVICE_URL || "http://localhost:8005").replace(/\/$/, "");
+        const bookingResp = await fetch(`${bookingServiceUrl}/api/v1/bookings/code/${encodeURIComponent(bookingCode)}`, {
+          headers: { Authorization: state.authorization },
+          signal: AbortSignal.timeout(3000),
+        });
+    if(!bookingResp.ok) {
+          throw new Error("Could not verify your active reservation for room service.");
+    }
+    const bookingJson = await bookingResp.json() as { data?: any };
+    const booking = bookingJson?.data;
+    if (!booking?.id || !booking?.hotel_id || /cancelled|expired|checked_out/i.test(String(booking.status || ""))) {
+      throw new Error("Only active reservations can submit room service requests.");
+    }
 
-    if (!res.ok) throw new Error(`Housekeeping service returned HTTP ${res.status}`);
-    const created = await res.json() as { _id?: string; id?: string; createdAt?: string; status?: string };
+    const requestResp = await fetch(
+      `${bookingServiceUrl}/api/v1/bookings/${encodeURIComponent(booking.id)}/service-requests`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: state.authorization,
+        },
+        body: JSON.stringify({
+          requestType: /towel/i.test(state.query)
+            ? "EXTRA_TOWELS"
+            : /check-out|checkout/i.test(state.query)
+              ? "LATE_CHECKOUT"
+              : /leak|broken|ac|plumbing|maintenance/i.test(state.query)
+                ? "MAINTENANCE"
+                : /clean|housekeep|bed/i.test(state.query)
+                  ? "HOUSEKEEPING"
+                  : "OTHER",
+          details: `Room ${room}: ${state.query.slice(0, 450)}`,
+        }),
+        signal: AbortSignal.timeout(3000),
+      }
+    );
+
+    if (!requestResp.ok) throw new Error(`Service request failed with HTTP ${requestResp.status}`);
+    const createdJson = await requestResp.json() as { data?: { id?: string; createdAt?: string } };
+    const created = createdJson?.data;
     const serviceTicket: ServiceTicket = {
-      ticketId: String(created._id || created.id || ""),
-      hotelId,
+      ticketId: String(created?.id || ""),
+      hotelId: String(booking.hotel_id),
       roomNumber: room,
       serviceType: service,
       priority,
       notes: state.query,
       status: "DISPATCHED",
       scheduledTime: state.extractedEntities.time || "As soon as staff is available",
-      createdAt: created.createdAt || new Date().toISOString(),
+      createdAt: created?.createdAt || new Date().toISOString(),
     };
     langsmith.endSpan(state.traceId, spanId, { serviceTicket });
     return { serviceTicket };
   } catch (error) {
-    const serviceError = error instanceof Error ? error.message : "Housekeeping service is unavailable.";
+    const serviceError = error instanceof Error ? error.message : "Service request could not be processed.";
     langsmith.endSpan(state.traceId, spanId, {}, serviceError);
     return { serviceError };
   }

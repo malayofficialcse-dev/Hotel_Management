@@ -1,6 +1,6 @@
 import { Controller, Post, Body, Get, Patch, Headers, UnauthorizedException, HttpCode, HttpStatus, Inject } from "@nestjs/common";
 import { AuthService } from "../services/auth.service.js";
-import { RegisterDto, LoginDto, RefreshTokenDto } from "../models/auth.dto.js";
+import { RegisterDto, LoginDto, RefreshTokenDto, UpdateProfileDto } from "../models/auth.dto.js";
 
 @Controller()
 export class AuthController {
@@ -83,7 +83,7 @@ export class AuthController {
   @Patch("api/v1/auth/me")
   async updateProfile(
     @Headers("authorization") authHeader: string | undefined,
-    @Body() dto: { name?: string; phone?: string; currentPassword?: string; newPassword?: string }
+    @Body() dto: UpdateProfileDto
   ) {
     if (!authHeader || !authHeader.startsWith("Bearer ")) {
       throw new UnauthorizedException("Missing Bearer token");

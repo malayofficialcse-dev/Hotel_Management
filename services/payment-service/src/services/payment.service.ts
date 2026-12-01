@@ -1,4 +1,4 @@
-import { Injectable, BadRequestException, ConflictException, Inject, ServiceUnavailableException } from "@nestjs/common";
+import { Injectable, BadRequestException, ConflictException, ForbiddenException, Inject, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
 import { PaymentRepository } from "../repository/payment.repository.js";
 import { CreatePaymentIntentDto, ConfirmPaymentDto, RefundDto } from "../models/payment.dto.js";
 import { PaymentStatus } from "../models/payment.entity.js";
@@ -6,6 +6,11 @@ import { RabbitMQService } from "./rabbitmq.service.js";
 import { StripeService } from "./stripe.service.js";
 import { env } from "../config/env.js";
 import axios from "axios";
+
+function isStaffRole(role?: string): boolean {
+  const normalized = String(role || "").toUpperCase();
+  return ["ADMIN", "SUPER_ADMIN", "HOTEL_MANAGER", "MANAGER", "HOTEL_STAFF", "STAFF"].includes(normalized);
+}
 
 @Injectable()
 export class PaymentService {
@@ -15,23 +20,44 @@ export class PaymentService {
     @Inject(StripeService) private readonly stripe: StripeService,
   ) { }
 
-  async createIntent(dto: CreatePaymentIntentDto, userId: string, authorization: string) {
+  private async fetchAuthorizedBooking(bookingId: string, authorization: string) {
+    const response = await axios.get(`${env.BOOKING_SERVICE_URL}/api/v1/bookings/${encodeURIComponent(bookingId)}`, {
+      headers: {
+        Authorization: authorization,
+        ...(env.INTERNAL_SERVICE_SECRET ? { "X-Internal-Service-Secret": env.INTERNAL_SERVICE_SECRET } : {}),
+      },
+      timeout: 5000,
+    });
+    return response.data?.data;
+  }
+
+  async createIntent(dto: CreatePaymentIntentDto, userId: string, role: string, authorization: string) {
     let booking: any;
     try {
-      const response = await axios.get(`${env.BOOKING_SERVICE_URL}/api/v1/bookings/${encodeURIComponent(dto.bookingId)}`, {
-        headers: { Authorization: authorization }, timeout: 5000,
-      });
-      booking = response.data?.data;
+      booking = await this.fetchAuthorizedBooking(dto.bookingId, authorization);
     } catch {
       throw new BadRequestException("Booking not found or not accessible");
     }
-    const amount = Number(booking?.total_price);
-    if (!booking || !Number.isFinite(amount) || amount <= 0 || booking.status !== "PENDING_PAYMENT") {
+
+    const isStaff = isStaffRole(role);
+    if (!booking || (!isStaff && booking.user_id && booking.user_id !== userId)) {
+      throw new ForbiddenException("Not authorized to initiate payment for this booking");
+    }
+
+    const isInitialPayment = booking.status === "PENDING_PAYMENT";
+    const isModificationPayment = booking.status === "CONFIRMED" || booking.status === "CHECKED_IN";
+    if (!isInitialPayment && !isModificationPayment) {
       throw new BadRequestException("Booking is not eligible for payment");
     }
+
+    const authoritativeAmount = isInitialPayment ? Number(booking.total_price) : Number(dto.amount);
+    if (!Number.isFinite(authoritativeAmount) || authoritativeAmount <= 0) {
+      throw new BadRequestException("Invalid payment amount");
+    }
+
     const bookingCode = String(booking.booking_code || "");
     const intent = await this.stripe.createPaymentIntent({
-      amount,
+      amount: authoritativeAmount,
       currency: "inr",
       metadata: { bookingId: dto.bookingId, bookingCode, userId },
     });
@@ -43,7 +69,9 @@ export class PaymentService {
     if (!existing && bookingCode) {
       existing = await this.repo.findByBookingCode(bookingCode);
     }
-    if (existing && existing.userId !== userId) throw new BadRequestException("Payment not found");
+    if (existing && !isStaff && existing.userId !== userId) {
+      throw new BadRequestException("Payment not found");
+    }
 
     let payment;
     if (existing) {
@@ -60,7 +88,7 @@ export class PaymentService {
       }
 
       payment = await this.repo.updatePaymentIntent(existing.id, {
-        amount,
+        amount: authoritativeAmount,
         stripeIntentId: intent.id,
         paymentMethod: dto.paymentMethod,
         status: PaymentStatus.PENDING,
@@ -74,9 +102,9 @@ export class PaymentService {
       payment = await this.repo.createPayment({
         bookingId: dto.bookingId,
         bookingCode,
-        amount,
+        amount: authoritativeAmount,
         currency: "INR",
-        userId,
+        userId: booking.user_id || userId,
         stripeIntentId: intent.id,
       });
     }
@@ -92,7 +120,7 @@ export class PaymentService {
     };
   }
 
-  async confirmPayment(dto: ConfirmPaymentDto, userId: string, authorization: string) {
+  async confirmPayment(dto: ConfirmPaymentDto, userId: string, role: string, authorization: string) {
     let payment = null;
     if (dto.paymentId) {
       payment = await this.repo.findById(dto.paymentId);
@@ -103,7 +131,11 @@ export class PaymentService {
     if (!payment) {
       throw new BadRequestException("Payment record not found");
     }
-    if (payment.userId !== userId) throw new BadRequestException("Payment record not found");
+
+    const isStaff = isStaffRole(role);
+    if (!isStaff && payment.userId !== userId) {
+      throw new BadRequestException("Payment record not found");
+    }
 
     if (!payment.stripeIntentId) throw new ConflictException("Payment provider intent is missing");
     let stripeIntent;
@@ -112,7 +144,11 @@ export class PaymentService {
     } catch {
       throw new ServiceUnavailableException("Could not verify payment with the payment provider");
     }
-    if (stripeIntent.status !== "succeeded" || stripeIntent.metadata.bookingId !== payment.bookingId || stripeIntent.metadata.userId !== userId) {
+    if (
+      stripeIntent.status !== "succeeded" ||
+      stripeIntent.metadata.bookingId !== payment.bookingId ||
+      (!isStaff && stripeIntent.metadata.userId !== userId)
+    ) {
       throw new ConflictException("Payment has not been completed by the payment provider");
     }
 
@@ -127,30 +163,43 @@ export class PaymentService {
       };
     }
 
-    // Inventory is authoritative in Booking Service. Confirm its live hold
-    // before recording payment success so expired holds cannot be charged.
+    let authoritativeBooking: any;
     try {
-      const confirmation = await axios.post(`${env.BOOKING_SERVICE_URL}/api/v1/bookings/${payment.bookingId}/confirm`, null, { headers: { Authorization: authorization }, timeout: 5000 });
-      if (!confirmation.data?.success) throw new Error("Booking service did not confirm the reservation");
-    } catch (error) {
-      if (axios.isAxiosError(error) && (error.response?.status === 400 || error.response?.status === 409)) {
-        const message = typeof error.response.data?.message === "string" ? error.response.data.message : "The room hold expired. Please book the room again.";
-        throw new ConflictException(message);
+      authoritativeBooking = await this.fetchAuthorizedBooking(payment.bookingId, authorization);
+    } catch {
+      throw new ServiceUnavailableException("Could not verify booking record");
+    }
+
+    if (authoritativeBooking?.status === "PENDING_PAYMENT") {
+      try {
+        const confirmation = await axios.post(
+          `${env.BOOKING_SERVICE_URL}/api/v1/bookings/${encodeURIComponent(payment.bookingId)}/confirm`,
+          null,
+          {
+            headers: {
+              Authorization: authorization,
+              ...(env.INTERNAL_SERVICE_SECRET ? { "X-Internal-Service-Secret": env.INTERNAL_SERVICE_SECRET } : {}),
+            },
+            timeout: 5000,
+          },
+        );
+        if (!confirmation.data?.success) throw new Error("Booking service did not confirm the reservation");
+      } catch (error) {
+        if (axios.isAxiosError(error) && (error.response?.status === 400 || error.response?.status === 409)) {
+          const message = typeof error.response.data?.message === "string" ? error.response.data.message : "The room hold expired. Please book the room again.";
+          throw new ConflictException(message);
+        }
+        throw new ServiceUnavailableException("Could not confirm the room hold. Payment was not finalized.");
       }
-      throw new ServiceUnavailableException("Could not confirm the room hold. Payment was not finalized.");
     }
 
     const year = new Date().getFullYear();
-    let hotelShort = dto.hotelShortCode || "";
-    if (!hotelShort && payment.bookingCode) {
-      const parts = payment.bookingCode.split("/");
-      if (parts.length > 1) {
-        hotelShort = parts[0];
-      }
-    }
-    if (!hotelShort && dto.hotelName) {
-      const words = dto.hotelName.trim().split(/[\s-_]+/);
-      hotelShort = words.length > 1 ? words.map(w => w[0]).join("").toUpperCase().slice(0, 4) : dto.hotelName.slice(0, 3).toUpperCase();
+    let hotelShort = "";
+    if (payment.bookingCode && payment.bookingCode.includes("/")) {
+      hotelShort = payment.bookingCode.split("/")[0];
+    } else if (authoritativeBooking?.hotel_name) {
+      const words = String(authoritativeBooking.hotel_name).trim().split(/[\s-_]+/);
+      hotelShort = words.length > 1 ? words.map((w: string) => w[0]).join("").toUpperCase().slice(0, 4) : String(authoritativeBooking.hotel_name).slice(0, 3).toUpperCase();
     }
     if (!hotelShort) {
       hotelShort = "HTL";
@@ -161,25 +210,33 @@ export class PaymentService {
     const billNumber = `${hotelShort}/BILL/${year}/${seq}`;
     const txnId = `TXN-${year}-${Date.now().toString(36).toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}`;
 
+    const guestFullName = `${authoritativeBooking?.guest_first_name || ""} ${authoritativeBooking?.guest_last_name || ""}`.trim() || "Guest";
+    const totalNights = Math.max(1, Number(authoritativeBooking?.total_nights) || 1);
+    const roomCount = Math.max(1, Number(authoritativeBooking?.room_count) || 1);
+    const taxesAndFees = Number(authoritativeBooking?.taxes_and_fees) || 0;
+    const totalAmount = Number(authoritativeBooking?.total_price) || payment.amount;
+    const subtotal = Math.max(0, Math.round((totalAmount - taxesAndFees) * 100) / 100);
+
     const metadata: Record<string, unknown> = {
+      ...((payment.metadata || {}) as Record<string, unknown>),
       billNumber,
       invoiceNumber: billNumber,
       invoiceDate: new Date().toISOString(),
       transactionId: txnId,
-      paymentMethod: dto.paymentMethod || "Credit / Debit card",
+      paymentMethod: dto.paymentMethod || payment.paymentMethod || "Credit / Debit card",
       hotelShortCode: hotelShort,
-      hotelName: dto.hotelName || "StayEase Luxury Hotel",
-      roomTypeName: dto.roomTypeName || "Standard Room",
-      guestName: dto.guestName || "Guest",
-      guestEmail: dto.guestEmail || "",
-      guestPhone: dto.guestPhone || "",
-      checkInDate: dto.checkInDate || "",
-      checkOutDate: dto.checkOutDate || "",
-      totalNights: Math.max(1, Number(dto.totalNights) || 1),
-      roomCount: Math.max(1, Number(dto.roomCount) || 1),
-      subtotal: payment.amount,
-      taxesAndFees: 0,
-      totalAmount: payment.amount,
+      hotelName: authoritativeBooking?.hotel_name || "StayEase Luxury Hotel",
+      roomTypeName: authoritativeBooking?.room_type_name || "Standard Room",
+      guestName: guestFullName,
+      guestEmail: authoritativeBooking?.guest_email || "",
+      guestPhone: authoritativeBooking?.guest_phone || "",
+      checkInDate: authoritativeBooking?.check_in_date || "",
+      checkOutDate: authoritativeBooking?.check_out_date || "",
+      totalNights,
+      roomCount,
+      subtotal,
+      taxesAndFees,
+      totalAmount,
       status: "PAID",
     };
 
@@ -188,12 +245,11 @@ export class PaymentService {
     const updatedPayment = await this.repo.updateStatus(payment.id, {
       status: PaymentStatus.SUCCESS,
       amount: payment.amount,
-      paymentMethod: dto.paymentMethod || "Credit / Debit card",
+      paymentMethod: dto.paymentMethod || payment.paymentMethod || "Credit / Debit card",
       receiptUrl,
       metadata,
     });
 
-    // Publish payment.succeeded event to RabbitMQ
     try {
       await this.rabbitmq.publish("payment.succeeded", {
         event_type: "payment.succeeded",
@@ -206,7 +262,7 @@ export class PaymentService {
         userId: payment.userId,
       });
     } catch (e: any) {
-      console.warn("⚠️ [Payment Service] RabbitMQ publish skipped:", e.message);
+      console.warn("[Payment Service] RabbitMQ publish skipped:", e.message);
     }
 
     return {
@@ -218,19 +274,27 @@ export class PaymentService {
     };
   }
 
-  async processRefund(dto: RefundDto) {
+  async processRefund(dto: RefundDto, userId: string, role: string) {
     const payment = await this.repo.findById(dto.paymentId);
-    if (!payment) throw new BadRequestException("Payment record not found");
-    if (dto.amount !== undefined && dto.amount > payment.amount) throw new BadRequestException("Refund amount exceeds the remaining payment amount");
+    if (!payment) throw new NotFoundException("Payment record not found");
+    if (!isStaffRole(role) && payment.userId !== userId) {
+      throw new ForbiddenException("Not authorized to refund this payment");
+    }
+    if (payment.status !== PaymentStatus.SUCCESS) {
+      throw new BadRequestException("Only confirmed payments can be refunded");
+    }
+    if (dto.amount !== undefined && dto.amount > payment.amount) {
+      throw new BadRequestException("Refund amount exceeds the remaining payment amount");
+    }
     const refund = await this.repo.createRefund({
       paymentId: dto.paymentId,
       amount: dto.amount || 0,
       reason: dto.reason || "Customer refund request",
     });
 
-    const isFullRefund = !payment || !dto.amount || dto.amount >= payment.amount;
+    const isFullRefund = !dto.amount || dto.amount >= payment.amount;
     const newStatus = isFullRefund ? PaymentStatus.REFUNDED : PaymentStatus.SUCCESS;
-    const meta = (payment?.metadata || {}) as Record<string, unknown>;
+    const meta = (payment.metadata || {}) as Record<string, unknown>;
     const history = Array.isArray(meta.refundHistory) ? [...meta.refundHistory] : [];
     history.push({
       amount: dto.amount,
@@ -238,7 +302,7 @@ export class PaymentService {
       date: new Date().toISOString(),
     });
 
-    const remainingAmount = payment ? Math.max(0, payment.amount - (dto.amount || 0)) : undefined;
+    const remainingAmount = Math.max(0, payment.amount - (dto.amount || 0));
 
     await this.repo.updateStatus(dto.paymentId, {
       status: newStatus,
@@ -253,16 +317,25 @@ export class PaymentService {
     return { success: true, message: "Refund processed successfully", refund };
   }
 
-  async getByBookingId(bookingId: string) {
-    return this.repo.findByBookingId(bookingId);
+  async getByBookingId(bookingId: string, userId: string, role: string) {
+    const payment = await this.repo.findByBookingId(bookingId);
+    if (!payment) return null;
+    if (!isStaffRole(role) && payment.userId !== userId) {
+      throw new ForbiddenException("Not authorized to access this payment");
+    }
+    return payment;
   }
 
-  async getByBookingCode(bookingCode: string) {
-    return this.repo.findByBookingCode(bookingCode);
+  async getByBookingCode(bookingCode: string, userId: string, role: string) {
+    const payment = await this.repo.findByBookingCode(bookingCode);
+    if (!payment) return null;
+    if (!isStaffRole(role) && payment.userId !== userId) {
+      throw new ForbiddenException("Not authorized to access this payment");
+    }
+    return payment;
   }
 
   async getAdminPayments() {
     return this.repo.findAll();
   }
 }
-

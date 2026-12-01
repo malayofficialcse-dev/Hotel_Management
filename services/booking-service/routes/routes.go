@@ -1,6 +1,9 @@
 package routes
 
 import (
+	"os"
+	"strings"
+
 	"booking-service/controllers"
 	bookingMiddleware "booking-service/middleware"
 
@@ -9,15 +12,23 @@ import (
 	"github.com/go-chi/cors"
 )
 
+func allowedClientOrigins() []string {
+	origins := []string{"http://localhost:3000", "http://127.0.0.1:3000"}
+	if clientURL := strings.TrimSpace(os.Getenv("CLIENT_URL")); clientURL != "" {
+		origins = append(origins, strings.TrimRight(clientURL, "/"))
+	}
+	return origins
+}
+
 func SetupRoutes(c *controllers.BookingController, authServiceURL string) *chi.Mux {
 	r := chi.NewRouter()
 
 	r.Use(middleware.Logger)
 	r.Use(middleware.Recoverer)
 	r.Use(cors.Handler(cors.Options{
-		AllowedOrigins:   []string{"*"},
+		AllowedOrigins:   allowedClientOrigins(),
 		AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
-		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type", "x-user-id", "x-user-email", "x-user-role", "x-admin-context"},
+		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type"},
 		AllowCredentials: true,
 	}))
 
@@ -37,7 +48,7 @@ func SetupRoutes(c *controllers.BookingController, authServiceURL string) *chi.M
 		api.With(bookingMiddleware.RequireAuth(authServiceURL)).Post("/{id}/service-requests", c.CreateGuestServiceRequest)
 		api.With(bookingMiddleware.RequireAuth(authServiceURL)).Get("/{id}/service-requests", c.ListGuestServiceRequests)
 		api.With(bookingMiddleware.RequireAdmin(authServiceURL)).Get("/admin", c.ListAdminBookings)
-		api.With(bookingMiddleware.RequireAuth(authServiceURL)).Post("/{id}/confirm", c.ConfirmBooking)
+		api.With(bookingMiddleware.OptionalAuth(authServiceURL)).Post("/{id}/confirm", c.ConfirmBooking)
 		api.With(bookingMiddleware.RequireAuth(authServiceURL)).Post("/{id}/cancel", c.CancelBooking)
 		api.With(bookingMiddleware.RequireAuth(authServiceURL)).Get("/{id}", c.GetBookingByID)
 		api.With(bookingMiddleware.RequireAuth(authServiceURL)).Get("/code", c.GetBookingByCode)

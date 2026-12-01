@@ -119,9 +119,13 @@ export function AiConcierge() {
     setLoading(true);
 
     try {
+      const token = api.getToken();
       const res = await fetch("/api/concierge", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
         body: JSON.stringify({
           message: textToSend,
           history: messages.slice(-4).map((m) => ({ role: m.role, content: m.content })),
@@ -239,11 +243,10 @@ export function AiConcierge() {
                 className={`flex flex-col ${m.role === "user" ? "items-end" : "items-start"}`}
               >
                 <div
-                  className={`max-w-[88%] rounded-2xl px-3.5 py-2.5 leading-relaxed shadow-xs ${
-                    m.role === "user"
+                  className={`max-w-[88%] rounded-2xl px-3.5 py-2.5 leading-relaxed shadow-xs ${m.role === "user"
                       ? "bg-forest text-white rounded-tr-none"
                       : "bg-[#f8faf9] text-charcoal border border-line/60 rounded-tl-none"
-                  }`}
+                    }`}
                 >
                   <p className="whitespace-pre-line">{m.content}</p>
 

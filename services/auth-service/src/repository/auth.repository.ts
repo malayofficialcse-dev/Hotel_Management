@@ -1,5 +1,10 @@
+import { createHash } from "node:crypto";
 import { Injectable, Inject } from "@nestjs/common";
 import { PrismaService } from "../config/prisma.service.js";
+
+function hashRefreshToken(rawToken: string): string {
+  return createHash("sha256").update(rawToken).digest("hex");
+}
 
 @Injectable()
 export class AuthRepository {
@@ -42,21 +47,21 @@ export class AuthRepository {
     });
   }
 
-  async saveRefreshToken(userId: string, tokenHash: string, expiresAt: Date) {
-    return this.prisma.refreshToken.create({
-      data: { userId, tokenHash, expiresAt },
-    });
-  }
+  async saveRefreshToken(userId: string, rawToken: string, expiresAt: Date) {
+      return this.prisma.refreshToken.create({
+        data: { userId, tokenHash: hashRefreshToken(rawToken), expiresAt },
+      });
+    }
 
-  async findRefreshToken(tokenHash: string) {
-    return this.prisma.refreshToken.findUnique({
-      where: { tokenHash },
-      include: { user: true },
-    });
-  }
+  async findRefreshToken(rawToken: string) {
+        return this.prisma.refreshToken.findUnique({
+          where: { tokenHash: hashRefreshToken(rawToken) },
+          include: { user: true },
+        });
+      }
 
-  async deleteRefreshToken(tokenHash: string) {
-    return this.prisma.refreshToken.delete({ where: { tokenHash } }).catch(() => null);
-  }
-}
+  async deleteRefreshToken(rawToken: string) {
+          return this.prisma.refreshToken.delete({ where: { tokenHash: hashRefreshToken(rawToken) } }).catch(() => null);
+        }
+      }
 
