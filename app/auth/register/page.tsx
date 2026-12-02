@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { api } from "@/lib/api-client";
 import { FigmaIcon } from "@/components/figma-icon";
+import { GoogleAuthButton } from "@/components/google-auth-button";
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
 import { AuthSplitLayout } from "@/app/auth/auth-split-layout";
@@ -78,6 +79,21 @@ function RegisterForm() {
               {error}
             </div>
           )}
+
+          <GoogleAuthButton
+            mode="signup"
+            returnUrl={returnUrl}
+            disabled={loading}
+            onError={setError}
+          />
+
+          <div className="relative flex items-center py-1">
+            <div className="flex-grow border-t border-stone-200" />
+            <span className="mx-3 shrink-0 text-[11px] font-medium uppercase tracking-wider text-stone-400">
+              or sign up with email
+            </span>
+            <div className="flex-grow border-t border-stone-200" />
+          </div>
 
           <div>
             <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1.5">

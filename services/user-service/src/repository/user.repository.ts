@@ -16,11 +16,16 @@ export class UserRepository {
     return this.prisma.userProfile.findUnique({ where: { email } });
   }
 
-  async upsertProfile(id: string, email: string, name: string, phone?: string) {
+  async upsertProfile(id: string, email: string, name: string, phone?: string, avatarUrl?: string) {
     return this.prisma.userProfile.upsert({
       where: { id },
-      create: { id, email, name, phone },
-      update: { name, phone },
+      create: { id, email, name, phone, avatarUrl },
+      update: {
+        email,
+        name,
+        ...(phone !== undefined ? { phone } : {}),
+        ...(avatarUrl !== undefined ? { avatarUrl } : {}),
+      },
     });
   }
 

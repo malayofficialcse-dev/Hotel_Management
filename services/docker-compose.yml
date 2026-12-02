@@ -114,6 +114,12 @@ services:
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?Set_JWT_REFRESH_SECRET}
       REDIS_URL: redis://redis:6379
       RABBITMQ_URL: ${RABBITMQ_URL:?Set_RABBITMQ_URL}
+      CLIENT_URL: http://localhost:3000
+      USER_SERVICE_URL: http://user-service:8002
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-http://localhost:3000/auth/google/callback}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }

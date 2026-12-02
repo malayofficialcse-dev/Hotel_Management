@@ -1,6 +1,8 @@
-import { Controller, Post, Body, Get, Patch, Headers, UnauthorizedException, HttpCode, HttpStatus, Inject } from "@nestjs/common";
+import { Controller, Post, Body, Get, Patch, Headers, Query, Res, UnauthorizedException, HttpCode, HttpStatus, Inject } from "@nestjs/common";
+import type { Response } from "express";
 import { AuthService } from "../services/auth.service.js";
-import { RegisterDto, LoginDto, RefreshTokenDto, UpdateProfileDto } from "../models/auth.dto.js";
+import { RegisterDto, LoginDto, RefreshTokenDto, UpdateProfileDto, GoogleCallbackDto, GoogleTokenDto } from "../models/auth.dto.js";
+import { env } from "../config/env.js";
 
 @Controller()
 export class AuthController {
@@ -24,6 +26,34 @@ export class AuthController {
   @Post("api/v1/auth/login")
   login(@Body() dto: LoginDto) {
     return this.authService.login(dto);
+  }
+
+  @Get("api/v1/auth/google/url")
+  getGoogleAuthUrl(@Query("returnUrl") returnUrl?: string) {
+    return this.authService.getGoogleAuthUrl(returnUrl);
+  }
+
+  @Get("api/v1/auth/google")
+  async redirectToGoogle(@Query("returnUrl") returnUrl: string | undefined, @Res() res: Response) {
+    const result = await this.authService.getGoogleAuthUrl(returnUrl);
+    if (!result.configured || !result.authUrl) {
+      return res.redirect(
+        `${env.CLIENT_URL}/auth/login?error=${encodeURIComponent(result.message || "Google OAuth is not configured")}`,
+      );
+    }
+    return res.redirect(result.authUrl);
+  }
+
+  @Post("api/v1/auth/google/callback")
+  @HttpCode(HttpStatus.OK)
+  googleCallback(@Body() dto: GoogleCallbackDto) {
+    return this.authService.loginWithGoogleCallback(dto.code, dto.state);
+  }
+
+  @Post("api/v1/auth/google/token")
+  @HttpCode(HttpStatus.OK)
+  googleToken(@Body() dto: GoogleTokenDto) {
+    return this.authService.loginWithGoogleIdToken(dto.idToken, dto.returnUrl);
   }
 
   @Post("api/v1/auth/refresh")

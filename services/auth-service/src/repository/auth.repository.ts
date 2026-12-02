@@ -14,10 +14,27 @@ export class AuthRepository {
     return this.prisma.user.findUnique({ where: { email } });
   }
 
+  async findByGoogleId(googleId: string) {
+    return this.prisma.user.findUnique({ where: { googleId } });
+  }
+
   async findById(id: string) {
     return this.prisma.user.findUnique({
       where: { id },
-      select: { id: true, email: true, name: true, phone: true, role: true, isActive: true, createdAt: true, updatedAt: true },
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        phone: true,
+        role: true,
+        googleId: true,
+        authProvider: true,
+        avatarUrl: true,
+        emailVerified: true,
+        isActive: true,
+        createdAt: true,
+        updatedAt: true,
+      },
     });
   }
 
@@ -31,7 +48,20 @@ export class AuthRepository {
     return this.prisma.user.update({
       where: { id },
       data,
-      select: { id: true, email: true, name: true, phone: true, role: true, isActive: true, createdAt: true, updatedAt: true },
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        phone: true,
+        role: true,
+        googleId: true,
+        authProvider: true,
+        avatarUrl: true,
+        emailVerified: true,
+        isActive: true,
+        createdAt: true,
+        updatedAt: true,
+      },
     });
   }
 
@@ -43,6 +73,45 @@ export class AuthRepository {
         name: data.name,
         phone: data.phone,
         role: data.role || "CUSTOMER",
+        authProvider: "LOCAL",
+      },
+    });
+  }
+
+  async createGoogleUser(data: {
+    email: string;
+    name: string;
+    googleId: string;
+    avatarUrl?: string;
+    emailVerified: boolean;
+    role?: string;
+  }) {
+    return this.prisma.user.create({
+      data: {
+        email: data.email,
+        passwordHash: null,
+        name: data.name,
+        role: data.role || "CUSTOMER",
+        googleId: data.googleId,
+        authProvider: "GOOGLE",
+        avatarUrl: data.avatarUrl,
+        emailVerified: data.emailVerified,
+      },
+    });
+  }
+
+  async linkGoogleAccount(
+    id: string,
+    data: { googleId: string; avatarUrl?: string; authProvider: string; emailVerified: boolean; name?: string },
+  ) {
+    return this.prisma.user.update({
+      where: { id },
+      data: {
+        googleId: data.googleId,
+        avatarUrl: data.avatarUrl,
+        authProvider: data.authProvider,
+        emailVerified: data.emailVerified,
+        ...(data.name ? { name: data.name } : {}),
       },
     });
   }

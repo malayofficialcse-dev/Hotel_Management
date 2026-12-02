@@ -2,13 +2,160 @@ import { Injectable, UnauthorizedException, ConflictException, NotFoundException
 import { AuthRepository } from "../repository/auth.repository.js";
 import { RegisterDto, LoginDto } from "../models/auth.dto.js";
 import { generateTokenPair, verifyAccessToken, verifyRefreshToken } from "../utils/token.util.js";
+import { GoogleOAuthService, sanitizeReturnUrl, type VerifiedGoogleProfile } from "./google-oauth.service.js";
+import { env } from "../config/env.js";
 import bcrypt from "bcryptjs";
 
 const EMPLOYEE_SERVICE_URL = process.env.EMPLOYEE_SERVICE_URL || "http://localhost:8020";
 
 @Injectable()
 export class AuthService {
-  constructor(@Inject(AuthRepository) private readonly repo: AuthRepository) { }
+  constructor(
+    @Inject(AuthRepository) private readonly repo: AuthRepository,
+    @Inject(GoogleOAuthService) private readonly googleOAuth: GoogleOAuthService,
+  ) { }
+
+  private async findEmployeeByEmail(email: string): Promise<any | null> {
+    try {
+      const listRes = await fetch(`${EMPLOYEE_SERVICE_URL}/api/v1/employees`);
+      if (!listRes.ok) return null;
+      const list = await listRes.json();
+      if (Array.isArray(list)) {
+        return list.find((e: any) => e.email?.toLowerCase() === email.toLowerCase()) || null;
+      }
+    } catch {
+      // Operations service unavailable; proceed with core auth DB role
+    }
+    return null;
+  }
+
+  private async syncUserProfile(user: { id: string; email: string; name: string; phone?: string | null; avatarUrl?: string | null }) {
+    try {
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (env.INTERNAL_SERVICE_TOKEN) {
+        headers["x-internal-token"] = env.INTERNAL_SERVICE_TOKEN;
+      }
+      await fetch(`${env.USER_SERVICE_URL}/internal/users/sync`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          id: user.id,
+          email: user.email,
+          name: user.name,
+          phone: user.phone || undefined,
+          avatarUrl: user.avatarUrl || undefined,
+        }),
+        signal: AbortSignal.timeout(2500),
+      });
+    } catch {
+      // Non-fatal: user-service falls back cleanly if offline
+    }
+  }
+
+  private buildAuthUserPayload(user: any, employeeData: any = null) {
+    const effectiveRole = employeeData?.role || user.role;
+    return {
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      phone: user.phone || undefined,
+      role: effectiveRole,
+      authProvider: user.authProvider || "LOCAL",
+      avatarUrl: user.avatarUrl || undefined,
+      emailVerified: Boolean(user.emailVerified),
+      hasPassword: Boolean(user.passwordHash),
+      employeeCode: employeeData?.employeeCode || undefined,
+      hotelId: employeeData?.hotelId || employeeData?.department?.hotelId || undefined,
+      departmentId: employeeData?.departmentId || employeeData?.department?.id || employeeData?.department?._id || undefined,
+      department: employeeData?.department || null,
+      permissions: employeeData?.permissions || null,
+    };
+  }
+
+  async getGoogleAuthUrl(returnUrl?: string) {
+    return this.googleOAuth.buildAuthUrl(returnUrl);
+  }
+
+  async loginWithGoogleCallback(code: string, state: string) {
+    const googleProfile = await this.googleOAuth.exchangeCodeAndVerify(code, state);
+    return this.authenticateGoogleProfile(googleProfile);
+  }
+
+  async loginWithGoogleIdToken(idToken: string, returnUrl?: string) {
+    const googleProfile = await this.googleOAuth.verifyGoogleIdToken(idToken);
+    return this.authenticateGoogleProfile({
+      ...googleProfile,
+      returnUrl: sanitizeReturnUrl(returnUrl),
+    });
+  }
+
+  private async authenticateGoogleProfile(profile: VerifiedGoogleProfile) {
+    let user: any = await this.repo.findByGoogleId(profile.googleId);
+    let isNewUser = false;
+
+    if (!user) {
+      const existingByEmail = await this.repo.findByEmail(profile.email);
+      if (existingByEmail) {
+        if (existingByEmail.isActive === false) {
+          throw new UnauthorizedException("This account has been deactivated");
+        }
+        const mergedProvider = existingByEmail.authProvider === "LOCAL" ? "LOCAL,GOOGLE" : existingByEmail.authProvider || "GOOGLE";
+        user = await this.repo.linkGoogleAccount(existingByEmail.id, {
+          googleId: profile.googleId,
+          avatarUrl: profile.avatarUrl || existingByEmail.avatarUrl || undefined,
+          authProvider: mergedProvider,
+          emailVerified: true,
+          name: existingByEmail.name || profile.name,
+        });
+      } else {
+        user = await this.repo.createGoogleUser({
+          email: profile.email,
+          name: profile.name,
+          googleId: profile.googleId,
+          avatarUrl: profile.avatarUrl,
+          emailVerified: true,
+          role: "CUSTOMER",
+        });
+        isNewUser = true;
+      }
+    } else {
+      if (user.isActive === false) {
+        throw new UnauthorizedException("This account has been deactivated");
+      }
+      if (profile.avatarUrl && profile.avatarUrl !== user.avatarUrl) {
+        user = await this.repo.linkGoogleAccount(user.id, {
+          googleId: profile.googleId,
+          avatarUrl: profile.avatarUrl,
+          authProvider: user.authProvider || "GOOGLE",
+          emailVerified: true,
+        });
+      }
+    }
+
+    const employeeData = await this.findEmployeeByEmail(user.email);
+    const effectiveRole = employeeData?.role || user.role;
+
+    const tokens = generateTokenPair({
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      role: effectiveRole,
+      hotelId: employeeData?.hotelId || employeeData?.department?.hotelId,
+      departmentId: employeeData?.departmentId || employeeData?.department?.id || employeeData?.department?._id,
+    });
+
+    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    await this.repo.saveRefreshToken(user.id, tokens.refreshToken, expiresAt);
+    await this.syncUserProfile(user);
+
+    return {
+      success: true,
+      isNewUser,
+      returnUrl: profile.returnUrl,
+      user: this.buildAuthUserPayload(user, employeeData),
+      tokens,
+    };
+  }
 
   async register(dto: RegisterDto) {
     const normalizedEmail = dto.email.trim().toLowerCase();
@@ -36,16 +183,11 @@ export class AuthService {
 
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
     await this.repo.saveRefreshToken(user.id, tokens.refreshToken, expiresAt);
+    await this.syncUserProfile(user);
 
     return {
       success: true,
-      user: {
-        id: user.id,
-        email: user.email,
-        name: user.name,
-        phone: user.phone,
-        role: user.role,
-      },
+      user: this.buildAuthUserPayload(user),
       tokens,
     };
   }
@@ -70,26 +212,19 @@ export class AuthService {
     }
 
     if (!employeeData && input.includes("@")) {
-      try {
-        const listRes = await fetch(`${EMPLOYEE_SERVICE_URL}/api/v1/employees`);
-        if (listRes.ok) {
-          const list = await listRes.json();
-          if (Array.isArray(list)) {
-            const found = list.find((e: any) => e.email?.toLowerCase() === emailToLookup);
-            if (found) {
-              employeeData = found;
-            }
-          }
-        }
-      } catch {
-        // ignore
-      }
+      employeeData = await this.findEmployeeByEmail(emailToLookup);
     }
 
     // 2. Find active user in auth DB (no static fallback passwords or employeeCode backdoors)
     const user: any = await this.repo.findByEmail(emailToLookup);
     if (!user || user.isActive === false) {
       throw new UnauthorizedException("Invalid email, employee ID, or password");
+    }
+
+    if (!user.passwordHash) {
+      throw new UnauthorizedException(
+        "This account uses Google Sign-In. Click 'Continue with Google' to access your account.",
+      );
     }
 
     // 3. Strictly verify password hash
@@ -114,17 +249,7 @@ export class AuthService {
 
     return {
       success: true,
-      user: {
-        id: user.id,
-        email: user.email,
-        name: user.name,
-        role: effectiveRole,
-        employeeCode: employeeData?.employeeCode || undefined,
-        hotelId: employeeData?.hotelId || employeeData?.department?.hotelId || undefined,
-        departmentId: employeeData?.departmentId || employeeData?.department?.id || employeeData?.department?._id || undefined,
-        department: employeeData?.department || null,
-        permissions: employeeData?.permissions || null,
-      },
+      user: this.buildAuthUserPayload(user, employeeData),
       tokens,
     };
   }
@@ -139,19 +264,7 @@ export class AuthService {
       }
 
       const user = savedToken.user;
-      let employeeData: any = null;
-      try {
-        const listRes = await fetch(`${EMPLOYEE_SERVICE_URL}/api/v1/employees`);
-        if (listRes.ok) {
-          const list = await listRes.json();
-          if (Array.isArray(list)) {
-            employeeData = list.find((e: any) => e.email?.toLowerCase() === user.email.toLowerCase());
-          }
-        }
-      } catch {
-        // Fall back to DB role when employee service is offline.
-      }
-
+      const employeeData = await this.findEmployeeByEmail(user.email);
       const effectiveRole = employeeData?.role || user.role;
       const tokens = generateTokenPair({
         id: user.id,
@@ -191,29 +304,11 @@ export class AuthService {
     if (!user) {
       throw new NotFoundException("User profile not found");
     }
-    let employeeData: any = null;
-    try {
-      const listRes = await fetch(`${EMPLOYEE_SERVICE_URL}/api/v1/employees`);
-      if (listRes.ok) {
-        const list = await listRes.json();
-        if (Array.isArray(list)) {
-          employeeData = list.find((e: any) => e.email?.toLowerCase() === user.email.toLowerCase());
-        }
-      }
-    } catch {
-      // ignore
-    }
+    const employeeData = await this.findEmployeeByEmail(user.email);
+    const fullUser = await this.repo.findFullUserById(userId);
     return {
       success: true,
-      user: {
-        ...user,
-        role: employeeData?.role || user.role,
-        employeeCode: employeeData?.employeeCode,
-        hotelId: employeeData?.hotelId || employeeData?.department?.hotelId,
-        departmentId: employeeData?.departmentId || employeeData?.department?.id || employeeData?.department?._id,
-        department: employeeData?.department || null,
-        permissions: employeeData?.permissions || null,
-      },
+      user: this.buildAuthUserPayload({ ...user, passwordHash: fullUser?.passwordHash }, employeeData),
     };
   }
 
@@ -232,12 +327,14 @@ export class AuthService {
     }
 
     if (dto.newPassword) {
-      if (!dto.currentPassword) {
-        throw new BadRequestException("Current password is required to change password");
-      }
-      const isMatch = await bcrypt.compare(dto.currentPassword, user.passwordHash);
-      if (!isMatch) {
-        throw new BadRequestException("Current password is incorrect");
+      if (user.passwordHash) {
+        if (!dto.currentPassword) {
+          throw new BadRequestException("Current password is required to change password");
+        }
+        const isMatch = await bcrypt.compare(dto.currentPassword, user.passwordHash);
+        if (!isMatch) {
+          throw new BadRequestException("Current password is incorrect");
+        }
       }
       if (dto.newPassword.length < 8) {
         throw new BadRequestException("New password must be at least 8 characters");
@@ -247,30 +344,12 @@ export class AuthService {
     }
 
     const updated = await this.repo.updateProfile(userId, updateData);
-    let employeeData: any = null;
-    try {
-      const listRes = await fetch(`${EMPLOYEE_SERVICE_URL}/api/v1/employees`);
-      if (listRes.ok) {
-        const list = await listRes.json();
-        if (Array.isArray(list)) {
-          employeeData = list.find((employee: any) => employee.email?.toLowerCase() === updated.email.toLowerCase());
-        }
-      }
-    } catch {
-      // Employee scope remains unavailable when the employee service is offline.
-    }
+    const employeeData = await this.findEmployeeByEmail(updated.email);
+    await this.syncUserProfile(updated);
     return {
       success: true,
       message: "Profile updated successfully",
-      user: {
-        ...updated,
-        role: employeeData?.role || updated.role,
-        employeeCode: employeeData?.employeeCode,
-        hotelId: employeeData?.hotelId || employeeData?.department?.hotelId,
-        departmentId: employeeData?.departmentId || employeeData?.department?.id || employeeData?.department?._id,
-        department: employeeData?.department || null,
-        permissions: employeeData?.permissions || null,
-      },
+      user: this.buildAuthUserPayload({ ...updated, passwordHash: updateData.passwordHash ?? user.passwordHash }, employeeData),
     };
   }
 }

@@ -35,10 +35,14 @@ CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 CREATE TABLE IF NOT EXISTS users (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     email VARCHAR(255) NOT NULL UNIQUE,
-    password_hash VARCHAR(255) NOT NULL,
+    password_hash VARCHAR(255),
     name VARCHAR(128) NOT NULL,
     phone VARCHAR(32),
     role VARCHAR(32) NOT NULL DEFAULT 'CUSTOMER',
+    google_id VARCHAR(255) UNIQUE,
+    auth_provider VARCHAR(32) NOT NULL DEFAULT 'LOCAL',
+    avatar_url TEXT,
+    email_verified BOOLEAN NOT NULL DEFAULT false,
     is_active BOOLEAN NOT NULL DEFAULT true,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()

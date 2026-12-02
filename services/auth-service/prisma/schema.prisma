@@ -8,15 +8,19 @@ datasource db {
 }
 
 model User {
-  id           String    @id @default(uuid()) @db.Uuid
-  email        String    @unique @db.VarChar
-  passwordHash String    @map("password_hash") @db.VarChar
-  name         String    @db.VarChar
-  phone        String?   @db.VarChar
-  role         String    @default("CUSTOMER") @db.VarChar
-  isActive     Boolean   @default(true) @map("is_active")
-  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+  id            String    @id @default(uuid()) @db.Uuid
+  email         String    @unique @db.VarChar
+  passwordHash  String?   @map("password_hash") @db.VarChar
+  name          String    @db.VarChar
+  phone         String?   @db.VarChar
+  role          String    @default("CUSTOMER") @db.VarChar
+  googleId      String?   @unique @map("google_id") @db.VarChar
+  authProvider  String    @default("LOCAL") @map("auth_provider") @db.VarChar
+  avatarUrl     String?   @map("avatar_url") @db.Text
+  emailVerified Boolean   @default(false) @map("email_verified")
+  isActive      Boolean   @default(true) @map("is_active")
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz
 
   refreshTokens RefreshToken[]
 

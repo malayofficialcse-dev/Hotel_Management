@@ -20,12 +20,14 @@ const navItems = [
 export function SiteHeader({ active = "explore" }: SiteHeaderProps) {
   const router = useRouter();
   const [user, setUser] = useState<UserSession | null>(null);
+  const [avatarFailed, setAvatarFailed] = useState(false);
   const [notifications, setNotifications] = useState<UserNotification[]>([]);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
 
   useEffect(() => {
     const syncUser = () => {
       setUser(api.getUser());
+      setAvatarFailed(false);
     };
     syncUser();
     window.addEventListener("stayease-user-updated", syncUser);
@@ -128,10 +130,21 @@ export function SiteHeader({ active = "explore" }: SiteHeaderProps) {
             <div className="flex items-center gap-2 pl-2">
               <Link
                 href="/account"
-                className="flex h-[32px] w-[32px] items-center justify-center rounded-full bg-mint text-[11px] font-semibold text-forest border border-forest/20 hover:ring-2 hover:ring-forest/30 transition-all cursor-pointer"
+                className="flex h-[32px] w-[32px] items-center justify-center overflow-hidden rounded-full bg-mint text-[11px] font-semibold text-forest border border-forest/20 hover:ring-2 hover:ring-forest/30 transition-all cursor-pointer"
                 title="View and update profile"
               >
-                {initials}
+                {user.avatarUrl && !avatarFailed ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={user.avatarUrl}
+                    alt={user.name}
+                    referrerPolicy="no-referrer"
+                    onError={() => setAvatarFailed(true)}
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  initials
+                )}
               </Link>
               <div className="hidden sm:flex flex-col text-left">
                 <Link

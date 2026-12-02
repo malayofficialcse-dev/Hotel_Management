@@ -1,12 +1,12 @@
 import { Module, NestModule, MiddlewareConsumer, RequestMethod } from "@nestjs/common";
-import { UserController } from "./controllers/user.controller.js";
+import { UserController, InternalUserController } from "./controllers/user.controller.js";
 import { UserService } from "./services/user.service.js";
 import { UserRepository } from "./repository/user.repository.js";
 import { PrismaService } from "./config/prisma.service.js";
 import { AuthMiddleware } from "./middleware/auth.middleware.js";
 
 @Module({
-  controllers: [UserController],
+  controllers: [UserController, InternalUserController],
   providers: [UserService, UserRepository, PrismaService],
 })
 export class AppModule implements NestModule {

@@ -107,14 +107,31 @@ export default function AccountPage() {
         <div className="mt-6 grid gap-5 lg:grid-cols-[220px_minmax(0,1fr)]">
           <aside>
             <div className="rounded-[4px] bg-lilac p-5">
-              <span className="flex h-12 w-12 items-center justify-center rounded-full bg-white text-sm font-semibold text-forest">
-                {initials}
+              <span className="flex h-12 w-12 items-center justify-center overflow-hidden rounded-full bg-white text-sm font-semibold text-forest">
+                {user?.avatarUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={user.avatarUrl}
+                    alt={user.name}
+                    referrerPolicy="no-referrer"
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  initials
+                )}
               </span>
               <h2 className="mt-3 text-sm font-semibold">{user?.name || "StayEase Guest"}</h2>
               <p className="mt-1 text-[10px] text-muted">{user?.email || "guest@stayease.com"}</p>
-              <span className="mt-3 inline-block rounded-[4px] bg-white px-2 py-1 text-[9px] font-semibold text-forest">
-                {user?.role === "ADMIN" ? "Administrator" : "StayEase Explorer"}
-              </span>
+              <div className="mt-3 flex flex-wrap gap-1.5">
+                <span className="inline-block rounded-[4px] bg-white px-2 py-1 text-[9px] font-semibold text-forest">
+                  {user?.role === "ADMIN" ? "Administrator" : "StayEase Explorer"}
+                </span>
+                {user?.authProvider?.includes("GOOGLE") && (
+                  <span className="inline-block rounded-[4px] bg-white px-2 py-1 text-[9px] font-semibold text-sky-700">
+                    Google Linked
+                  </span>
+                )}
+              </div>
             </div>
             <nav className="mt-3 space-y-1" aria-label="Account settings">
               {sideNav.map(([icon, label]) => (

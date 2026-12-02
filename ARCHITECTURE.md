@@ -152,6 +152,48 @@ sequenceDiagram
 
 ---
 
+## 3B. Customer Google Sign-In & Sign-Up (OAuth 2.0 + PKCE + OIDC) Architecture
+
+StayEase implements **OAuth 2.0 Authorization Code Flow with PKCE (`S256`) and OpenID Connect (`id_token`) verification** for customer Sign-In and Sign-Up with Google:
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Guest as Customer Browser (Next.js :3000)
+    participant GW as API Gateway (NestJS :8000)
+    participant Auth as Auth Service (NestJS :8001)
+    participant Redis as Redis Cache (:6379)
+    participant Google as Google Identity (OAuth 2.0 / OIDC)
+    participant AuthDB as PostgreSQL (hotel_auth_db)
+    participant UserSvc as User Service (NestJS :8002)
+    participant UserDB as PostgreSQL (hotel_users_db)
+
+    Guest->>GW: Click "Continue with Google" -> GET /api/v1/auth/google/url?returnUrl=...
+    GW->>Auth: Proxy /api/v1/auth/google/url
+    Auth->>Auth: Generate PKCE (code_verifier, S256 code_challenge) + nonce
+    Auth->>Redis: SET oauth:google:state:{nonce} (EX 600s)
+    Auth-->>Guest: Return AES-256-GCM sealed state + Google Consent URL
+
+    Guest->>Google: Redirect browser to accounts.google.com/o/oauth2/v2/auth
+    Google-->>Guest: Consent approved -> Redirect /auth/google/callback?code=...&state=...
+
+    Guest->>GW: POST /api/v1/auth/google/callback { code, state }
+    GW->>Auth: Forward callback payload
+    Auth->>Auth: Decrypt/verify AES-256-GCM state & expiry
+    Auth->>Redis: DEL oauth:google:state:{nonce} (single-use replay guard)
+    Auth->>Google: Exchange code + code_verifier at oauth2.googleapis.com/token
+    Google-->>Auth: Return OIDC id_token
+    Auth->>Google: Verify id_token signature (JWKS), aud, iss & email_verified=true
+    Auth->>AuthDB: Find by google_id or email; auto-create CUSTOMER or link Google account
+    Auth->>AuthDB: Store hashed refresh_token (7d TTL)
+    Auth->>UserSvc: POST /internal/users/sync (id, email, name, avatarUrl)
+    UserSvc->>UserDB: Upsert user_profiles
+    Auth-->>Guest: Issue StayEase accessToken (15m) + refreshToken (7d) + user profile
+    Guest->>Guest: Save session in localStorage & redirect to returnUrl
+```
+
+---
+
 ## 4. Local Orchestration (Docker Compose)
 
 Start the containerized data stores and services with Docker Compose:

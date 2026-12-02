@@ -236,6 +236,10 @@ export interface UserSession {
   email: string;
   name: string;
   role: string;
+  avatarUrl?: string;
+  authProvider?: string;
+  emailVerified?: boolean;
+  hasPassword?: boolean;
   hotelId?: string;
   departmentId?: string;
   department?: { id?: string; _id?: string; name?: string; hotelId?: string } | null;
@@ -414,6 +418,21 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return (body.data === undefined ? body : body.data) as T;
 }
 
+function persistAuthSession(result: {
+  user?: UserSession;
+  token?: string;
+  tokens?: { accessToken: string; refreshToken: string };
+}) {
+  const token = result.tokens?.accessToken || result.token;
+  if (typeof window !== "undefined") {
+    if (token) window.localStorage.setItem("stayease-token", token);
+    if (result.tokens?.refreshToken) window.localStorage.setItem("stayease-refresh-token", result.tokens.refreshToken);
+    if (result.user) window.localStorage.setItem("stayease-user", JSON.stringify(result.user));
+    window.dispatchEvent(new Event("stayease-user-updated"));
+  }
+  return token;
+}
+
 export const api = {
   getToken() { return getToken(); },
   getUser() { return getUser(); },
@@ -423,12 +442,7 @@ export const api = {
       token?: string;
       tokens?: { accessToken: string; refreshToken: string };
     }>("/auth/register", { method: "POST", body: JSON.stringify(data) });
-    const token = result.tokens?.accessToken || result.token;
-    if (typeof window !== "undefined") {
-      if (token) window.localStorage.setItem("stayease-token", token);
-      if (result.tokens?.refreshToken) window.localStorage.setItem("stayease-refresh-token", result.tokens.refreshToken);
-      if (result.user) window.localStorage.setItem("stayease-user", JSON.stringify(result.user));
-    }
+    const token = persistAuthSession(result);
     return { ...result, token };
   },
   async login(data: { email: string; password: string }) {
@@ -437,12 +451,45 @@ export const api = {
       token?: string;
       tokens?: { accessToken: string; refreshToken: string };
     }>("/auth/login", { method: "POST", body: JSON.stringify(data) });
-    const token = result.tokens?.accessToken || result.token;
-    if (typeof window !== "undefined") {
-      if (token) window.localStorage.setItem("stayease-token", token);
-      if (result.tokens?.refreshToken) window.localStorage.setItem("stayease-refresh-token", result.tokens.refreshToken);
-      if (result.user) window.localStorage.setItem("stayease-user", JSON.stringify(result.user));
-    }
+    const token = persistAuthSession(result);
+    return { ...result, token };
+  },
+  async getGoogleAuthUrl(returnUrl?: string) {
+    const query = returnUrl ? `?returnUrl=${encodeURIComponent(returnUrl)}` : "";
+    return request<{
+      configured: boolean;
+      provider: string;
+      authUrl?: string;
+      redirectUri: string;
+      message?: string;
+    }>(`/auth/google/url${query}`);
+  },
+  async completeGoogleAuth(code: string, state: string) {
+    const result = await request<{
+      success: boolean;
+      isNewUser: boolean;
+      returnUrl?: string;
+      user: UserSession;
+      tokens: { accessToken: string; refreshToken: string };
+    }>("/auth/google/callback", {
+      method: "POST",
+      body: JSON.stringify({ code, state }),
+    });
+    const token = persistAuthSession(result);
+    return { ...result, token };
+  },
+  async loginWithGoogleToken(idToken: string, returnUrl?: string) {
+    const result = await request<{
+      success: boolean;
+      isNewUser: boolean;
+      returnUrl?: string;
+      user: UserSession;
+      tokens: { accessToken: string; refreshToken: string };
+    }>("/auth/google/token", {
+      method: "POST",
+      body: JSON.stringify({ idToken, returnUrl }),
+    });
+    const token = persistAuthSession(result);
     return { ...result, token };
   },
   logout() {

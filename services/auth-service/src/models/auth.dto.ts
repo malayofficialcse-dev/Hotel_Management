@@ -57,3 +57,24 @@ export class UpdateProfileDto {
   @MaxLength(128)
   newPassword?: string;
 }
+
+export class GoogleCallbackDto {
+  @IsNotEmpty()
+  @IsString()
+  code: string;
+
+  @IsNotEmpty()
+  @IsString()
+  state: string;
+}
+
+export class GoogleTokenDto {
+  @IsNotEmpty()
+  @IsString()
+  idToken: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(512)
+  returnUrl?: string;
+}

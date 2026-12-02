@@ -13,6 +13,8 @@ if (
   throw new Error("Production requires strong JWT_ACCESS_SECRET and JWT_REFRESH_SECRET environment variables.");
 }
 
+const clientUrl = (process.env.CLIENT_URL || "http://localhost:3000").replace(/\/$/, "");
+
 export const env = {
   PORT: parseInt(process.env.PORT || "8001", 10),
   DATABASE_URL: process.env.DATABASE_URL || "",
@@ -20,5 +22,9 @@ export const env = {
   JWT_REFRESH_SECRET: refreshSecret || "hotel-jwt-refresh-secret-2026",
   REDIS_URL: process.env.REDIS_URL || "redis://localhost:6379",
   USER_SERVICE_URL: process.env.USER_SERVICE_URL || "http://localhost:8002",
-  CLIENT_URL: process.env.CLIENT_URL || "http://localhost:3000",
+  CLIENT_URL: clientUrl,
+  INTERNAL_SERVICE_TOKEN: process.env.INTERNAL_SERVICE_TOKEN || "",
+  GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID || "",
+  GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET || "",
+  GOOGLE_REDIRECT_URI: process.env.GOOGLE_REDIRECT_URI || `${clientUrl}/auth/google/callback`,
 };

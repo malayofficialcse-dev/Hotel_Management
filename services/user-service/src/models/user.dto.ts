@@ -47,3 +47,29 @@ export class AddWishlistDto {
   @Min(0)
   price: number;
 }
+
+export class SyncUserProfileDto {
+  @IsNotEmpty()
+  @IsString()
+  id: string;
+
+  @IsNotEmpty()
+  @IsString()
+  @MaxLength(255)
+  email: string;
+
+  @IsNotEmpty()
+  @IsString()
+  @MaxLength(120)
+  name: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  phone?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(512)
+  avatarUrl?: string;
+}

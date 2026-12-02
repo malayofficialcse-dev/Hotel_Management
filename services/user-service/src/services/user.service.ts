@@ -22,6 +22,10 @@ export class UserService {
     return profile;
   }
 
+  async syncProfile(data: { id: string; email: string; name: string; phone?: string; avatarUrl?: string }) {
+    return this.repo.upsertProfile(data.id, data.email, data.name, data.phone, data.avatarUrl);
+  }
+
   async updateProfile(userId: string, dto: UpdateProfileDto) {
     return this.repo.updateProfile(userId, dto);
   }

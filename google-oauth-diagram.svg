@@ -1,0 +1,151 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 880" width="100%" height="100%" style="background-color:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+  <defs>
+    <filter id="shadow" x="-5%" y="-5%" width="110%" height="115%">
+      <feDropShadow dx="0" dy="6" stdDeviation="10" flood-color="#0f172a" flood-opacity="0.08"/>
+    </filter>
+    <marker id="arrowForest" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1b3d36"/>
+    </marker>
+    <marker id="arrowBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563eb"/>
+    </marker>
+    <marker id="arrowSlate" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    </marker>
+  </defs>
+
+  <!-- Title -->
+  <text x="720" y="52" text-anchor="middle" font-size="26" font-weight="800" fill="#0f172a" letter-spacing="-0.5">StayEase — Customer Google Sign-In &amp; Sign-Up (OAuth 2.0 + PKCE + OIDC) Architecture</text>
+  <text x="720" y="78" text-anchor="middle" font-size="14" fill="#475569">End-to-End Microservice Flow: Next.js Customer App → API Gateway → Auth Service → Google OIDC → PostgreSQL &amp; User Service</text>
+
+  <!-- 1. Customer Browser (Next.js :3000) -->
+  <g filter="url(#shadow)">
+    <rect x="60" y="120" width="380" height="230" rx="14" fill="#ffffff" stroke="#1b3d36" stroke-width="2"/>
+    <rect x="60" y="120" width="380" height="48" rx="14" fill="#1b3d36"/>
+    <rect x="60" y="150" width="380" height="18" fill="#1b3d36"/>
+    <text x="82" y="150" font-size="16" font-weight="700" fill="#ffffff">Customer Browser · Next.js 15 (:3000)</text>
+    <text x="82" y="196" font-size="13" font-weight="600" fill="#0f172a">• /auth/login &amp; /auth/register</text>
+    <text x="96" y="216" font-size="12" fill="#475569">&lt;GoogleAuthButton /&gt; ("Continue with Google")</text>
+    <text x="82" y="246" font-size="13" font-weight="600" fill="#0f172a">• /auth/google/callback</text>
+    <text x="96" y="266" font-size="12" fill="#475569">Captures ?code &amp; ?state, guards single-run exchange</text>
+    <text x="82" y="296" font-size="13" font-weight="600" fill="#0f172a">• Local Session &amp; UI Sync</text>
+    <text x="96" y="316" font-size="12" fill="#475569">Stores accessToken, refreshToken, Google avatar</text>
+  </g>
+
+  <!-- 2. Google Identity Platform -->
+  <g filter="url(#shadow)">
+    <rect x="980" y="120" width="400" height="230" rx="14" fill="#ffffff" stroke="#2563eb" stroke-width="2"/>
+    <rect x="980" y="120" width="400" height="48" rx="14" fill="#1d4ed8"/>
+    <rect x="980" y="150" width="400" height="18" fill="#1d4ed8"/>
+    <text x="1002" y="150" font-size="16" font-weight="700" fill="#ffffff">Google Identity Platform (OAuth 2.0 &amp; OIDC)</text>
+    <text x="1002" y="196" font-size="13" font-weight="600" fill="#0f172a">• Authorization &amp; Consent Endpoint</text>
+    <text x="1016" y="216" font-size="12" fill="#475569">accounts.google.com/o/oauth2/v2/auth (PKCE S256)</text>
+    <text x="1002" y="246" font-size="13" font-weight="600" fill="#0f172a">• OAuth Token Exchange Endpoint</text>
+    <text x="1016" y="266" font-size="12" fill="#475569">oauth2.googleapis.com/token (code + code_verifier)</text>
+    <text x="1002" y="296" font-size="13" font-weight="600" fill="#0f172a">• JWKS Public Keys</text>
+    <text x="1016" y="316" font-size="12" fill="#475569">Signed OIDC id_token (sub, email_verified, picture)</text>
+  </g>
+
+  <!-- 3. API Gateway (:8000) -->
+  <g filter="url(#shadow)">
+    <rect x="520" y="160" width="380" height="150" rx="14" fill="#ffffff" stroke="#486958" stroke-width="2"/>
+    <rect x="520" y="160" width="380" height="44" rx="14" fill="#486958"/>
+    <rect x="520" y="188" width="380" height="16" fill="#486958"/>
+    <text x="542" y="188" font-size="16" font-weight="700" fill="#ffffff">API Gateway · NestJS (:8000)</text>
+    <text x="542" y="232" font-size="13" font-weight="600" fill="#0f172a">• Edge Security &amp; CORS / Helmet / Rate Limit</text>
+    <text x="542" y="258" font-size="13" font-weight="600" fill="#0f172a">• Proxy /api/v1/auth/* → Auth Service (:8001)</text>
+    <text x="542" y="284" font-size="12" fill="#475569">Routes /google/url, /google/callback, /google/token</text>
+  </g>
+
+  <!-- 4. Auth Service (:8001) -->
+  <g filter="url(#shadow)">
+    <rect x="490" y="395" width="440" height="225" rx="14" fill="#ffffff" stroke="#1b3d36" stroke-width="2"/>
+    <rect x="490" y="395" width="440" height="46" rx="14" fill="#1b3d36"/>
+    <rect x="490" y="424" width="440" height="17" fill="#1b3d36"/>
+    <text x="512" y="424" font-size="16" font-weight="700" fill="#ffffff">Auth Service · NestJS + Prisma (:8001)</text>
+    <text x="512" y="468" font-size="13" font-weight="600" fill="#0f172a">• GoogleOAuthService</text>
+    <text x="526" y="488" font-size="12" fill="#475569">PKCE S256 + AES-256-GCM sealed state + verifyIdToken()</text>
+    <text x="512" y="518" font-size="13" font-weight="600" fill="#0f172a">• Account Auto-Provision &amp; Safe Email Linking</text>
+    <text x="526" y="538" font-size="12" fill="#475569">Creates CUSTOMER (GOOGLE) or links verified email</text>
+    <text x="512" y="568" font-size="13" font-weight="600" fill="#0f172a">• StayEase JWT Issuer &amp; Profile Sync</text>
+    <text x="526" y="588" font-size="12" fill="#475569">Access JWT (15m) + Refresh JWT (7d, SHA-256 hashed)</text>
+  </g>
+
+  <!-- 5. Redis Cache (:6379) -->
+  <g filter="url(#shadow)">
+    <rect x="60" y="690" width="350" height="130" rx="14" fill="#ffffff" stroke="#b91c1c" stroke-width="2"/>
+    <rect x="60" y="690" width="350" height="42" rx="14" fill="#b91c1c"/>
+    <rect x="60" y="716" width="350" height="16" fill="#b91c1c"/>
+    <text x="82" y="716" font-size="15" font-weight="700" fill="#ffffff">Redis Cache (:6379)</text>
+    <text x="82" y="758" font-size="13" font-weight="600" fill="#0f172a">• oauth:google:state:&lt;nonce&gt;</text>
+    <text x="82" y="780" font-size="12" fill="#475569">10-minute TTL · Single-use DEL replay protection</text>
+    <text x="82" y="800" font-size="11" fill="#64748b">(Graceful in-memory nonce fallback if Redis is offline)</text>
+  </g>
+
+  <!-- 6. PostgreSQL hotel_auth_db -->
+  <g filter="url(#shadow)">
+    <rect x="520" y="690" width="380" height="130" rx="14" fill="#ffffff" stroke="#1e40af" stroke-width="2"/>
+    <rect x="520" y="690" width="380" height="42" rx="14" fill="#1e40af"/>
+    <rect x="520" y="716" width="380" height="16" fill="#1e40af"/>
+    <text x="542" y="716" font-size="15" font-weight="700" fill="#ffffff">PostgreSQL · hotel_auth_db</text>
+    <text x="542" y="758" font-size="13" font-weight="600" fill="#0f172a">• users table</text>
+    <text x="542" y="780" font-size="12" fill="#475569">google_id, auth_provider, avatar_url, email_verified</text>
+    <text x="542" y="800" font-size="12" fill="#475569">• refresh_tokens table (hashed 7d tokens)</text>
+  </g>
+
+  <!-- 7. User Service -> hotel_users_db -->
+  <g filter="url(#shadow)">
+    <rect x="980" y="690" width="400" height="130" rx="14" fill="#ffffff" stroke="#0f766e" stroke-width="2"/>
+    <rect x="980" y="690" width="400" height="42" rx="14" fill="#0f766e"/>
+    <rect x="980" y="716" width="400" height="16" fill="#0f766e"/>
+    <text x="1002" y="716" font-size="15" font-weight="700" fill="#ffffff">User Service (:8002) → hotel_users_db</text>
+    <text x="1002" y="758" font-size="13" font-weight="600" fill="#0f172a">• POST /internal/users/sync</text>
+    <text x="1002" y="780" font-size="12" fill="#475569">Upserts user_profiles (name, email, avatarUrl)</text>
+    <text x="1002" y="800" font-size="12" fill="#475569">Protected from public Gateway exposure</text>
+  </g>
+
+  <!-- FLOW ARROWS -->
+  <!-- 1 & 2: Browser <-> Gateway <-> Auth Service -->
+  <line x1="440" y1="210" x2="516" y2="210" stroke="#1b3d36" stroke-width="2.2" marker-end="url(#arrowForest)"/>
+  <line x1="520" y1="260" x2="444" y2="260" stroke="#475569" stroke-width="2.2" stroke-dasharray="6,4" marker-end="url(#arrowSlate)"/>
+  <rect x="446" y="176" width="68" height="22" rx="11" fill="#1b3d36"/>
+  <text x="480" y="191" text-anchor="middle" font-size="11" font-weight="700" fill="#ffffff">1 &amp; 5</text>
+
+  <!-- Gateway <-> Auth Service -->
+  <line x1="690" y1="310" x2="690" y2="391" stroke="#1b3d36" stroke-width="2.2" marker-end="url(#arrowForest)"/>
+  <line x1="730" y1="395" x2="730" y2="314" stroke="#475569" stroke-width="2.2" stroke-dasharray="6,4" marker-end="url(#arrowSlate)"/>
+  <rect x="742" y="340" width="150" height="24" rx="12" fill="#f1f5f9" stroke="#cbd5e1"/>
+  <text x="817" y="356" text-anchor="middle" font-size="11" font-weight="600" fill="#0f172a">2 &amp; 8: Auth URL / JWT</text>
+
+  <!-- 3 & 4: Browser <-> Google Consent -->
+  <path d="M 440 138 Q 710 92 976 138" fill="none" stroke="#2563eb" stroke-width="2.2" marker-end="url(#arrowBlue)"/>
+  <rect x="590" y="96" width="240" height="22" rx="11" fill="#eff6ff" stroke="#93c5fd"/>
+  <text x="710" y="111" text-anchor="middle" font-size="11" font-weight="700" fill="#1e40af">3. Redirect to Google Consent</text>
+
+  <path d="M 980 156 Q 710 128 444 156" fill="none" stroke="#2563eb" stroke-width="2.2" stroke-dasharray="6,4" marker-end="url(#arrowBlue)"/>
+  <rect x="572" y="128" width="276" height="22" rx="11" fill="#eff6ff" stroke="#93c5fd"/>
+  <text x="710" y="143" text-anchor="middle" font-size="11" font-weight="700" fill="#1e40af">4. Callback ?code=...&amp;state=...</text>
+
+  <!-- 6: Auth Service <-> Google Token Exchange & JWKS -->
+  <path d="M 930 475 L 1180 475 L 1180 354" fill="none" stroke="#2563eb" stroke-width="2.2" marker-end="url(#arrowBlue)"/>
+  <rect x="960" y="452" width="250" height="36" rx="8" fill="#eff6ff" stroke="#93c5fd"/>
+  <text x="1085" y="468" text-anchor="middle" font-size="11" font-weight="700" fill="#1e40af">6. Exchange Code + PKCE Verifier</text>
+  <text x="1085" y="482" text-anchor="middle" font-size="10" fill="#1e3a8a">&amp; verify OIDC id_token (JWKS)</text>
+
+  <!-- Auth Service <-> Redis -->
+  <path d="M 490 520 L 235 520 L 235 686" fill="none" stroke="#b91c1c" stroke-width="2.2" marker-end="url(#arrowSlate)"/>
+  <rect x="175" y="575" width="240" height="36" rx="8" fill="#fef2f2" stroke="#fca5a5"/>
+  <text x="295" y="591" text-anchor="middle" font-size="11" font-weight="700" fill="#991b1b">2 &amp; 6. Store / Consume Nonce</text>
+  <text x="295" y="605" text-anchor="middle" font-size="10" fill="#7f1d1d">(Single-use CSRF protection)</text>
+
+  <!-- 7a: Auth Service -> hotel_auth_db -->
+  <line x1="710" y1="620" x2="710" y2="686" stroke="#1e40af" stroke-width="2.2" marker-end="url(#arrowBlue)"/>
+  <rect x="595" y="641" width="230" height="24" rx="12" fill="#eff6ff" stroke="#93c5fd"/>
+  <text x="710" y="657" text-anchor="middle" font-size="11" font-weight="700" fill="#1e40af">7a. Upsert User &amp; Refresh Token</text>
+
+  <!-- 7b: Auth Service -> User Service -->
+  <path d="M 930 560 L 1180 560 L 1180 686" fill="none" stroke="#0f766e" stroke-width="2.2" marker-end="url(#arrowForest)"/>
+  <rect x="975" y="588" width="240" height="34" rx="8" fill="#f0fdfa" stroke="#5eead4"/>
+  <text x="1095" y="603" text-anchor="middle" font-size="11" font-weight="700" fill="#0f766e">7b. Internal Profile Sync</text>
+  <text x="1095" y="617" text-anchor="middle" font-size="10" fill="#115e59">(name, email, avatarUrl)</text>
+</svg>
