@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import type { PublicRoom } from "@/lib/api-client";
+import { api, type PublicRoom } from "@/lib/api-client";
 
 type BookingState = {
   guestDetails: GuestDetails;
@@ -67,7 +67,12 @@ export function BookingProvider({ children }: { children: React.ReactNode }) {
   ]);
   const [paymentMethod, setPaymentMethod] = useState("Credit / Debit card");
   const [guestDetails, setGuestDetailsState] = useState<GuestDetails>(EMPTY_GUEST_DETAILS);
+  const [guestDetailsOwnerId, setGuestDetailsOwnerId] = useState("");
   const [hydrated, setHydrated] = useState(false);
+
+  const setGuestDetails = useCallback((details: Partial<GuestDetails>) => {
+    setGuestDetailsState((current) => ({ ...current, ...details }));
+  }, []);
 
   const setSelectedRoom = useCallback((room: PublicRoom) => {
     setRoomId(room.id);
@@ -83,12 +88,17 @@ export function BookingProvider({ children }: { children: React.ReactNode }) {
           savedHotelIds: string[];
           paymentMethod: string;
           guestDetails: Partial<GuestDetails>;
+          guestDetailsOwnerId?: string;
           hotelId: string; checkInDate: string; checkOutDate: string; guestsCount: number; roomCount: number;
         }>;
+        const currentUserId = api.getUser()?.id || "";
         if (state.roomId) setRoomId(state.roomId);
         if (Array.isArray(state.savedHotelIds)) setSavedHotelIds(state.savedHotelIds);
         if (state.paymentMethod) setPaymentMethod(state.paymentMethod);
-        if (state.guestDetails) setGuestDetailsState({ ...EMPTY_GUEST_DETAILS, ...state.guestDetails });
+        if (state.guestDetails && currentUserId && state.guestDetailsOwnerId === currentUserId) {
+          setGuestDetailsState({ ...EMPTY_GUEST_DETAILS, ...state.guestDetails });
+        }
+        setGuestDetailsOwnerId(currentUserId);
         if (state.hotelId) setHotelId(state.hotelId);
         if (state.checkInDate) setCheckInDate(state.checkInDate);
         if (state.checkOutDate) setCheckOutDate(state.checkOutDate);
@@ -104,15 +114,32 @@ export function BookingProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!hydrated) return;
+    const syncGuestOwner = () => {
+      const currentUserId = api.getUser()?.id || "";
+      setGuestDetailsOwnerId((ownerId) => {
+        if (ownerId !== currentUserId) setGuestDetailsState(EMPTY_GUEST_DETAILS);
+        return currentUserId;
+      });
+    };
+    window.addEventListener("stayease-user-updated", syncGuestOwner);
+    window.addEventListener("storage", syncGuestOwner);
+    return () => {
+      window.removeEventListener("stayease-user-updated", syncGuestOwner);
+      window.removeEventListener("storage", syncGuestOwner);
+    };
+  }, [hydrated]);
+
+  useEffect(() => {
+    if (!hydrated) return;
     try {
       window.localStorage.setItem(
         STORAGE_KEY,
-        JSON.stringify({ roomId, hotelId, checkInDate, checkOutDate, guestsCount, roomCount, savedHotelIds, paymentMethod, guestDetails }),
+        JSON.stringify({ roomId, hotelId, checkInDate, checkOutDate, guestsCount, roomCount, savedHotelIds, paymentMethod, guestDetails, guestDetailsOwnerId }),
       );
     } catch (error) {
       console.error("Could not persist the StayEase session.", error);
     }
-  }, [hydrated, roomId, hotelId, checkInDate, checkOutDate, guestsCount, roomCount, savedHotelIds, paymentMethod, guestDetails]);
+  }, [hydrated, roomId, hotelId, checkInDate, checkOutDate, guestsCount, roomCount, savedHotelIds, paymentMethod, guestDetails, guestDetailsOwnerId]);
 
   const value = useMemo(
     () => ({
@@ -123,7 +150,7 @@ export function BookingProvider({ children }: { children: React.ReactNode }) {
       paymentMethod,
       setSelectedRoom,
       setPaymentMethod,
-      setGuestDetails: (details: Partial<GuestDetails>) => setGuestDetailsState((current) => ({ ...current, ...details })),
+      setGuestDetails,
       setBookingDetails: (details: Partial<Pick<BookingState, "hotelId" | "checkInDate" | "checkOutDate" | "guestsCount" | "roomCount">>) => {
         if (details.hotelId !== undefined) setHotelId(details.hotelId);
         if (details.checkInDate !== undefined) setCheckInDate(details.checkInDate);
@@ -140,7 +167,7 @@ export function BookingProvider({ children }: { children: React.ReactNode }) {
         );
       },
     }),
-    [roomId, hotelId, checkInDate, checkOutDate, guestsCount, roomCount, selectedRoom, booking, savedHotelIds, paymentMethod, guestDetails, hydrated],
+    [roomId, hotelId, checkInDate, checkOutDate, guestsCount, roomCount, selectedRoom, booking, savedHotelIds, paymentMethod, guestDetails, hydrated, setGuestDetails],
   );
 
   return <BookingContext.Provider value={value}>{children}</BookingContext.Provider>;

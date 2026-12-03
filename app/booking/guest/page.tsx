@@ -28,20 +28,30 @@ export default function GuestDetailsPage() {
       router.push(`/auth/login?returnUrl=${encodeURIComponent("/booking/guest")}`);
       return;
     }
-    const loggedInUser = api.getUser();
-    if (loggedInUser) setUser(loggedInUser);
+    let active = true;
+    const syncUser = () => { if (active) setUser(api.getUser()); };
+    window.addEventListener("stayease-user-updated", syncUser);
+    void api.getProfile().then((profile) => {
+      if (active && profile) setUser(profile);
+    }).catch(() => {
+      if (active) setUser(api.getUser());
+    });
+    return () => {
+      active = false;
+      window.removeEventListener("stayease-user-updated", syncUser);
+    };
   }, [router]);
 
   useEffect(() => {
     if (!hydrated || !user) return;
     const [firstName = "", ...lastNames] = user.name.trim().split(/\s+/);
-    const updates: Partial<typeof guestDetails> = {};
-    if (!guestDetails.firstName) updates.firstName = firstName;
-    if (!guestDetails.lastName) updates.lastName = lastNames.join(" ");
-    if (!guestDetails.email) updates.email = user.email;
-    if (!guestDetails.phone && user.phone) updates.phone = user.phone;
-    if (Object.keys(updates).length) setGuestDetails(updates);
-  }, [hydrated, user, guestDetails, setGuestDetails]);
+    setGuestDetails({
+      firstName,
+      lastName: lastNames.join(" "),
+      email: user.email,
+      phone: user.phone || "",
+    });
+  }, [hydrated, user, setGuestDetails]);
 
   function updateGuestField(field: keyof typeof guestDetails, value: string) {
     setGuestDetails({ [field]: value });
