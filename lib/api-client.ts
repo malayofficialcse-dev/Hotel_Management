@@ -229,6 +229,14 @@ export interface PublicReview {
   verifiedBooking?: boolean;
   helpfulCount?: number;
   createdAt?: string;
+  isApproved?: boolean;
+  isHidden?: boolean;
+}
+
+export interface HotelReviewStats {
+  totalReviews: number;
+  averageRating: number;
+  ratingDistribution: Record<number, number>;
 }
 
 export interface UserSession {
@@ -623,6 +631,12 @@ export const api = {
     const rows = await request<AdminReview[]>("/reviews/admin");
     return scopeByHotel(rows, (review) => review.hotelId);
   },
+  updateAdminReview(id: string, data: { isApproved?: boolean; isHidden?: boolean }) {
+    return request<AdminReview>(`/reviews/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(data) });
+  },
+  deleteAdminReview(id: string) {
+    return request<{ success: boolean }>(`/reviews/${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
   createOffer(data: Record<string, unknown>) { return request<AdminOffer>("/offers", { method: "POST", body: JSON.stringify(data) }); },
   deleteOffer(id: string) { return request<void>(`/offers/${encodeURIComponent(id)}`, { method: "DELETE" }); },
   async getRoomsByHotel(hotelId: string): Promise<PublicRoom[]> {
@@ -750,7 +764,9 @@ export const api = {
   removeWishlist(hotelId: string, userId = "default-guest") { return request<any>(`/users/me/wishlist/${encodeURIComponent(hotelId)}`, { method: "DELETE", headers: { "x-user-id": userId } }); },
   getHousekeepingTasks(hotelId: string) { return request<any[]>(`/housekeeping/hotel/${hotelId}`); },
   getHotelReviews(hotelId: string) { return request<PublicReview[]>(`/reviews/hotel/${encodeURIComponent(hotelId)}`); },
-  createReview(data: Record<string, unknown>) { return request<any>("/reviews", { method: "POST", body: JSON.stringify(data) }); },
+  getHotelReviewStats(hotelId: string) { return request<HotelReviewStats>(`/reviews/hotel/${encodeURIComponent(hotelId)}/stats`); },
+  getMyReview(bookingCode: string) { return request<PublicReview | null>(`/reviews/mine?bookingCode=${encodeURIComponent(bookingCode)}`); },
+  createReview(data: { hotelId: string; bookingCode: string; rating: number; title?: string; comment: string }) { return request<PublicReview>("/reviews", { method: "POST", body: JSON.stringify(data) }); },
   getEmployees(departmentId?: string) { return request<any[]>(`/employees${departmentId ? `?departmentId=${encodeURIComponent(departmentId)}` : ""}`); },
   getDepartments() { return request<any[]>("/departments"); },
   getQRPass(bookingIdOrCode: string) {
@@ -806,7 +822,7 @@ export interface AdminPayment {
   createdAt: string;
   refunds?: { amount: number; status: string }[];
 }
-export interface AdminReview { _id: string; hotelId: string; userName: string; rating: number; title?: string; comment: string; isApproved: boolean; isHidden: boolean; createdAt: string; }
+export interface AdminReview { _id: string; hotelId: string; userName: string; rating: number; title?: string; comment: string; bookingCode?: string; verifiedBooking?: boolean; helpfulCount?: number; isApproved: boolean; isHidden: boolean; createdAt: string; }
 
 export interface QRPassResponse {
   token: string;

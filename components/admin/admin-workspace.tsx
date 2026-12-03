@@ -134,7 +134,7 @@ async function loadLiveRecords(section: AdminSection): Promise<AdminRecord[] | n
       };
     });
   }
-  if (section === "reviews") return (await api.getAdminReviews()).map((review: AdminReview) => ({ id: review._id, name: review.userName, detail: `${review.hotelId} · ${review.title || review.comment}`, status: review.isHidden ? "Hidden" : review.isApproved ? "Published" : "Pending", value: `${review.rating} / 5`, date: new Date(review.createdAt).toLocaleDateString("en-IN") }));
+  if (section === "reviews") return (await api.getAdminReviews()).map((review: AdminReview) => ({ id: review._id, name: review.userName, detail: `${review.hotelId} · ${review.title || review.comment}`, status: review.isHidden ? "Hidden" : review.isApproved ? "Published" : "Pending", value: `${review.rating} / 5`, date: new Date(review.createdAt).toLocaleDateString("en-IN"), review }));
   return null;
 }
 
@@ -316,6 +316,23 @@ export function AdminWorkspace({ section }: { section: AdminSection }) {
       setTab("Needs reply");
     } else {
       setNotice(`${content.title} is not connected to a create API. No record was saved.`);
+    }
+  }
+
+  async function moderateReview(row: AdminRecord, change: { isApproved?: boolean; isHidden?: boolean } | "delete") {
+    if (!row.review) return;
+    if (change === "delete" && !window.confirm(`Permanently remove this review by ${row.review.userName}?`)) return;
+    try {
+      if (change === "delete") await api.deleteAdminReview(row.id);
+      else await api.updateAdminReview(row.id, change);
+      setRecords((current) => current.filter((item) => item.id !== row.id || change !== "delete").map((item) => {
+        if (item.id !== row.id || !item.review || change === "delete") return item;
+        const review = { ...item.review, ...change };
+        return { ...item, review, status: review.isHidden ? "Hidden" : review.isApproved ? "Published" : "Pending" };
+      }));
+      setNotice(change === "delete" ? "Review removed." : change.isApproved ? "Review published." : change.isHidden ? "Review hidden." : "Review updated.");
+    } catch (error) {
+      setNotice(error instanceof Error ? `Could not update review: ${error.message}` : "Could not update review.");
     }
   }
 
@@ -696,6 +713,16 @@ export function AdminWorkspace({ section }: { section: AdminSection }) {
                 <td className="admin-value-cell">{row.value}</td>
                 <td className="admin-date-cell">{row.date}</td>
                 <td>
+                  {section === "reviews" && row.review && (isSuperAdmin || modPerm.edit) ? (
+                    <div className="flex flex-wrap gap-1">
+                      {!row.review.isApproved && <button className="admin-row-menu" type="button" onClick={() => void moderateReview(row, { isApproved: true, isHidden: false })}>Approve</button>}
+                      {row.review.isApproved && !row.review.isHidden && <button className="admin-row-menu" type="button" onClick={() => void moderateReview(row, { isHidden: true })}>Hide</button>}
+                      {(row.review.isHidden || row.review.isApproved) && <button className="admin-row-menu" type="button" onClick={() => void moderateReview(row, { isHidden: false, isApproved: true })}>Restore</button>}
+                    </div>
+                  ) : null}
+                  {section === "reviews" && row.review && (isSuperAdmin || modPerm.delete) ? (
+                    <button className="admin-row-menu" type="button" onClick={() => void moderateReview(row, "delete")}>Delete</button>
+                  ) : null}
                   {section === "rooms" && (isSuperAdmin || modPerm.edit) ? (
                     <button className="admin-row-menu" type="button" onClick={() => {
                       if (!canPerform(api.getUser(), "rooms", "edit")) {

@@ -1,64 +1,125 @@
-import { Router, type Request } from "express";
+import { Router, type Request, type Response, type NextFunction } from "express";
 import axios from "axios";
 import { ReviewModel } from "../models/review.model.js";
 import { reviewAuth, type ReviewRequest } from "../middleware/auth.middleware.js";
 
 export const reviewRoutes = Router();
+
+function requireStaff(req: Request, res: Response, next: NextFunction) {
+  const user = (req as ReviewRequest).user;
+  if (!user || user.role === "CUSTOMER") return res.status(403).json({ message: "Staff or administrator access required" });
+  next();
+}
+
 reviewRoutes.get("/health", (_req, res) => res.json({ status: "UP", service: "operations-service", domain: "reviews" }));
-reviewRoutes.get("/hotel/:hotelId", async (req, res, next) => { try { res.json(await ReviewModel.find({ hotelId: req.params.hotelId, isApproved: true, isHidden: false }).sort({ createdAt: -1 }).limit(50)); } catch (e) { next(e); } });
-reviewRoutes.get("/hotel/:hotelId/stats", async (req, res, next) => { try { const rows = await ReviewModel.find({ hotelId: req.params.hotelId, isApproved: true, isHidden: false }).lean(); const dist: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 }; rows.forEach(r => dist[Math.round(r.rating)]++); const avg = (field: string) => rows.length ? Number((rows.reduce((s, r) => s + (Number((r.ratingsBreakdown as any)?.[field]) || 0), 0) / rows.length).toFixed(2)) : 0; res.json({ totalReviews: rows.length, averageRating: rows.length ? Number((rows.reduce((s, r) => s + r.rating, 0) / rows.length).toFixed(2)) : 0, breakdown: { cleanliness: avg("cleanliness"), comfort: avg("comfort"), location: avg("location"), service: avg("service"), valueForMoney: avg("valueForMoney") }, ratingDistribution: dist }); } catch (e) { next(e); } });
-reviewRoutes.get("/admin", reviewAuth, async (req: Request, res, next) => { const user = (req as ReviewRequest).user; if (user?.role === "CUSTOMER") return res.status(403).json({ message: "Staff or administrator access required" }); try { res.json(await ReviewModel.find().sort({ createdAt: -1 })); } catch (e) { next(e); } });
+
+reviewRoutes.get("/hotel/:hotelId", async (req, res, next) => {
+  try {
+    const reviews = await ReviewModel.find({ hotelId: req.params.hotelId, isApproved: true, isHidden: false })
+      .sort({ createdAt: -1 }).limit(50).lean();
+    res.json(reviews);
+  } catch (error) { next(error); }
+});
+
+reviewRoutes.get("/hotel/:hotelId/stats", async (req, res, next) => {
+  try {
+    const rows = await ReviewModel.find({ hotelId: req.params.hotelId, isApproved: true, isHidden: false }).lean();
+    const ratingDistribution: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+    rows.forEach((review) => { ratingDistribution[Math.round(review.rating)]++; });
+    const averageRating = rows.length ? Number((rows.reduce((sum, review) => sum + review.rating, 0) / rows.length).toFixed(2)) : 0;
+    res.json({ totalReviews: rows.length, averageRating, ratingDistribution });
+  } catch (error) { next(error); }
+});
+
+reviewRoutes.get("/mine", reviewAuth, async (req, res, next) => {
+  try {
+    const user = (req as ReviewRequest).user!;
+    const query: { userId: string; bookingCode?: string } = { userId: user.id };
+    if (typeof req.query.bookingCode === "string") query.bookingCode = req.query.bookingCode;
+    const reviews = await ReviewModel.find(query).sort({ createdAt: -1 }).lean();
+    if (req.query.bookingCode) return res.json({ data: reviews[0] || null });
+    res.json(reviews);
+  } catch (error) { next(error); }
+});
+
+reviewRoutes.get("/admin", reviewAuth, requireStaff, async (_req, res, next) => {
+  try { res.json(await ReviewModel.find().sort({ createdAt: -1 }).lean()); }
+  catch (error) { next(error); }
+});
+
 reviewRoutes.post("/", reviewAuth, async (req: Request, res, next) => {
   try {
-    const user = (req as ReviewRequest).user;
-    const { hotelId, userName, comment, rating, bookingCode } = req.body;
+    const user = (req as ReviewRequest).user!;
+    const { hotelId, comment, title, rating, bookingCode } = req.body;
     const numericRating = Number(rating);
-    if (
-      typeof hotelId !== "string" || !hotelId.trim() ||
-      typeof userName !== "string" || !userName.trim() ||
-      typeof comment !== "string" || !comment.trim() || comment.length > 5000 ||
-      !Number.isFinite(numericRating) || numericRating < 1 || numericRating > 5
-    ) {
-      return res.status(400).json({ message: "hotelId, userName, comment, and a rating from 1 to 5 are required" });
+    if (typeof hotelId !== "string" || !hotelId.trim() || typeof bookingCode !== "string" || !bookingCode.trim() ||
+        typeof comment !== "string" || !comment.trim() || comment.trim().length > 5000 ||
+        (title !== undefined && (typeof title !== "string" || title.length > 160)) ||
+        !Number.isInteger(numericRating) || numericRating < 1 || numericRating > 5) {
+      return res.status(400).json({ message: "A booking, a rating from 1 to 5, and a review up to 5,000 characters are required." });
     }
 
-    let verifiedBooking = false;
-    if (typeof bookingCode === "string" && bookingCode.trim()) {
-      if (await ReviewModel.exists({ bookingCode: bookingCode.trim() })) {
-        return res.status(409).json({ message: "A review for this booking already exists." });
-      }
-      try {
-        const authHeader = req.header("authorization");
-        const bookingResp = await axios.get(
-          `${process.env.BOOKING_SERVICE_URL || "http://localhost:8005"}/api/v1/bookings/code/${encodeURIComponent(bookingCode.trim())}`,
-          {
-            headers: authHeader ? { Authorization: authHeader } : undefined,
-            timeout: 4000,
-          }
-        );
-        const booking = bookingResp.data?.data;
-        if (booking && booking.hotel_id === hotelId.trim() && (!booking.user_id || booking.user_id === user?.id)) {
-          verifiedBooking = true;
-        }
-      } catch {
-        /* Keep the review unverified when booking lookup fails or does not belong to this guest/hotel. */
-      }
+    const normalizedCode = bookingCode.trim();
+    if (await ReviewModel.exists({ bookingCode: normalizedCode })) {
+      return res.status(409).json({ message: "A review for this booking already exists." });
+    }
+
+    let booking: any;
+    try {
+      const response = await axios.get(
+        `${(process.env.BOOKING_SERVICE_URL || "http://localhost:8005").replace(/\/$/, "")}/api/v1/bookings/code/${encodeURIComponent(normalizedCode)}`,
+        { headers: { Authorization: req.header("authorization") || "" }, timeout: 4000 },
+      );
+      booking = response.data?.data;
+    } catch {
+      return res.status(400).json({ message: "We could not verify this booking. Please try again from your completed bookings." });
+    }
+
+    const eligibleStatuses = ["CONFIRMED", "CHECKED_IN", "CHECKED_OUT", "COMPLETED"];
+    const stayEnded = new Date(booking?.check_out_date).getTime() <= Date.now();
+    if (!booking || booking.hotel_id !== hotelId.trim() || booking.user_id !== user.id ||
+        !eligibleStatuses.includes(String(booking.status).toUpperCase()) || !stayEnded) {
+      return res.status(403).json({ message: "Reviews can only be submitted by the guest who completed this stay." });
     }
 
     const review = await ReviewModel.create({
-      hotelId: hotelId.trim(),
-      userId: user!.id,
-      userName: userName.trim().slice(0, 120),
-      comment: comment.trim(),
-      rating: numericRating,
-      bookingCode: typeof bookingCode === "string" ? bookingCode.trim() : undefined,
-      verifiedBooking,
-      isApproved: false,
-      isHidden: false,
+      hotelId: hotelId.trim(), userId: user.id,
+      userName: String(booking.guest_first_name || "Guest") + (booking.guest_last_name ? ` ${booking.guest_last_name}` : ""),
+      title: typeof title === "string" ? title.trim().slice(0, 160) : undefined,
+      comment: comment.trim(), rating: numericRating, bookingCode: normalizedCode,
+      verifiedBooking: true, isApproved: false, isHidden: false,
     });
     res.status(201).json(review);
-  } catch (e) {
-    next(e);
-  }
+  } catch (error) { next(error); }
 });
-reviewRoutes.post("/:id/helpful", async (req, res, next) => { try { const review = await ReviewModel.findByIdAndUpdate(req.params.id, { $inc: { helpfulCount: 1 } }, { new: true }); if (!review) return res.status(404).json({ message: "Review not found" }); res.json(review); } catch (e) { next(e); } });
+
+reviewRoutes.patch("/:id", reviewAuth, requireStaff, async (req, res, next) => {
+  try {
+    const update: { isApproved?: boolean; isHidden?: boolean } = {};
+    if (typeof req.body.isApproved === "boolean") update.isApproved = req.body.isApproved;
+    if (typeof req.body.isHidden === "boolean") update.isHidden = req.body.isHidden;
+    if (!Object.keys(update).length) return res.status(400).json({ message: "Set isApproved or isHidden." });
+    const review = await ReviewModel.findByIdAndUpdate(req.params.id, { $set: update }, { new: true, runValidators: true });
+    if (!review) return res.status(404).json({ message: "Review not found." });
+    res.json(review);
+  } catch (error) { next(error); }
+});
+
+reviewRoutes.delete("/:id", reviewAuth, requireStaff, async (req, res, next) => {
+  try {
+    const review = await ReviewModel.findByIdAndDelete(req.params.id);
+    if (!review) return res.status(404).json({ message: "Review not found." });
+    res.json({ success: true });
+  } catch (error) { next(error); }
+});
+
+reviewRoutes.post("/:id/helpful", async (req, res, next) => {
+  try {
+    const review = await ReviewModel.findOneAndUpdate(
+      { _id: req.params.id, isApproved: true, isHidden: false },
+      { $inc: { helpfulCount: 1 } }, { new: true },
+    );
+    if (!review) return res.status(404).json({ message: "Review not found." });
+    res.json(review);
+  } catch (error) { next(error); }
+});

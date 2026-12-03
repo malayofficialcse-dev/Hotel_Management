@@ -1,4 +1,4 @@
-import type { AdminRoom } from "@/lib/api-client";
+import type { AdminReview, AdminRoom } from "@/lib/api-client";
 
 export type AdminSection =
   | "dashboard"
@@ -24,6 +24,7 @@ export type AdminRecord = {
   id: string;
   image?: string;
   room?: AdminRoom;
+  review?: AdminReview;
   name: string;
   detail: string;
   status: string;
