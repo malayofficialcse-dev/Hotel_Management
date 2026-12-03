@@ -33,7 +33,7 @@ async function loadLiveRecords(section: AdminSection): Promise<AdminRecord[] | n
       detail: `${booking.hotel_name} · ${booking.room_type_name}`,
       status: booking.status.replaceAll("_", " "),
       value: `₹${booking.total_price.toLocaleString("en-IN")}`,
-      date: new Date(booking.created_at || booking.check_in_date).toLocaleDateString("en-IN"),
+      date: new Date(booking.created_at || booking.check_in_date).toLocaleString("en-IN"),
     }));
   }
   if (section === "hotels") {
@@ -119,7 +119,7 @@ async function loadLiveRecords(section: AdminSection): Promise<AdminRecord[] | n
     const { bookings } = await api.getAdminReservations();
     const customers = new Map<string, AdminBooking>();
     for (const booking of bookings) if (!customers.has(booking.guest_email.toLowerCase())) customers.set(booking.guest_email.toLowerCase(), booking);
-    return [...customers.values()].map((booking) => ({ id: booking.guest_email, name: `${booking.guest_first_name} ${booking.guest_last_name}`.trim(), detail: booking.guest_email, status: "Guest", value: `${bookings.filter((item) => item.guest_email.toLowerCase() === booking.guest_email.toLowerCase()).length} reservations`, date: new Date(booking.created_at || booking.check_in_date).toLocaleDateString("en-IN") }));
+    return [...customers.values()].map((booking) => ({ id: booking.guest_email, name: `${booking.guest_first_name} ${booking.guest_last_name}`.trim(), detail: booking.guest_email, status: "Guest", value: `${bookings.filter((item) => item.guest_email.toLowerCase() === booking.guest_email.toLowerCase()).length} reservations`, date: new Date(booking.created_at || booking.check_in_date).toLocaleString("en-IN") }));
   }
   if (section === "payments") {
     return (await api.getAdminPayments()).map((payment: AdminPayment) => {

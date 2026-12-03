@@ -1453,10 +1453,12 @@ export function ReservationsWorkspace() {
                       {/* Booked Date */}
                       <td style={{ color: "#77857e", fontSize: "10px" }}>
                         {row.created_at
-                          ? new Date(row.created_at).toLocaleDateString("en-IN", {
+                          ? new Date(row.created_at).toLocaleString("en-IN", {
                             day: "2-digit",
                             month: "short",
                             year: "numeric",
+                            hour: "2-digit",
+                            minute: "2-digit",
                           })
                           : "—"}
                       </td>

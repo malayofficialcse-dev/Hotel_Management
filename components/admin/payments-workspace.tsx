@@ -1216,7 +1216,7 @@ export function PaymentsWorkspace() {
                       {/* Booking Date */}
                       <td style={{ color: "#77857e", fontSize: "10px" }}>
                         {row.bookingDate
-                          ? new Date(row.bookingDate).toLocaleDateString("en-IN", {
+                          ? new Date(row.bookingDate).toLocaleString("en-IN", {
                             day: "2-digit",
                             month: "short",
                             year: "numeric",
@@ -1227,7 +1227,7 @@ export function PaymentsWorkspace() {
                       {/* Payment Date */}
                       <td style={{ color: "#77857e", fontSize: "10px" }}>
                         {row.paymentDate
-                          ? new Date(row.paymentDate).toLocaleDateString("en-IN", {
+                          ? new Date(row.paymentDate).toLocaleString("en-IN", {
                             day: "2-digit",
                             month: "short",
                             year: "numeric",
