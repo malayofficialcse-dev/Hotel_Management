@@ -124,7 +124,7 @@ services:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
 
-  # Guest / User Management Service [NestJS + PostgreSQL]
+  # Guest / User Management Service [NestJS + Sharded PostgreSQL + Read Replicas]
   user-service:
     build: ./user-service
     container_name: hotel-user-service
@@ -133,7 +133,16 @@ services:
     environment:
       PORT: 8002
       DATABASE_URL: ${DATABASE_URL}
+      SHARD_0_PRIMARY_URL: ${SHARD_0_PRIMARY_URL:-}
+      SHARD_0_REPLICA_URLS: ${SHARD_0_REPLICA_URLS:-}
+      SHARD_1_PRIMARY_URL: ${SHARD_1_PRIMARY_URL:-}
+      SHARD_1_REPLICA_URLS: ${SHARD_1_REPLICA_URLS:-}
+      USER_DB_SHARDS: ${USER_DB_SHARDS:-}
+      SHARD_FALLBACK_TO_PRIMARY_SHARD: ${SHARD_FALLBACK_TO_PRIMARY_SHARD:-true}
+      SHARD_LAZY_MIGRATION: ${SHARD_LAZY_MIGRATION:-true}
+      REPLICA_RYOW_WINDOW_MS: ${REPLICA_RYOW_WINDOW_MS:-3000}
       AUTH_SERVICE_URL: http://host.docker.internal:8001
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
     depends_on:
       postgres: { condition: service_healthy }
 

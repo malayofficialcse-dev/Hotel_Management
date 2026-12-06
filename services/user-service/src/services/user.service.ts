@@ -1,10 +1,18 @@
-import { Injectable, NotFoundException } from "@nestjs/common";
+import { Inject, Injectable } from "@nestjs/common";
 import { UserRepository } from "../repository/user.repository.js";
 import { UpdateProfileDto, AddWishlistDto } from "../models/user.dto.js";
 
 @Injectable()
 export class UserService {
-  constructor(private readonly repo: UserRepository) {}
+  constructor(@Inject(UserRepository) private readonly repo: UserRepository) {}
+
+  async getTopologyHealth() {
+    return this.repo.getTopologyHealth();
+  }
+
+  async migrateUser(userId: string) {
+    return this.repo.ensureMigratedToTargetShard(userId);
+  }
 
   async getProfile(userId: string) {
     const profile = await this.repo.findById(userId);

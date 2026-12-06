@@ -3,11 +3,12 @@ import { UserController, InternalUserController } from "./controllers/user.contr
 import { UserService } from "./services/user.service.js";
 import { UserRepository } from "./repository/user.repository.js";
 import { PrismaService } from "./config/prisma.service.js";
+import { ShardRouterService } from "./config/shard-router.service.js";
 import { AuthMiddleware } from "./middleware/auth.middleware.js";
 
 @Module({
   controllers: [UserController, InternalUserController],
-  providers: [UserService, UserRepository, PrismaService],
+  providers: [UserService, UserRepository, ShardRouterService, PrismaService],
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {

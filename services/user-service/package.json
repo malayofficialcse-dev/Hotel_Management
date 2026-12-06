@@ -8,7 +8,11 @@
     "start": "node dist/main.js",
     "dev": "tsx watch src/main.ts",
     "prisma:generate": "prisma generate",
-    "prisma:push": "prisma db push"
+    "prisma:push": "prisma db push",
+    "shard:init": "tsx scripts/migrate-shards.ts --init-schema",
+    "shard:migrate": "tsx scripts/migrate-shards.ts --init-schema --migrate --verify",
+    "shard:verify": "tsx scripts/migrate-shards.ts --verify",
+    "shard:test": "tsx scripts/test-sharding-replicas.ts"
   },
   "dependencies": {
     "@nestjs/common": "^10.4.15",

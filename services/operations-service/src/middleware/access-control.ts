@@ -19,6 +19,14 @@ export async function operationsAccessControl(req: Request, res: Response, next:
   const publicRead = req.method === "GET" && PUBLIC_GET_PATHS.some((pattern) => pattern.test(req.path)) && !isIncludeInactive;
   if (publicRead) return next();
 
+  // Auth performs employee lookups before a user has a JWT. Permit only its
+  // server-to-server read requests, authenticated with the shared internal token.
+  const internalToken = process.env.INTERNAL_SERVICE_TOKEN;
+  const isEmployeeLookup = req.method === "GET" && /^\/api\/v1\/employees(?:\/[^/]+)?\/?$/.test(req.path);
+  if (isEmployeeLookup && internalToken && req.header("x-internal-token") === internalToken) {
+    return next();
+  }
+
   const authorization = req.header("authorization");
   if (!authorization || !/^Bearer\s+\S+$/i.test(authorization)) {
     return res.status(401).json({ message: "Authentication required" });

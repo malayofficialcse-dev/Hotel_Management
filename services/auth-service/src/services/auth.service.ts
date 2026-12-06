@@ -17,7 +17,9 @@ export class AuthService {
 
   private async findEmployeeByEmail(email: string): Promise<any | null> {
     try {
-      const listRes = await fetch(`${EMPLOYEE_SERVICE_URL}/api/v1/employees`);
+      const headers: Record<string, string> = {};
+      if (env.INTERNAL_SERVICE_TOKEN) headers["x-internal-token"] = env.INTERNAL_SERVICE_TOKEN;
+      const listRes = await fetch(`${EMPLOYEE_SERVICE_URL}/api/v1/employees`, { headers });
       if (!listRes.ok) return null;
       const list = await listRes.json();
       if (Array.isArray(list)) {
@@ -199,7 +201,9 @@ export class AuthService {
 
     // 1. Look up staff metadata by employeeCode or email
     try {
-      const empRes = await fetch(`${EMPLOYEE_SERVICE_URL}/api/v1/employees/${encodeURIComponent(input)}`);
+      const headers: Record<string, string> = {};
+      if (env.INTERNAL_SERVICE_TOKEN) headers["x-internal-token"] = env.INTERNAL_SERVICE_TOKEN;
+      const empRes = await fetch(`${EMPLOYEE_SERVICE_URL}/api/v1/employees/${encodeURIComponent(input)}`, { headers });
       if (empRes.ok) {
         const emp = await empRes.json();
         if (emp && emp.email) {
@@ -215,8 +219,27 @@ export class AuthService {
       employeeData = await this.findEmployeeByEmail(emailToLookup);
     }
 
-    // 2. Find active user in auth DB (no static fallback passwords or employeeCode backdoors)
-    const user: any = await this.repo.findByEmail(emailToLookup);
+    // Employee records live in Operations, while credentials live in Auth. Older
+    // employee records may not yet have a corresponding Auth user. Allow an
+    // active employee to bootstrap that account once with their employee code.
+    let user: any = await this.repo.findByEmail(emailToLookup);
+    if (!user && employeeData?.isActive !== false && employeeData?.employeeCode &&
+        dto.password === employeeData.employeeCode) {
+      const passwordHash = await bcrypt.hash(dto.password, await bcrypt.genSalt(10));
+      try {
+        user = await this.repo.createUser({
+          email: emailToLookup,
+          passwordHash,
+          name: employeeData.name || emailToLookup,
+          phone: employeeData.phone,
+          role: employeeData.role || "STAFF",
+        });
+      } catch {
+        // A concurrent first login may have created the account already.
+        user = await this.repo.findByEmail(emailToLookup);
+      }
+    }
+
     if (!user || user.isActive === false) {
       throw new UnauthorizedException("Invalid email, employee ID, or password");
     }

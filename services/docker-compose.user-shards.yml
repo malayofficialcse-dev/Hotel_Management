@@ -1,0 +1,141 @@
+# Multi-Shard + Streaming WAL Read Replicas for User Service
+# Launches 2 horizontal shards, each with 1 Primary + 1 Hot-Standby Read Replica:
+#   Shard 0 Primary:      localhost:5440 -> Replica: localhost:5441
+#   Shard 1 Primary:      localhost:5442 -> Replica: localhost:5443
+#
+# Run:
+#   docker compose -f services/docker-compose.user-shards.yml up -d
+#   cd services/user-service && npm run shard:migrate
+
+services:
+  user-shard-0-primary:
+    image: postgres:16-alpine
+    container_name: hotel-user-shard-0-primary
+    restart: always
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-malay21}
+      POSTGRES_DB: hotel_users_db
+      POSTGRES_HOST_AUTH_METHOD: scram-sha-256
+    command:
+      - "postgres"
+      - "-c"
+      - "wal_level=replica"
+      - "-c"
+      - "hot_standby=on"
+      - "-c"
+      - "max_wal_senders=10"
+      - "-c"
+      - "max_replication_slots=10"
+      - "-c"
+      - "hot_standby_feedback=on"
+    ports:
+      - "5440:5432"
+    volumes:
+      - user_shard_0_primary_data:/var/lib/postgresql/data
+      - ./infra/user-shards/init-shard.sql:/docker-entrypoint-initdb.d/01-init-shard.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d hotel_users_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  user-shard-0-replica:
+    image: postgres:16-alpine
+    container_name: hotel-user-shard-0-replica
+    restart: always
+    depends_on:
+      user-shard-0-primary:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: replica_secret
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        if [ ! -s /var/lib/postgresql/data/PG_VERSION ]; then
+          rm -rf /var/lib/postgresql/data/*
+          until pg_basebackup -h user-shard-0-primary -p 5432 -U replicator -D /var/lib/postgresql/data -Fp -Xs -R -P; do
+            echo "Waiting for user-shard-0-primary basebackup..."
+            sleep 2
+          done
+          chmod 700 /var/lib/postgresql/data
+        fi
+        exec docker-entrypoint.sh postgres -c hot_standby=on
+    ports:
+      - "5441:5432"
+    volumes:
+      - user_shard_0_replica_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d hotel_users_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  user-shard-1-primary:
+    image: postgres:16-alpine
+    container_name: hotel-user-shard-1-primary
+    restart: always
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-malay21}
+      POSTGRES_DB: hotel_users_db
+      POSTGRES_HOST_AUTH_METHOD: scram-sha-256
+    command:
+      - "postgres"
+      - "-c"
+      - "wal_level=replica"
+      - "-c"
+      - "hot_standby=on"
+      - "-c"
+      - "max_wal_senders=10"
+      - "-c"
+      - "max_replication_slots=10"
+      - "-c"
+      - "hot_standby_feedback=on"
+    ports:
+      - "5442:5432"
+    volumes:
+      - user_shard_1_primary_data:/var/lib/postgresql/data
+      - ./infra/user-shards/init-shard.sql:/docker-entrypoint-initdb.d/01-init-shard.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d hotel_users_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  user-shard-1-replica:
+    image: postgres:16-alpine
+    container_name: hotel-user-shard-1-replica
+    restart: always
+    depends_on:
+      user-shard-1-primary:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: replica_secret
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        if [ ! -s /var/lib/postgresql/data/PG_VERSION ]; then
+          rm -rf /var/lib/postgresql/data/*
+          until pg_basebackup -h user-shard-1-primary -p 5432 -U replicator -D /var/lib/postgresql/data -Fp -Xs -R -P; do
+            echo "Waiting for user-shard-1-primary basebackup..."
+            sleep 2
+          done
+          chmod 700 /var/lib/postgresql/data
+        fi
+        exec docker-entrypoint.sh postgres -c hot_standby=on
+    ports:
+      - "5443:5432"
+    volumes:
+      - user_shard_1_replica_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d hotel_users_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  user_shard_0_primary_data:
+  user_shard_0_replica_data:
+  user_shard_1_primary_data:
+  user_shard_1_replica_data:

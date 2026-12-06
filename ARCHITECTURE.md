@@ -1,4 +1,4 @@
-﻿# ðŸ¨ Enterprise Hotel Management Platform â€” Architecture Blueprint
+# ðŸ¨ Enterprise Hotel Management Platform â€” Architecture Blueprint
 ### Polyglot Microservices (NestJS + Go + PostgreSQL + MongoDB + Redis + RabbitMQ + gRPC + Kubernetes)
 
 The current service topology is shown in the Mermaid diagram below.
@@ -191,6 +191,33 @@ sequenceDiagram
     Auth-->>Guest: Issue StayEase accessToken (15m) + refreshToken (7d) + user profile
     Guest->>Guest: Save session in localStorage & redirect to returnUrl
 ```
+
+---
+
+## 3C. User Service Database Sharding, Read Replicas & Zero-Data-Loss Migration
+
+`user-service` scales horizontally via **FNV-1a Consistent Hashing (`128` virtual nodes/shard, partition key = `userId`)** with **Primary + Streaming Read Replicas** per shard and zero-data-loss protection for existing records in `DATABASE_URL`:
+
+```mermaid
+flowchart TD
+    Req["User Service (NestJS :8002)"] --> Router["ShardRouterService\n(FNV-1a Consistent Hash Ring · 128 vnodes/shard)"]
+
+    Router -->|"Reads (round-robin healthy replica;\nRYOW window 3s pins to Primary)"| S0R["Shard 0 Read Replica(s)\n(SHARD_0_REPLICA_URLS)"]
+    Router -->|"Writes / Fallback on replica error"| S0P[("Shard 0 Primary\n(Legacy DATABASE_URL / SHARD_0_PRIMARY_URL)")]
+    S0P -.->|"Streaming WAL Replication"| S0R
+
+    Router -->|"Reads (round-robin healthy replica;\nfailover to Shard 1 Primary)"| S1R["Shard 1 Read Replica(s)\n(SHARD_1_REPLICA_URLS)"]
+    Router -->|"Writes / Lazy Copy-on-Write Migration"| S1P[("Shard 1 Primary\n(SHARD_1_PRIMARY_URL)")]
+    S1P -.->|"Streaming WAL Replication"| S1R
+
+    S1P -.->|"Dual-Read Fallback & Lazy Copy\n(preserves all unmigrated Shard 0 users/wishlists)"| S0P
+```
+
+### Zero-Data-Loss Guarantees
+1. **Shard 0 Compatibility:** Existing `DATABASE_URL` automatically acts as `shard-0` Primary—no data is moved or deleted when enabling sharding.
+2. **Dual-Read Fallback:** If a read targets Shard `N` (`N > 0`) and the profile has not been migrated yet, `UserRepository` transparently falls back to `shard-0`.
+3. **Lazy Copy-on-Write:** Before mutating an unmigrated user on Shard `N`, `ensureMigratedToTargetShard()` copies `user_profiles`, `wishlist_items`, and `user_preferences` into Shard `N` transactionally without deleting Shard `0`.
+4. **Non-Destructive Batch Resharding:** `npm run shard:migrate` runs `CREATE TABLE IF NOT EXISTS`, copies all rows idempotently, and verifies row counts across shards (`--prune-source` stays disabled unless `--confirm-verified` is also supplied).
 
 ---
 
