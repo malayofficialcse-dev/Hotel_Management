@@ -13,6 +13,7 @@ import { EmployeesWorkspace } from "./employees-workspace";
 import { ProfileWorkspace } from "./profile-workspace";
 import { RolesWorkspace } from "./roles-workspace";
 import { GuestRequestsWorkspace } from "./guest-requests-workspace";
+import { RestaurantsWorkspace } from "./restaurants-workspace";
 import { ADMIN_MODULES, canPerform, getEffectivePermissions, type AdminModule } from "@/lib/rbac";
 import {
   sectionTabs,
@@ -609,6 +610,8 @@ export function AdminWorkspace({ section }: { section: AdminSection }) {
   if (section === "employees") return <EmployeesWorkspace />;
 
   if (section === "roles") return <RolesWorkspace />;
+
+  if (section === "restaurants") return <RestaurantsWorkspace />;
 
   if (section === "settings") {
     return (

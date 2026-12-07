@@ -10,7 +10,8 @@ import { housekeepingRoutes } from "./domains/housekeeping/routes/housekeeping.r
 import { reviewRoutes } from "./domains/review/routes/review.routes.js";
 import { prisma } from "./domains/employee/config/database.js";
 import { attachWebSocketGateway } from "./domains/housekeeping/websocket/ws-gateway.js";
-import { catalogDb, departmentDb, housekeepingDb, reviewDb } from "./config/databases.js";
+import { catalogDb, departmentDb, housekeepingDb, reviewDb, restaurantDb } from "./config/databases.js";
+import { restaurantRoutes } from "./domains/restaurant/routes/restaurant.routes.js";
 import { operationsAccessControl } from "./middleware/access-control.js";
 
 export async function createApp() {
@@ -38,14 +39,14 @@ export async function createApp() {
   app.get("/health", async (_req, res) => {
     try {
       await prisma.$queryRaw`SELECT 1`;
-      const mongoReady = [catalogDb, departmentDb, housekeepingDb, reviewDb].every(
+      const mongoReady = [catalogDb, departmentDb, housekeepingDb, reviewDb, restaurantDb].every(
         (connection) => connection.readyState === 1,
       );
       if (!mongoReady) throw new Error("MongoDB connection unavailable");
       return res.json({
         status: "UP",
         service: "operations-service",
-        domains: ["hotel", "room", "department", "employee", "housekeeping", "review"],
+        domains: ["hotel", "room", "department", "employee", "housekeeping", "review", "restaurant"],
       });
     } catch {
       return res.status(503).json({ status: "DEGRADED", service: "operations-service" });
@@ -69,6 +70,7 @@ export async function createApp() {
   app.use("/api/v1/employees", employeeRoutes);
   app.use("/api/v1/housekeeping", housekeepingRoutes);
   app.use("/api/v1/reviews", reviewRoutes);
+  app.use("/api/v1/restaurants", restaurantRoutes);
   app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
     console.error("[Operations Service] request failed", error);
     res.status(500).json({ message: "Internal server error" });

@@ -11,6 +11,7 @@ export type AdminModule =
   | "payments"
   | "offers"
   | "reviews"
+  | "restaurants"
   | "reports";
 
 export interface ModulePermission {
@@ -36,6 +37,7 @@ export const ADMIN_MODULES: { id: AdminModule; label: string; description: strin
   { id: "payments", label: "Payments", description: "Checkout transactions, revenue logs, and refunds" },
   { id: "offers", label: "Offers", description: "Discounts, promotional codes, and package deals" },
   { id: "reviews", label: "Reviews", description: "Guest ratings, testimonials, and review moderation" },
+  { id: "restaurants", label: "Restaurants", description: "Restaurant profiles, menus, pricing, and restaurant reviews" },
   { id: "reports", label: "Reports", description: "Financial audits and reservation data summaries" },
 ];
 
@@ -52,6 +54,7 @@ export const FULL_PERMISSIONS: PermissionMatrix = {
   payments: { view: true, create: true, edit: true, delete: true },
   offers: { view: true, create: true, edit: true, delete: true },
   reviews: { view: true, create: true, edit: true, delete: true },
+  restaurants: { view: true, create: true, edit: true, delete: true },
   reports: { view: true, create: true, edit: true, delete: true },
 };
 
@@ -68,6 +71,7 @@ export const NO_PERMISSIONS: PermissionMatrix = {
   payments: { view: false, create: false, edit: false, delete: false },
   offers: { view: false, create: false, edit: false, delete: false },
   reviews: { view: false, create: false, edit: false, delete: false },
+  restaurants: { view: false, create: false, edit: false, delete: false },
   reports: { view: false, create: false, edit: false, delete: false },
 };
 
@@ -101,6 +105,7 @@ export const ROLE_PRESETS: Record<string, { label: string; description: string; 
       payments: { view: true, create: false, edit: false, delete: false },
       offers: { view: true, create: true, edit: true, delete: true },
       reviews: { view: true, create: false, edit: true, delete: false },
+      restaurants: { view: true, create: true, edit: true, delete: false },
       reports: { view: true, create: false, edit: false, delete: false },
     },
   },
@@ -120,6 +125,7 @@ export const ROLE_PRESETS: Record<string, { label: string; description: string; 
       payments: { view: true, create: true, edit: false, delete: false },
       offers: { view: true, create: false, edit: false, delete: false },
       reviews: { view: true, create: false, edit: false, delete: false },
+      restaurants: { view: true, create: false, edit: false, delete: false },
       reports: { view: false, create: false, edit: false, delete: false },
     },
   },
@@ -139,6 +145,7 @@ export const ROLE_PRESETS: Record<string, { label: string; description: string; 
       payments: { view: false, create: false, edit: false, delete: false },
       offers: { view: false, create: false, edit: false, delete: false },
       reviews: { view: false, create: false, edit: false, delete: false },
+      restaurants: { view: false, create: false, edit: false, delete: false },
       reports: { view: false, create: false, edit: false, delete: false },
     },
   },
@@ -158,6 +165,7 @@ export const ROLE_PRESETS: Record<string, { label: string; description: string; 
       payments: { view: false, create: false, edit: false, delete: false },
       offers: { view: false, create: false, edit: false, delete: false },
       reviews: { view: false, create: false, edit: false, delete: false },
+      restaurants: { view: false, create: false, edit: false, delete: false },
       reports: { view: false, create: false, edit: false, delete: false },
     },
   },
@@ -177,6 +185,7 @@ export const ROLE_PRESETS: Record<string, { label: string; description: string; 
       payments: { view: true, create: false, edit: false, delete: false },
       offers: { view: true, create: false, edit: false, delete: false },
       reviews: { view: true, create: false, edit: false, delete: false },
+      restaurants: { view: true, create: false, edit: false, delete: false },
       reports: { view: true, create: false, edit: false, delete: false },
     },
   },

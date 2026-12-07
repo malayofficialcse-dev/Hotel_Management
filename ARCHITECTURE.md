@@ -12,7 +12,7 @@ The current service topology is shown in the Mermaid diagram below.
 | **API Gateway** | **NestJS** | â€” | â€” | HTTP REST (`:8000`), Rate Limiting, Reverse Proxy |
 | **Authentication** | **NestJS** | **PostgreSQL** (`hotel_auth_db`) | **Prisma** | HTTP (`:8001`), Redis |
 | **Guest / User Management** | **NestJS** | **PostgreSQL** (`hotel_users_db`) | **Prisma** | HTTP (`:8002`), Profiles, KYC, Preferences |
-| **Unified Operations** | **Node.js + Express** | **MongoDB** (`hotel_catalog`, `hotel_departments`, `hotel_housekeeping`, `hotel_reviews`) + **PostgreSQL** (`hotel_operations_db`) | **Mongoose + Prisma** | REST (`:8020`), all six domain APIs in one process |
+| **Unified Operations** | **Node.js + Express** | **MongoDB** (`hotel_catalog`, `hotel_departments`, `hotel_housekeeping`, `hotel_reviews`, `hotel_restaurants`) + **PostgreSQL** (`hotel_operations_db`) | **Mongoose + Prisma** | REST (`:8020`), all seven domain APIs in one process |
 | **Booking Engine** | **Go (Golang)** | **PostgreSQL** (`hotel_bookings_db`) | **pgx / sqlc** | HTTP (`:8005`), gRPC (`:50051`), Redis Distributed Lock |
 | **Payment & Invoicing** | **NestJS** | **PostgreSQL** (`hotel_payments_db`) | **Prisma** | HTTP (`:8006`), Stripe Webhooks, Ledgers |
 | **Notifications** | **Go (Golang)** | **MongoDB / PostgreSQL** | **pgx / Mongoose** | HTTP (`:8010`), gRPC (`:50052`), RabbitMQ Consumer |
@@ -42,7 +42,7 @@ flowchart TD
     subgraph TypeScriptServices["TypeScript Services (NestJS + Express)"]
         AuthSvc["Auth Service\n(NestJS + Prisma) :8001"]
         UserSvc["Guest Management\n(NestJS + Prisma) :8002"]
-        OperationsSvc["Operations Service\nHotels, rooms, departments, employees, housekeeping, reviews\n(Express + Mongoose / Prisma) :8020"]
+        OperationsSvc["Operations Service\nHotels, rooms, departments, employees, housekeeping, reviews, restaurants\n(Express + Mongoose / Prisma) :8020"]
         PaySvc["Payment Service\n(NestJS + Prisma) :8006"]
     end
 
@@ -58,7 +58,7 @@ flowchart TD
 
     subgraph StorageLayer["Data & Persistence Layer"]
         PG[("PostgreSQL 16 Cluster\n- hotel_auth_db\n- hotel_users_db\n- hotel_bookings_db\n- hotel_payments_db\n- hotel_operations_db")]
-        Mongo[("MongoDB 7\n- hotel_catalog\n- hotel_departments\n- hotel_housekeeping\n- hotel_reviews")]
+        Mongo[("MongoDB 7\n- hotel_catalog\n- hotel_departments\n- hotel_housekeeping\n- hotel_reviews\n- hotel_restaurants")]
         RedisMaster[("Redis 7 In-Memory Cluster\n- Room Distributed Locks\n- 10-Minute Cart Holds (TTL: 600s)\n- Catalog Cache")]
     end
 
@@ -70,6 +70,7 @@ flowchart TD
     GW -->|/api/v1/auth| AuthSvc
     GW -->|/api/v1/users| UserSvc
     GW -->|/api/v1/hotels, rooms, offers| OperationsSvc
+    GW -->|/api/v1/restaurants| OperationsSvc
 
     GW -->|/api/v1/bookings| BookingSvc
     GW -->|/api/v1/payments| PaySvc

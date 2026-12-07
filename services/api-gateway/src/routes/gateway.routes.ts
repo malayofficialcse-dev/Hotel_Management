@@ -11,6 +11,7 @@ export const GATEWAY_ROUTES = {
   DEPARTMENTS: "/api/v1/departments",
   HOUSEKEEPING: "/api/v1/housekeeping",
   REVIEWS: "/api/v1/reviews",
+  RESTAURANTS: "/api/v1/restaurants",
   NOTIFICATIONS: "/api/v1/notifications",
   ANALYTICS: "/api/v1/analytics",
   AI: "/api/v1/ai",

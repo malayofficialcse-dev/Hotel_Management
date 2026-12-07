@@ -1,6 +1,6 @@
 import type { NextFunction, Request, Response } from "express";
 
-type PropertyModule = "hotels" | "rooms" | "housekeeping" | "employees" | "departments" | "offers" | "reviews";
+type PropertyModule = "hotels" | "rooms" | "housekeeping" | "employees" | "departments" | "offers" | "reviews" | "restaurants";
 type PermissionAction = "view" | "create" | "edit" | "delete";
 type AuthUser = {
   id?: string;
@@ -13,6 +13,7 @@ const PUBLIC_GET_PATHS = [
   /^\/health$/,
   /^\/api\/v1\/(hotels|rooms)(\/|$)/,
   /^\/api\/v1\/reviews\/(hotel\/[^/]+(?:\/stats)?|health)$/,
+  /^\/api\/v1\/restaurants\/(?:hotel\/[^/]+|[a-f\d]{24})(?:\/reviews(?:\/stats)?)?$/,
   /^\/api\/v1\/offers\/?$/,
   /^\/internal\/rooms\/[^/]+\/inventory$/,
 ];
@@ -36,6 +37,8 @@ const PROPERTY_LIST_MODULES: Record<string, PropertyModule> = {
   "/api/v1/departments": "departments",
   "/api/v1/offers": "offers",
   "/api/v1/reviews/admin": "reviews",
+  "/api/v1/restaurants/admin": "restaurants",
+  "/api/v1/restaurants/admin/reviews": "restaurants",
 };
 
 const RESOURCE_MODULES: { path: RegExp; module: PropertyModule }[] = [
@@ -46,6 +49,7 @@ const RESOURCE_MODULES: { path: RegExp; module: PropertyModule }[] = [
   { path: /^\/api\/v1\/departments(?:\/|$)/, module: "departments" },
   { path: /^\/api\/v1\/offers(?:\/|$)/, module: "offers" },
   { path: /^\/api\/v1\/reviews(?:\/|$)/, module: "reviews" },
+  { path: /^\/api\/v1\/restaurants(?:\/|$)/, module: "restaurants" },
 ];
 
 function getResourceModule(path: string) {
@@ -121,7 +125,9 @@ export async function operationsAccessControl(req: Request, res: Response, next:
       (getModulePermission(result.user, resourceModule, "create") === true ||
         getModulePermission(result.user, resourceModule, "edit") === true);
     const customerReviewSubmission = req.method === "POST" && req.path === "/api/v1/reviews" && role === "CUSTOMER";
-    if (customerReviewSubmission) {
+    const customerRestaurantReviewSubmission = req.method === "POST" &&
+      /^\/api\/v1\/restaurants\/[a-f\d]{24}\/reviews$/.test(req.path) && role === "CUSTOMER";
+    if (customerReviewSubmission || customerRestaurantReviewSubmission) {
       res.locals.authUser = result.user;
       return next();
     }
@@ -149,7 +155,7 @@ export async function operationsAccessControl(req: Request, res: Response, next:
     // Portfolio mutations require a manager role or the matching module action.
     const isPortfolioMutation =
       req.method !== "GET" &&
-      /^\/api\/v1\/(hotels|rooms|departments|employees|offers)(\/|$)/.test(req.path);
+      /^\/api\/v1\/(hotels|rooms|departments|employees|offers|restaurants)(\/|$)/.test(req.path);
     if (role === "HOTEL_HEAD" &&
       ((req.method === "POST" && req.path === "/api/v1/hotels") ||
         (req.method === "DELETE" && /^\/api\/v1\/hotels\/[^/]+\/?$/.test(req.path)))) {

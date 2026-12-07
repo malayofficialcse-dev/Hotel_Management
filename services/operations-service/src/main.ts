@@ -9,7 +9,7 @@ async function start() {
   const server = await createApp();
   const port = Number(process.env.PORT || 8020);
   await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(port, resolve); });
-  console.log(`[Operations Service] all six domains listening on ${port}`);
+  console.log(`[Operations Service] all seven domains listening on ${port}`);
   const shutdown = async () => { server.close(); await Promise.all([disconnectDatabases(), prisma.$disconnect()]); process.exit(0); };
   process.once("SIGINT", shutdown); process.once("SIGTERM", shutdown);
 }

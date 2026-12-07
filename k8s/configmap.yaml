@@ -24,3 +24,4 @@ data:
   DEPARTMENT_MONGODB_URI: "mongodb://mongo-service:27017/hotel_departments"
   HOUSEKEEPING_MONGODB_URI: "mongodb://mongo-service:27017/hotel_housekeeping"
   REVIEW_MONGODB_URI: "mongodb://mongo-service:27017/hotel_reviews"
+  RESTAURANT_MONGODB_URI: "mongodb://mongo-service:27017/hotel_restaurants"

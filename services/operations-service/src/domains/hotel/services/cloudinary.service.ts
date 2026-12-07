@@ -27,11 +27,11 @@ function configureCloudinary() {
   });
 }
 
-export async function uploadHotelImage(file: BufferedImage) {
+async function uploadImage(file: BufferedImage, folder: string) {
   configureCloudinary();
   return new Promise<{ url: string; publicId: string }>((resolve, reject) => {
     cloudinary.uploader.upload_stream(
-      { folder: "stayease/hotels", resource_type: "image", unique_filename: true },
+      { folder, resource_type: "image", unique_filename: true },
       (error, result) => {
         if (error) {
           reject(error);
@@ -45,4 +45,12 @@ export async function uploadHotelImage(file: BufferedImage) {
       },
     ).end(file.buffer);
   });
+}
+
+export function uploadHotelImage(file: BufferedImage) {
+  return uploadImage(file, "stayease/hotels");
+}
+
+export function uploadRestaurantImage(file: BufferedImage) {
+  return uploadImage(file, "stayease/restaurants");
 }

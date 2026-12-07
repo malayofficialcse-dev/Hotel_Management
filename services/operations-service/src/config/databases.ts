@@ -6,12 +6,13 @@ export const catalogDb = mongoose.createConnection(process.env.CATALOG_MONGODB_U
 export const departmentDb = mongoose.createConnection(process.env.DEPARTMENT_MONGODB_URI || "mongodb://localhost:27017/hotel_departments", options);
 export const housekeepingDb = mongoose.createConnection(process.env.HOUSEKEEPING_MONGODB_URI || "mongodb://localhost:27017/hotel_housekeeping", options);
 export const reviewDb = mongoose.createConnection(process.env.REVIEW_MONGODB_URI || "mongodb://localhost:27017/hotel_reviews", options);
+export const restaurantDb = mongoose.createConnection(process.env.RESTAURANT_MONGODB_URI || "mongodb://localhost:27017/hotel_restaurants", options);
 
 export async function connectDatabases() {
-  await Promise.all([catalogDb.asPromise(), departmentDb.asPromise(), housekeepingDb.asPromise(), reviewDb.asPromise()]);
-  console.log("[Operations Service] connected to catalog, departments, housekeeping, and reviews MongoDB databases");
+  await Promise.all([catalogDb.asPromise(), departmentDb.asPromise(), housekeepingDb.asPromise(), reviewDb.asPromise(), restaurantDb.asPromise()]);
+  console.log("[Operations Service] connected to catalog, departments, housekeeping, reviews, and restaurants MongoDB databases");
 }
 
 export async function disconnectDatabases() {
-  await Promise.all([catalogDb.close(), departmentDb.close(), housekeepingDb.close(), reviewDb.close()]);
+  await Promise.all([catalogDb.close(), departmentDb.close(), housekeepingDb.close(), reviewDb.close(), restaurantDb.close()]);
 }

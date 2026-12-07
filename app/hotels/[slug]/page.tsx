@@ -16,6 +16,7 @@ import { formatPrice } from "@/lib/data";
 import { HotelDetailSkeleton } from "@/components/skeletons/hotel-detail-skeleton";
 import { HotelDetailsExperience } from "@/components/hotel-details-experience";
 import { HotelDiscoveryMap } from "@/components/hotel-discovery-map";
+import { HotelRestaurants } from "@/components/hotel-restaurants";
 
 const fallbackImage = "/assets/figma/a0108.png";
 
@@ -92,7 +93,7 @@ export default function HotelDetailsPage() {
             <HotelDetailsExperience hotel={hotel} gallery={gallery} showGallery />
 
             <nav className="mt-5 flex gap-6 overflow-x-auto border-b border-line text-[11px]">
-              {["Overview", "Rooms", "Amenities", "Reviews", "Location", "Policies"].map((item) => (
+              {["Overview", "Rooms", "Restaurants", "Amenities", "Reviews", "Location", "Policies"].map((item) => (
                 <a key={item} href={`#${item.toLowerCase()}`} className="whitespace-nowrap border-b-2 border-transparent pb-3 text-muted hover:border-forest hover:text-forest">{item}</a>
               ))}
             </nav>
@@ -152,6 +153,8 @@ export default function HotelDetailsPage() {
                     {!rooms.length && <p className="rounded-[4px] bg-mist p-4 text-xs text-muted">No room types are currently listed for this property.</p>}
                   </div>
                 </section>
+
+                <HotelRestaurants hotelId={hotel.id} />
 
                 <section id="facilities" className="grid gap-4 md:grid-cols-2">
                   <Surface className="bg-butter p-4">

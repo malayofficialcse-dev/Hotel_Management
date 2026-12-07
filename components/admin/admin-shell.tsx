@@ -25,6 +25,7 @@ const icons: Record<AdminSection, string> = {
   payments: "▱",
   offers: "◇",
   reviews: "☆",
+  restaurants: "♨",
   reports: "▥",
   notifications: "♧",
   audit: "◷",
@@ -210,7 +211,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
             let lastGroup = "";
             return visibleNavItems.map((item) => {
               const currentGroup = item.group || (
-                ["dashboard", "hotels", "rooms", "reservations", "customers", "departments", "employees", "housekeeping", "guest-requests", "roles", "payments", "offers", "reviews"].includes(item.id)
+                ["dashboard", "hotels", "rooms", "reservations", "customers", "departments", "employees", "housekeeping", "guest-requests", "roles", "payments", "offers", "reviews", "restaurants"].includes(item.id)
                   ? "WORKSPACE"
                   : ["reports"].includes(item.id)
                     ? "INSIGHTS"

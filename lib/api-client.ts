@@ -235,6 +235,48 @@ export interface PublicReview {
   isHidden?: boolean;
 }
 
+export interface RestaurantMenuItem {
+  _id?: string;
+  name: string;
+  description?: string;
+  category: string;
+  price: number;
+  image?: string;
+  dietaryTags?: string[];
+  isAvailable: boolean;
+}
+
+export interface Restaurant {
+  _id: string;
+  hotelId: string;
+  name: string;
+  description?: string;
+  cuisine: string[];
+  address?: string;
+  phone?: string;
+  openingHours?: string;
+  priceRange?: string;
+  image?: string;
+  isActive: boolean;
+  menuItems: RestaurantMenuItem[];
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface RestaurantReview {
+  _id: string;
+  restaurantId: string;
+  hotelId: string;
+  userId: string;
+  userName: string;
+  rating: number;
+  title?: string;
+  comment: string;
+  isApproved: boolean;
+  isHidden: boolean;
+  createdAt: string;
+}
+
 export interface HotelReviewStats {
   totalReviews: number;
   averageRating: number;
@@ -666,6 +708,55 @@ export const api = {
   },
   deleteAdminReview(id: string) {
     return request<{ success: boolean }>(`/reviews/${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
+  async getRestaurantsForHotel(hotelId: string) {
+    return request<Restaurant[]>(`/restaurants/hotel/${encodeURIComponent(hotelId)}`);
+  },
+  async getRestaurantReviews(restaurantId: string) {
+    return request<RestaurantReview[]>(`/restaurants/${encodeURIComponent(restaurantId)}/reviews`);
+  },
+  getRestaurantReviewStats(restaurantId: string) {
+    return request<HotelReviewStats>(`/restaurants/${encodeURIComponent(restaurantId)}/reviews/stats`);
+  },
+  createRestaurantReview(restaurantId: string, data: { rating: number; title?: string; comment: string }) {
+    return request<RestaurantReview>(`/restaurants/${encodeURIComponent(restaurantId)}/reviews`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+  },
+  async getAdminRestaurants() {
+    const rows = await request<Restaurant[]>("/restaurants/admin");
+    return scopeByHotel(rows, (restaurant) => restaurant.hotelId);
+  },
+  async getAdminRestaurantReviews() {
+    const rows = await request<RestaurantReview[]>("/restaurants/admin/reviews");
+    return scopeByHotel(rows, (review) => review.hotelId);
+  },
+  createRestaurant(data: Partial<Restaurant> & { hotelId: string; name: string }) {
+    return request<Restaurant>("/restaurants", { method: "POST", body: JSON.stringify(data) });
+  },
+  uploadRestaurantImage(file: File) {
+    const form = new FormData();
+    form.append("image", file);
+    return request<{ url: string; publicId: string }>("/restaurants/images", { method: "POST", body: form });
+  },
+  updateRestaurant(id: string, data: Partial<Restaurant>) {
+    return request<Restaurant>(`/restaurants/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(data) });
+  },
+  deleteRestaurant(id: string) {
+    return request<{ success: boolean }>(`/restaurants/${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
+  moderateRestaurantReview(restaurantId: string, reviewId: string, data: { isApproved?: boolean; isHidden?: boolean }) {
+    return request<RestaurantReview>(
+      `/restaurants/${encodeURIComponent(restaurantId)}/reviews/${encodeURIComponent(reviewId)}`,
+      { method: "PATCH", body: JSON.stringify(data) },
+    );
+  },
+  deleteRestaurantReview(restaurantId: string, reviewId: string) {
+    return request<{ success: boolean }>(
+      `/restaurants/${encodeURIComponent(restaurantId)}/reviews/${encodeURIComponent(reviewId)}`,
+      { method: "DELETE" },
+    );
   },
   createOffer(data: Record<string, unknown>) { return request<AdminOffer>("/offers", { method: "POST", body: JSON.stringify(data) }); },
   deleteOffer(id: string) { return request<void>(`/offers/${encodeURIComponent(id)}`, { method: "DELETE" }); },
