@@ -33,6 +33,16 @@ var (
 	ErrNoRoomsLeft     = repository.ErrNoRoomsLeft
 )
 
+func validateGuestCapacity(guestCount, roomCount, capacity int) error {
+	if guestCount < 1 {
+		return fmt.Errorf("guests_count must be at least 1")
+	}
+	if capacity > 0 && guestCount > capacity*roomCount {
+		return fmt.Errorf("guest count exceeds this room's capacity")
+	}
+	return nil
+}
+
 type AvailabilityCalendarDay struct {
 	Date               string `json:"date"`
 	BookedInventory    int    `json:"bookedInventory"`
@@ -227,8 +237,8 @@ func (s *BookingService) HoldRoom(ctx context.Context, req *models.HoldBookingRe
 	if available < req.RoomCount {
 		return nil, ErrNoRoomsLeft
 	}
-	if req.GuestsCount < 1 || (capacity > 0 && req.GuestsCount > capacity*req.RoomCount) {
-		return nil, fmt.Errorf("guest count exceeds this room's capacity")
+	if err := validateGuestCapacity(req.GuestsCount, req.RoomCount, capacity); err != nil {
+		return nil, err
 	}
 
 	// 2d — build & insert booking.

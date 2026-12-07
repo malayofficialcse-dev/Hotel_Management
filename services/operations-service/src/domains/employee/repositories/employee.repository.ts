@@ -2,11 +2,12 @@ import { prisma } from "../config/database.js";
 import type { Prisma } from "@prisma/client";
 
 export class EmployeeRepository {
-  list(departmentId?: string) {
+  list(departmentId?: string, hotelId?: string) {
     return prisma.employee.findMany({
       where: {
         isActive: true,
         ...(departmentId ? { departmentId } : {}),
+        ...(hotelId ? { hotelId } : {}),
       },
       orderBy: { createdAt: "desc" },
     });

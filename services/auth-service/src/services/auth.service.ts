@@ -144,6 +144,7 @@ export class AuthService {
       role: effectiveRole,
       hotelId: employeeData?.hotelId || employeeData?.department?.hotelId,
       departmentId: employeeData?.departmentId || employeeData?.department?.id || employeeData?.department?._id,
+      permissions: employeeData?.permissions,
     });
 
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
@@ -265,6 +266,7 @@ export class AuthService {
       role: effectiveRole,
       hotelId: employeeData?.hotelId || employeeData?.department?.hotelId,
       departmentId: employeeData?.departmentId || employeeData?.department?.id || employeeData?.department?._id,
+      permissions: employeeData?.permissions,
     });
 
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
@@ -296,6 +298,7 @@ export class AuthService {
         role: effectiveRole,
         hotelId: employeeData?.hotelId || employeeData?.department?.hotelId,
         departmentId: employeeData?.departmentId || employeeData?.department?.id || employeeData?.department?._id,
+        permissions: employeeData?.permissions,
       });
 
       await this.repo.deleteRefreshToken(refreshToken);

@@ -570,6 +570,19 @@ export function ReservationsWorkspace() {
         throw new Error("Please select an existing hotel and room type.");
       }
 
+      const guestsCount = Number(createForm.guestsCount);
+      const roomCount = Number(createForm.roomCount);
+      if (!Number.isInteger(guestsCount) || guestsCount < 1) {
+        throw new Error("Enter at least one guest.");
+      }
+      if (!Number.isInteger(roomCount) || roomCount < 1) {
+        throw new Error("Select at least one room.");
+      }
+      const guestCapacity = room.capacity * roomCount;
+      if (guestsCount > guestCapacity) {
+        throw new Error(`The selected room${roomCount === 1 ? "" : "s"} can accommodate up to ${guestCapacity} guest${guestCapacity === 1 ? "" : "s"}. Increase the room count or reduce the guest count.`);
+      }
+
       const res = await api.holdRoom({
         hotelId: hotel.slug || hotel._id,
         hotelName: hotel.name,
@@ -577,8 +590,8 @@ export function ReservationsWorkspace() {
         roomTypeName: room.name,
         checkInDate: createForm.checkInDate,
         checkOutDate: createForm.checkOutDate,
-        guestsCount: Number(createForm.guestsCount),
-        roomCount: Number(createForm.roomCount),
+        guestsCount,
+        roomCount,
         guestFirstName: createForm.guestFirstName.trim(),
         guestLastName: createForm.guestLastName.trim(),
         guestEmail: createForm.guestEmail.trim(),
@@ -607,6 +620,12 @@ export function ReservationsWorkspace() {
       (r) => r.hotelId === createForm.hotelId || r.hotelId === availableHotels.find((h) => h._id === createForm.hotelId)?.slug
     );
   }, [createForm.hotelId, availableRooms, availableHotels]);
+  const selectedDialogRoom = dialogFilteredRooms.find((room) => room._id === createForm.roomTypeId);
+  const selectedRoomCapacity = selectedDialogRoom && Number(createForm.roomCount) > 0
+    ? selectedDialogRoom.capacity * Number(createForm.roomCount)
+    : undefined;
+  const guestCountExceedsCapacity =
+    selectedRoomCapacity !== undefined && Number(createForm.guestsCount) > selectedRoomCapacity;
 
   return (
     <div className="admin-page">
@@ -1662,7 +1681,7 @@ export function ReservationsWorkspace() {
                 <input
                   type="number"
                   min={1}
-                  max={20}
+                  max={selectedRoomCapacity === undefined ? 100 : Math.min(100, selectedRoomCapacity)}
                   required
                   value={createForm.guestsCount}
                   onChange={(e) =>
@@ -1672,6 +1691,16 @@ export function ReservationsWorkspace() {
                     }))
                   }
                 />
+                {selectedRoomCapacity !== undefined && (
+                  <span className="mt-1 block text-[10px] text-muted">
+                    Capacity: {selectedRoomCapacity} guest{selectedRoomCapacity === 1 ? "" : "s"} for {createForm.roomCount} selected room{createForm.roomCount === 1 ? "" : "s"}.
+                  </span>
+                )}
+                {guestCountExceedsCapacity && (
+                  <span className="mt-1 block text-[10px] text-red-700" role="alert">
+                    Guest count exceeds the selected room capacity. Increase the room count or reduce the guest count.
+                  </span>
+                )}
               </label>
 
               {/* Rooms Count */}

@@ -46,6 +46,7 @@ export class HotelController {
         minPrice: optionalNumber(req.query.minPrice, "minPrice"),
         maxPrice: optionalNumber(req.query.maxPrice, "maxPrice"),
         includeInactive: req.query.includeInactive === "true",
+        hotelId: typeof req.query.hotelId === "string" ? req.query.hotelId : undefined,
       });
       return res.json(data);
     } catch (error) {

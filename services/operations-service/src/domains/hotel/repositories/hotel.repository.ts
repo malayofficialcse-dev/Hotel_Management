@@ -8,6 +8,7 @@ export interface HotelFilters {
   minPrice?: number;
   maxPrice?: number;
   includeInactive?: boolean;
+  hotelId?: string;
 }
 
 function escaped(value: string) {
@@ -18,11 +19,22 @@ export class HotelRepository {
   list(filters: HotelFilters) {
     const query: Record<string, unknown> = {};
     if (!filters.includeInactive) query.isActive = true;
+    if (filters.hotelId) {
+      query.$and = [
+        mongoose.isValidObjectId(filters.hotelId)
+          ? { $or: [{ slug: filters.hotelId }, { _id: filters.hotelId }] }
+          : { slug: filters.hotelId },
+      ];
+    }
     if (filters.city) query.city = new RegExp(escaped(filters.city), "i");
     if (filters.category) query.category = filters.category;
     if (filters.search) {
       const search = new RegExp(escaped(filters.search), "i");
-      query.$or = [{ name: search }, { city: search }, { location: search }, { slug: search }];
+      const andConditions = (query.$and as Record<string, unknown>[] | undefined) ?? [];
+      andConditions.push({
+        $or: [{ name: search }, { city: search }, { location: search }, { slug: search }],
+      });
+      query.$and = andConditions;
     }
     if (filters.minPrice !== undefined || filters.maxPrice !== undefined) {
       query.basePrice = {

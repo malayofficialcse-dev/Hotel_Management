@@ -1,4 +1,5 @@
 import { Hotel } from "./data";
+import { canPerform } from "./rbac";
 
 const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1").replace(/\/$/, "");
 
@@ -363,6 +364,25 @@ function scopeByDepartmentOrHotel<T>(
   return rows.filter((row) => getHotelId(row) === scope.hotelId);
 }
 
+function scopeAdminEmployees(rows: AdminEmployee[]) {
+  const scope = getAdminDataScope();
+  if (!scope) return rows;
+  if (!scope.hotelId) return [];
+
+  const hotelEmployees = rows.filter(
+    (employee) => (employee.hotelId || employee.department?.hotelId) === scope.hotelId,
+  );
+  const user = getUser();
+  const role = String(user?.role || "").toUpperCase();
+  const managesHotelEmployees =
+    ["HOTEL_ADMIN", "HOTEL_MANAGER", "MANAGER"].includes(role) ||
+    canPerform(user, "employees", "create") ||
+    canPerform(user, "employees", "edit");
+
+  if (managesHotelEmployees || !scope.departmentId) return hotelEmployees;
+  return hotelEmployees.filter((employee) => employee.departmentId === scope.departmentId);
+}
+
 function toPublicHotel(hotel: AdminHotel): Hotel {
   const categories: Hotel["category"][] = [
     "Boutique hotels",
@@ -566,13 +586,13 @@ export const api = {
   deleteRoom(id: string) { return request<void>(`/rooms/${encodeURIComponent(id)}`, { method: "DELETE" }); },
   async getAdminDepartments() {
     const rows = await request<AdminDepartment[]>("/departments");
-    return scopeByDepartmentOrHotel(rows, (department) => department._id, (department) => department.hotelId);
+    return scopeByHotel(rows, (department) => department.hotelId);
   },
   createDepartment(data: Record<string, unknown>) { return request<AdminDepartment>("/departments", { method: "POST", body: JSON.stringify(data) }); },
   deleteDepartment(id: string) { return request<void>(`/departments/${encodeURIComponent(id)}`, { method: "DELETE" }); },
   async getAdminEmployees() {
     const rows = await request<AdminEmployee[]>("/employees");
-    return scopeByDepartmentOrHotel(rows, (employee) => employee.departmentId, (employee) => employee.hotelId || employee.department?.hotelId);
+    return scopeAdminEmployees(rows);
   },
   createEmployee(data: Record<string, unknown>) { return request<AdminEmployee>("/employees", { method: "POST", body: JSON.stringify(data) }); },
   updateEmployee(id: string, data: Record<string, unknown>) { return request<AdminEmployee>(`/employees/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(data) }); },
@@ -791,7 +811,7 @@ export const api = {
       ? scopeByHotel(overview.reservations as AdminBooking[], (booking) => booking.hotel_id)
       : overview.reservations;
     const employees = Array.isArray(overview.employees)
-      ? scopeByDepartmentOrHotel(overview.employees as AdminEmployee[], (employee) => employee.departmentId, (employee) => employee.hotelId || employee.department?.hotelId)
+      ? scopeAdminEmployees(overview.employees as AdminEmployee[])
       : overview.employees;
     const tasks = Array.isArray(overview.tasks)
       ? scopeByDepartmentOrHotel(overview.tasks as HousekeepingTask[], (task) => task.departmentId, (task) => task.hotelId)

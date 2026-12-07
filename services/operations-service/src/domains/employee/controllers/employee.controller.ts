@@ -9,7 +9,10 @@ function dependencyStatus(error: unknown) {
 
 export class EmployeeController {
   async list(req: Request, res: Response) {
-    res.json(await service.list(typeof req.query.departmentId === "string" ? req.query.departmentId : undefined));
+    res.json(await service.list(
+      typeof req.query.departmentId === "string" ? req.query.departmentId : undefined,
+      typeof req.query.hotelId === "string" ? req.query.hotelId : undefined,
+    ));
   }
 
   async departments(_req: Request, res: Response) {

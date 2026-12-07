@@ -8,6 +8,36 @@ import (
 	"testing"
 )
 
+func TestValidateGuestCapacity(t *testing.T) {
+	tests := []struct {
+		name     string
+		guests   int
+		rooms    int
+		capacity int
+		wantErr  string
+	}{
+		{name: "one room at capacity", guests: 2, rooms: 1, capacity: 2},
+		{name: "multiple rooms at total capacity", guests: 4, rooms: 2, capacity: 2},
+		{name: "zero guests", guests: 0, rooms: 1, capacity: 2, wantErr: "guests_count must be at least 1"},
+		{name: "over capacity", guests: 3, rooms: 1, capacity: 2, wantErr: "guest count exceeds this room's capacity"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := validateGuestCapacity(tt.guests, tt.rooms, tt.capacity)
+			if tt.wantErr == "" {
+				if err != nil {
+					t.Fatalf("validateGuestCapacity() error = %v, want nil", err)
+				}
+				return
+			}
+			if err == nil || err.Error() != tt.wantErr {
+				t.Fatalf("validateGuestCapacity() error = %v, want %q", err, tt.wantErr)
+			}
+		})
+	}
+}
+
 func TestFetchInventoryReturnsRoomPrice(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if got, want := r.URL.Path, "/internal/rooms/room-id/inventory"; got != want {

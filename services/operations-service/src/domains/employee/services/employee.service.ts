@@ -30,12 +30,13 @@ function pickFields(body: Record<string, unknown>) {
 }
 
 export class EmployeeService {
-  async list(departmentId?: string) {
+  async list(departmentId?: string, hotelId?: string) {
     const [employees, departmentList] = await Promise.all([
-      repository.list(departmentId),
+      repository.list(departmentId, hotelId),
       departments.list(),
     ]);
-    const byId = new Map(departmentList.map((department) => [department.id || department._id || "", department]));
+    const scopedDepartments = hotelId ? departmentList.filter((department) => department.hotelId === hotelId) : departmentList;
+    const byId = new Map(scopedDepartments.map((department) => [department.id || department._id || "", department]));
     return employees.map((employee) => ({ ...employee, department: byId.get(employee.departmentId) || null }));
   }
 

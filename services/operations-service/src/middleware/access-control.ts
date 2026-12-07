@@ -1,6 +1,13 @@
 import type { NextFunction, Request, Response } from "express";
 
-type AuthUser = { id?: string; role?: string; hotelId?: string };
+type PropertyModule = "hotels" | "rooms" | "housekeeping" | "employees" | "departments" | "offers";
+type PermissionAction = "view" | "create" | "edit" | "delete";
+type AuthUser = {
+  id?: string;
+  role?: string;
+  hotelId?: string;
+  permissions?: Record<string, unknown> | null;
+};
 
 const PUBLIC_GET_PATHS = [
   /^\/health$/,
@@ -10,8 +17,58 @@ const PUBLIC_GET_PATHS = [
   /^\/internal\/rooms\/[^/]+\/inventory$/,
 ];
 
-const MANAGER_ROLES = new Set(["ADMIN", "SUPER_ADMIN", "HOTEL_MANAGER", "MANAGER"]);
-const STAFF_ROLES = new Set(["ADMIN", "SUPER_ADMIN", "HOTEL_MANAGER", "MANAGER", "HOTEL_STAFF", "STAFF", "HOUSEKEEPING"]);
+const MANAGER_ROLES = new Set(["ADMIN", "SUPER_ADMIN", "HOTEL_ADMIN", "HOTEL_MANAGER", "MANAGER"]);
+const STAFF_ROLES = new Set([
+  ...MANAGER_ROLES,
+  "HOTEL_STAFF",
+  "STAFF",
+  "HOUSEKEEPING",
+  "FRONT_DESK",
+  "HOUSEKEEPING_SUPERVISOR",
+  "AUDITOR",
+]);
+
+const PROPERTY_LIST_MODULES: Record<string, PropertyModule> = {
+  "/api/v1/hotels": "hotels",
+  "/api/v1/rooms": "rooms",
+  "/api/v1/housekeeping": "housekeeping",
+  "/api/v1/employees": "employees",
+  "/api/v1/departments": "departments",
+};
+
+const RESOURCE_MODULES: { path: RegExp; module: PropertyModule }[] = [
+  { path: /^\/api\/v1\/hotels(?:\/|$)/, module: "hotels" },
+  { path: /^\/api\/v1\/rooms(?:\/|$)/, module: "rooms" },
+  { path: /^\/api\/v1\/housekeeping(?:\/|$)/, module: "housekeeping" },
+  { path: /^\/api\/v1\/employees(?:\/|$)/, module: "employees" },
+  { path: /^\/api\/v1\/departments(?:\/|$)/, module: "departments" },
+  { path: /^\/api\/v1\/offers(?:\/|$)/, module: "offers" },
+];
+
+function getResourceModule(path: string) {
+  return RESOURCE_MODULES.find((resource) => resource.path.test(path))?.module;
+}
+
+function getRequestAction(method: string): PermissionAction | undefined {
+  if (method === "GET") return "view";
+  if (method === "POST") return "create";
+  if (method === "PUT" || method === "PATCH") return "edit";
+  if (method === "DELETE") return "delete";
+  return undefined;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function getModulePermission(user: AuthUser, module: PropertyModule, action: PermissionAction): boolean | undefined {
+  const permissions = user.permissions;
+  if (!isRecord(permissions)) return undefined;
+
+  const modulePermission = permissions[module];
+  if (!isRecord(modulePermission)) return false;
+  return modulePermission[action] === true;
+}
 
 /** Operations is reachable as a standalone service, so it must enforce auth itself. */
 export async function operationsAccessControl(req: Request, res: Response, next: NextFunction) {
@@ -44,27 +101,52 @@ export async function operationsAccessControl(req: Request, res: Response, next:
     if (!result.valid || !result.user?.id) return res.status(401).json({ message: "Invalid or expired token" });
 
     const role = String(result.user.role || "").toUpperCase();
+    const isAdmin = role === "ADMIN" || role === "SUPER_ADMIN";
+    const listModule = PROPERTY_LIST_MODULES[req.path.replace(/\/$/, "")];
+    const resourceModule = getResourceModule(req.path);
+    const action = getRequestAction(req.method);
+    const modulePermission = resourceModule && action
+      ? getModulePermission(result.user, resourceModule, action)
+      : undefined;
+    const canUploadResourceImage = req.method === "POST" && /\/images\/?$/.test(req.path) &&
+      resourceModule !== undefined &&
+      (getModulePermission(result.user, resourceModule, "create") === true ||
+        getModulePermission(result.user, resourceModule, "edit") === true);
     const customerReviewSubmission = req.method === "POST" && req.path === "/api/v1/reviews" && role === "CUSTOMER";
     if (customerReviewSubmission) {
       res.locals.authUser = result.user;
       return next();
     }
 
-    if (role === "CUSTOMER" || !STAFF_ROLES.has(role)) {
+    if (!isAdmin && req.method === "GET" && listModule &&
+      getModulePermission(result.user, listModule, "view") === false) {
+      return res.status(403).json({ message: "View access required for this resource" });
+    }
+
+    const hasModuleAccess = modulePermission === true || canUploadResourceImage;
+    if (role === "CUSTOMER" || (!STAFF_ROLES.has(role) && !hasModuleAccess)) {
       return res.status(403).json({ message: "Staff access required" });
     }
 
-    // Mutations on core portfolio resources (hotels, rooms, departments, employees, offers)
-    // are restricted to ADMIN / SUPER_ADMIN / HOTEL_MANAGER.
+    // Restrict non-system-administrator list reads to the assigned property.
+    // Apply the scope in the API query rather than relying on browser filtering.
+    const isPropertyList = listModule !== undefined;
+    if (!isAdmin && req.method === "GET" && isPropertyList) {
+      if (!result.user.hotelId) {
+        return res.status(403).json({ message: "Hotel assignment required for this resource" });
+      }
+      req.query.hotelId = result.user.hotelId;
+    }
+
+    // Portfolio mutations require a manager role or the matching module action.
     const isPortfolioMutation =
       req.method !== "GET" &&
       /^\/api\/v1\/(hotels|rooms|departments|employees|offers)(\/|$)/.test(req.path);
-    if (isPortfolioMutation && !MANAGER_ROLES.has(role)) {
+    if (isPortfolioMutation && !MANAGER_ROLES.has(role) && !hasModuleAccess) {
       return res.status(403).json({ message: "Manager or administrator access required for this resource" });
     }
 
     // Non-admin managers cannot assign ADMIN/SUPER_ADMIN roles or manage other hotels' scope
-    const isAdmin = role === "ADMIN" || role === "SUPER_ADMIN";
     if (!isAdmin && result.user.hotelId && req.body && typeof req.body === "object") {
       if (typeof req.body.hotelId === "string" && req.body.hotelId.trim() && req.body.hotelId.trim() !== result.user.hotelId) {
         return res.status(403).json({ message: "You may only manage resources for your assigned hotel" });
