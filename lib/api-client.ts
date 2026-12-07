@@ -374,12 +374,11 @@ function scopeAdminEmployees(rows: AdminEmployee[]) {
   );
   const user = getUser();
   const role = String(user?.role || "").toUpperCase();
-  const managesHotelEmployees =
+  const canViewHotelEmployees =
     ["HOTEL_ADMIN", "HOTEL_MANAGER", "MANAGER"].includes(role) ||
-    canPerform(user, "employees", "create") ||
-    canPerform(user, "employees", "edit");
+    canPerform(user, "employees", "view");
 
-  if (managesHotelEmployees || !scope.departmentId) return hotelEmployees;
+  if (canViewHotelEmployees || !scope.departmentId) return hotelEmployees;
   return hotelEmployees.filter((employee) => employee.departmentId === scope.departmentId);
 }
 
