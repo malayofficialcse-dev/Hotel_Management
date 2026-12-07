@@ -96,7 +96,7 @@ func (c *BookingController) ConfirmBooking(w http.ResponseWriter, r *http.Reques
 
 	role, _ := r.Context().Value(middleware.UserRoleKey).(string)
 	roleUpper := strings.ToUpper(strings.TrimSpace(role))
-	isAuthorizedStaff := roleUpper == "ADMIN" || roleUpper == "SUPER_ADMIN" || roleUpper == "HOTEL_MANAGER" || roleUpper == "STAFF" || roleUpper == "HOTEL_STAFF"
+	isAuthorizedStaff := roleUpper == "ADMIN" || roleUpper == "SUPER_ADMIN" || roleUpper == "HOTEL_HEAD" || roleUpper == "HOTEL_MANAGER" || roleUpper == "STAFF" || roleUpper == "HOTEL_STAFF"
 	if !hasValidInternalSecret && !isAuthorizedStaff {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusForbidden)
@@ -187,7 +187,7 @@ func (c *BookingController) UpdateMyBooking(w http.ResponseWriter, r *http.Reque
 
 	roleUpper := strings.ToUpper(strings.TrimSpace(role))
 	isAdmin := roleUpper == "ADMIN" || roleUpper == "SUPER_ADMIN"
-	isStaff := isAdmin || roleUpper == "HOTEL_MANAGER" || roleUpper == "STAFF" || roleUpper == "HOTEL_STAFF"
+	isStaff := isAdmin || roleUpper == "HOTEL_HEAD" || roleUpper == "HOTEL_MANAGER" || roleUpper == "STAFF" || roleUpper == "HOTEL_STAFF"
 
 	bookingID, err := uuid.Parse(chi.URLParam(r, "id"))
 	var input models.UpdateBookingRequest
@@ -289,6 +289,17 @@ func (c *BookingController) GetBookingByCode(w http.ResponseWriter, r *http.Requ
 }
 
 func (c *BookingController) ListAdminBookings(w http.ResponseWriter, r *http.Request) {
+	role, _ := r.Context().Value(middleware.UserRoleKey).(string)
+	roleUpper := strings.ToUpper(strings.TrimSpace(role))
+	hotelScope, _ := r.Context().Value(middleware.UserHotelIDKey).(string)
+	if roleUpper != "ADMIN" && roleUpper != "SUPER_ADMIN" && hotelScope == "" {
+		http.Error(w, `{"success":false,"message":"Your staff account is not assigned to a hotel"}`, http.StatusForbidden)
+		return
+	}
+	if roleUpper == "ADMIN" || roleUpper == "SUPER_ADMIN" {
+		hotelScope = ""
+	}
+
 	pageStr := r.URL.Query().Get("page")
 	limitStr := r.URL.Query().Get("limit")
 	var page, limit int
@@ -303,7 +314,7 @@ func (c *BookingController) ListAdminBookings(w http.ResponseWriter, r *http.Req
 		}
 	}
 
-	result, err := c.bookingService.GetAdminBookings(r.Context(), page, limit)
+	result, err := c.bookingService.GetAdminBookings(r.Context(), page, limit, hotelScope)
 	if err != nil {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusInternalServerError)

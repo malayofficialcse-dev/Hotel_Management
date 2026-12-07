@@ -70,6 +70,15 @@ export class HotelController {
 
   async update(req: Request, res: Response) {
     try {
+      const user = res.locals.authUser as { role?: string; hotelId?: string } | undefined;
+      if (String(user?.role || "").toUpperCase() === "HOTEL_HEAD") {
+        const assignedHotelId = user?.hotelId;
+        const existingHotel = await service.get(req.params.identifier);
+        if (!existingHotel) return res.status(404).json({ message: "Hotel not found" });
+        if (!assignedHotelId || (String(existingHotel._id) !== assignedHotelId && existingHotel.slug !== assignedHotelId)) {
+          return res.status(403).json({ message: "You may only manage your assigned hotel" });
+        }
+      }
       const hotel = await service.update(req.params.identifier, req.body);
       if (!hotel) return res.status(404).json({ message: "Hotel not found" });
       return res.json(hotel);

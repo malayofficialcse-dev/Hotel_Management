@@ -77,6 +77,14 @@ export const ROLE_PRESETS: Record<string, { label: string; description: string; 
     description: "Full unconstrained administrative rights across all modules and actions.",
     permissions: FULL_PERMISSIONS,
   },
+  HOTEL_HEAD: {
+    label: "Hotel Head",
+    description: "Full access to assigned-hotel modules; hotel properties cannot be created or deleted.",
+    permissions: {
+      ...FULL_PERMISSIONS,
+      hotels: { view: true, create: false, edit: true, delete: false },
+    },
+  },
   HOTEL_MANAGER: {
     label: "Hotel Manager",
     description: "Full management of hotel operations, inventory, and staff without financial deletions.",
@@ -244,6 +252,9 @@ export function getEffectivePermissions(
   // If user is top-level ADMIN, grant full access across the console
   if (user.role === "ADMIN" || user.email?.toLowerCase() === "mala@gmail.com") {
     return FULL_PERMISSIONS;
+  }
+  if (String(user.role || "").toUpperCase() === "HOTEL_HEAD") {
+    return ROLE_PRESETS.HOTEL_HEAD.permissions;
   }
 
   // 1. Direct permissions object on employeeRecord or user session

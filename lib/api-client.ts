@@ -197,6 +197,7 @@ export interface UserNotification {
 export interface AdminOffer {
   _id: string;
   hotelId?: string;
+  hotelIds?: string[];
   code: string;
   name: string;
   description?: string;
@@ -359,6 +360,10 @@ function scopeByDepartmentOrHotel<T>(
 ): T[] {
   const scope = getAdminDataScope();
   if (!scope) return rows;
+  if (String(getUser()?.role || "").toUpperCase() === "HOTEL_HEAD") {
+    if (!scope.hotelId) return [];
+    return rows.filter((row) => getHotelId(row) === scope.hotelId);
+  }
   if (scope.departmentId) return rows.filter((row) => getDepartmentId(row) === scope.departmentId);
   if (!scope.hotelId) return [];
   return rows.filter((row) => getHotelId(row) === scope.hotelId);
@@ -375,7 +380,7 @@ function scopeAdminEmployees(rows: AdminEmployee[]) {
   const user = getUser();
   const role = String(user?.role || "").toUpperCase();
   const canViewHotelEmployees =
-    ["HOTEL_ADMIN", "HOTEL_MANAGER", "MANAGER"].includes(role) ||
+    ["HOTEL_ADMIN", "HOTEL_MANAGER", "HOTEL_HEAD", "MANAGER"].includes(role) ||
     canPerform(user, "employees", "view");
 
   if (canViewHotelEmployees || !scope.departmentId) return hotelEmployees;
@@ -622,7 +627,13 @@ export const api = {
   },
   async getAdminOffers() {
     const rows = await request<AdminOffer[]>("/offers?includeInactive=true");
-    return scopeByHotel(rows, (offer) => offer.hotelId);
+    const scope = getAdminDataScope();
+    if (!scope) return rows;
+    if (!scope.hotelId) return [];
+    const hotelId = scope.hotelId;
+    return rows.filter((offer) =>
+      offer.hotelId === hotelId || !offer.hotelIds?.length || offer.hotelIds.includes(hotelId),
+    );
   },
   async getAdminPayments() {
     const rows = await request<AdminPayment[]>("/payments/admin");

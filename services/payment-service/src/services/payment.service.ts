@@ -1,4 +1,4 @@
-import { Injectable, BadRequestException, ConflictException, ForbiddenException, Inject, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
+import { Injectable, BadRequestException, ConflictException, ForbiddenException, Inject, NotFoundException, ServiceUnavailableException, UnauthorizedException } from "@nestjs/common";
 import { PaymentRepository } from "../repository/payment.repository.js";
 import { CreatePaymentIntentDto, ConfirmPaymentDto, RefundDto } from "../models/payment.dto.js";
 import { PaymentStatus } from "../models/payment.entity.js";
@@ -9,7 +9,7 @@ import axios from "axios";
 
 function isStaffRole(role?: string): boolean {
   const normalized = String(role || "").toUpperCase();
-  return ["ADMIN", "SUPER_ADMIN", "HOTEL_MANAGER", "MANAGER", "HOTEL_STAFF", "STAFF"].includes(normalized);
+  return ["ADMIN", "SUPER_ADMIN", "HOTEL_HEAD", "HOTEL_MANAGER", "MANAGER", "HOTEL_STAFF", "STAFF"].includes(normalized);
 }
 
 @Injectable()
@@ -29,6 +29,29 @@ export class PaymentService {
       timeout: 5000,
     });
     return response.data?.data;
+  }
+
+  private async fetchAuthorizedBookingByCode(bookingCode: string, authorization: string) {
+    const response = await axios.get(
+      `${env.BOOKING_SERVICE_URL}/api/v1/bookings/code/${encodeURIComponent(bookingCode)}`,
+      {
+        headers: {
+          Authorization: authorization,
+          ...(env.INTERNAL_SERVICE_SECRET ? { "X-Internal-Service-Secret": env.INTERNAL_SERVICE_SECRET } : {}),
+        },
+        timeout: 5000,
+      },
+    );
+    return response.data?.data;
+  }
+
+  private async assertHotelHeadBookingAccess(bookingId: string, role: string, authorization: string) {
+    if (role !== "HOTEL_HEAD") return;
+    try {
+      await this.fetchAuthorizedBooking(bookingId, authorization);
+    } catch {
+      throw new ForbiddenException("Not authorized to access this hotel's payment");
+    }
   }
 
   async createIntent(dto: CreatePaymentIntentDto, userId: string, role: string, authorization: string) {
@@ -274,9 +297,10 @@ export class PaymentService {
     };
   }
 
-  async processRefund(dto: RefundDto, userId: string, role: string) {
+  async processRefund(dto: RefundDto, userId: string, role: string, authorization: string) {
     const payment = await this.repo.findById(dto.paymentId);
     if (!payment) throw new NotFoundException("Payment record not found");
+    await this.assertHotelHeadBookingAccess(payment.bookingId, role, authorization);
     if (!isStaffRole(role) && payment.userId !== userId) {
       throw new ForbiddenException("Not authorized to refund this payment");
     }
@@ -317,7 +341,8 @@ export class PaymentService {
     return { success: true, message: "Refund processed successfully", refund };
   }
 
-  async getByBookingId(bookingId: string, userId: string, role: string) {
+  async getByBookingId(bookingId: string, userId: string, role: string, authorization: string) {
+    await this.assertHotelHeadBookingAccess(bookingId, role, authorization);
     const payment = await this.repo.findByBookingId(bookingId);
     if (!payment) return null;
     if (!isStaffRole(role) && payment.userId !== userId) {
@@ -326,7 +351,14 @@ export class PaymentService {
     return payment;
   }
 
-  async getByBookingCode(bookingCode: string, userId: string, role: string) {
+  async getByBookingCode(bookingCode: string, userId: string, role: string, authorization: string) {
+    if (role === "HOTEL_HEAD") {
+      try {
+        await this.fetchAuthorizedBookingByCode(bookingCode, authorization);
+      } catch {
+        throw new ForbiddenException("Not authorized to access this hotel's payment");
+      }
+    }
     const payment = await this.repo.findByBookingCode(bookingCode);
     if (!payment) return null;
     if (!isStaffRole(role) && payment.userId !== userId) {
@@ -335,7 +367,32 @@ export class PaymentService {
     return payment;
   }
 
-  async getAdminPayments() {
-    return this.repo.findAll();
+  async getAdminPayments(hotelId?: string, authorization?: string) {
+    const payments = await this.repo.findAll();
+    if (!hotelId) return payments;
+    if (!authorization) throw new UnauthorizedException("Authenticated session is required");
+
+    let bookings: Array<{ id?: string; booking_code?: string }> = [];
+    try {
+      const response = await axios.get(`${env.BOOKING_SERVICE_URL}/api/v1/bookings/admin`, {
+        headers: {
+          Authorization: authorization,
+          ...(env.INTERNAL_SERVICE_SECRET ? { "X-Internal-Service-Secret": env.INTERNAL_SERVICE_SECRET } : {}),
+        },
+        timeout: 5000,
+      });
+      bookings = response.data?.data?.bookings || response.data?.bookings || [];
+    } catch {
+      throw new ServiceUnavailableException("Could not verify hotel-scoped reservations for payments");
+    }
+
+    const bookingReferences = new Set(
+      bookings.flatMap((booking) => [booking.id, booking.booking_code]).filter((value): value is string => Boolean(value)),
+    );
+    return payments.filter((payment) =>
+      bookingReferences.has(payment.bookingId) ||
+      bookingReferences.has(payment.bookingCode) ||
+      payment.metadata?.hotelId === hotelId,
+    );
   }
 }

@@ -16,6 +16,7 @@ export class PaymentController {
     return {
       userId,
       role: String(request.user?.role || "CUSTOMER").toUpperCase(),
+      hotelId: request.user?.hotelId,
       authorization,
     };
   }
@@ -39,33 +40,36 @@ export class PaymentController {
 
   @Post("refund")
   processRefund(@Body() dto: RefundDto, @Req() request: AuthenticatedRequest) {
-    const { userId, role } = this.getAuthContext(request);
-    return this.paymentService.processRefund(dto, userId, role);
+    const { userId, role, authorization } = this.getAuthContext(request);
+    return this.paymentService.processRefund(dto, userId, role, authorization);
   }
 
   @Get("booking/:bookingId")
   getByBooking(@Param("bookingId") bookingId: string, @Req() request: AuthenticatedRequest) {
-    const { userId, role } = this.getAuthContext(request);
-    return this.paymentService.getByBookingId(bookingId, userId, role);
+    const { userId, role, authorization } = this.getAuthContext(request);
+    return this.paymentService.getByBookingId(bookingId, userId, role, authorization);
   }
 
   @Get("lookup")
   lookupByCode(@Req() request: AuthenticatedRequest) {
-    const { userId, role } = this.getAuthContext(request);
+    const { userId, role, authorization } = this.getAuthContext(request);
     const code = (request.query.code as string) || "";
-    return this.paymentService.getByBookingCode(code, userId, role);
+    return this.paymentService.getByBookingCode(code, userId, role, authorization);
   }
 
   @Get("code/:code")
   getByBookingCode(@Param("code") code: string, @Req() request: AuthenticatedRequest) {
-    const { userId, role } = this.getAuthContext(request);
-    return this.paymentService.getByBookingCode(code, userId, role);
+    const { userId, role, authorization } = this.getAuthContext(request);
+    return this.paymentService.getByBookingCode(code, userId, role, authorization);
   }
 
   @Get("admin")
   getAdminPayments(@Req() request: AuthenticatedRequest) {
-    const role = String(request.user?.role || "CUSTOMER").toUpperCase();
+    const { role, hotelId, authorization } = this.getAuthContext(request);
     if (role === "CUSTOMER") throw new ForbiddenException("Staff or administrator access required");
-    return this.paymentService.getAdminPayments();
+    if (role === "HOTEL_HEAD" && !hotelId) {
+      throw new ForbiddenException("Hotel assignment required to view payments");
+    }
+    return this.paymentService.getAdminPayments(role === "HOTEL_HEAD" ? hotelId : undefined, authorization);
   }
 }

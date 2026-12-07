@@ -1,7 +1,7 @@
 import type { NextFunction, Request, Response } from "express";
 import axios from "axios";
 
-export type ReviewUser = { id: string; email: string; role: string };
+export type ReviewUser = { id: string; email: string; role: string; hotelId?: string };
 export type ReviewRequest = Request & { user?: ReviewUser | any };
 
 export async function reviewAuth(req: Request, res: Response, next: NextFunction) {

@@ -1,6 +1,6 @@
 import type { NextFunction, Request, Response } from "express";
 
-type PropertyModule = "hotels" | "rooms" | "housekeeping" | "employees" | "departments" | "offers";
+type PropertyModule = "hotels" | "rooms" | "housekeeping" | "employees" | "departments" | "offers" | "reviews";
 type PermissionAction = "view" | "create" | "edit" | "delete";
 type AuthUser = {
   id?: string;
@@ -17,7 +17,7 @@ const PUBLIC_GET_PATHS = [
   /^\/internal\/rooms\/[^/]+\/inventory$/,
 ];
 
-const MANAGER_ROLES = new Set(["ADMIN", "SUPER_ADMIN", "HOTEL_ADMIN", "HOTEL_MANAGER", "MANAGER"]);
+const MANAGER_ROLES = new Set(["ADMIN", "SUPER_ADMIN", "HOTEL_ADMIN", "HOTEL_MANAGER", "HOTEL_HEAD", "MANAGER"]);
 const STAFF_ROLES = new Set([
   ...MANAGER_ROLES,
   "HOTEL_STAFF",
@@ -34,6 +34,8 @@ const PROPERTY_LIST_MODULES: Record<string, PropertyModule> = {
   "/api/v1/housekeeping": "housekeeping",
   "/api/v1/employees": "employees",
   "/api/v1/departments": "departments",
+  "/api/v1/offers": "offers",
+  "/api/v1/reviews/admin": "reviews",
 };
 
 const RESOURCE_MODULES: { path: RegExp; module: PropertyModule }[] = [
@@ -43,6 +45,7 @@ const RESOURCE_MODULES: { path: RegExp; module: PropertyModule }[] = [
   { path: /^\/api\/v1\/employees(?:\/|$)/, module: "employees" },
   { path: /^\/api\/v1\/departments(?:\/|$)/, module: "departments" },
   { path: /^\/api\/v1\/offers(?:\/|$)/, module: "offers" },
+  { path: /^\/api\/v1\/reviews(?:\/|$)/, module: "reviews" },
 ];
 
 function getResourceModule(path: string) {
@@ -62,6 +65,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function getModulePermission(user: AuthUser, module: PropertyModule, action: PermissionAction): boolean | undefined {
+  if (String(user.role || "").toUpperCase() === "HOTEL_HEAD") return true;
   const permissions = user.permissions;
   if (!isRecord(permissions)) return undefined;
 
@@ -101,7 +105,11 @@ export async function operationsAccessControl(req: Request, res: Response, next:
     if (!result.valid || !result.user?.id) return res.status(401).json({ message: "Invalid or expired token" });
 
     const role = String(result.user.role || "").toUpperCase();
+    const assignedHotelId = result.user.hotelId;
     const isAdmin = role === "ADMIN" || role === "SUPER_ADMIN";
+    if (role === "HOTEL_HEAD" && !assignedHotelId) {
+      return res.status(403).json({ message: "Hotel assignment required for this resource" });
+    }
     const listModule = PROPERTY_LIST_MODULES[req.path.replace(/\/$/, "")];
     const resourceModule = getResourceModule(req.path);
     const action = getRequestAction(req.method);
@@ -142,6 +150,11 @@ export async function operationsAccessControl(req: Request, res: Response, next:
     const isPortfolioMutation =
       req.method !== "GET" &&
       /^\/api\/v1\/(hotels|rooms|departments|employees|offers)(\/|$)/.test(req.path);
+    if (role === "HOTEL_HEAD" &&
+      ((req.method === "POST" && req.path === "/api/v1/hotels") ||
+        (req.method === "DELETE" && /^\/api\/v1\/hotels\/[^/]+\/?$/.test(req.path)))) {
+      return res.status(403).json({ message: "Hotel heads cannot create or delete hotel properties" });
+    }
     if (isPortfolioMutation && !MANAGER_ROLES.has(role) && !hasModuleAccess) {
       return res.status(403).json({ message: "Manager or administrator access required for this resource" });
     }
@@ -149,6 +162,16 @@ export async function operationsAccessControl(req: Request, res: Response, next:
     // Non-admin managers cannot assign ADMIN/SUPER_ADMIN roles or manage other hotels' scope
     if (!isAdmin && result.user.hotelId && req.body && typeof req.body === "object") {
       if (typeof req.body.hotelId === "string" && req.body.hotelId.trim() && req.body.hotelId.trim() !== result.user.hotelId) {
+        return res.status(403).json({ message: "You may only manage resources for your assigned hotel" });
+      }
+      if (role === "HOTEL_HEAD") {
+        if (req.path.startsWith("/api/v1/offers")) {
+          req.body.hotelIds = [result.user.hotelId];
+        }
+      }
+      if (Array.isArray(req.body.hotelIds) && req.body.hotelIds.some((hotelId: unknown) =>
+        typeof hotelId !== "string" || hotelId.trim() !== assignedHotelId
+      )) {
         return res.status(403).json({ message: "You may only manage resources for your assigned hotel" });
       }
       if (typeof req.body.role === "string" && ["ADMIN", "SUPER_ADMIN"].includes(req.body.role.trim().toUpperCase())) {

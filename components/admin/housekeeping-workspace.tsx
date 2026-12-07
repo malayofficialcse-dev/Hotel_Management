@@ -211,7 +211,7 @@ export function HousekeepingWorkspace() {
   const isSupervisor = useMemo(() => {
     if (!currentUser) return false;
     if (currentUser.role === "ADMIN" || currentUser.email?.toLowerCase() === "mala@gmail.com") return true;
-    if (currentUser.role === "HOTEL_MANAGER" || currentUser.role === "HOUSEKEEPING_SUPERVISOR") return true;
+    if (["HOTEL_MANAGER", "HOTEL_HEAD", "HOUSEKEEPING_SUPERVISOR"].includes(String(currentUser.role || "").toUpperCase())) return true;
     return false;
   }, [currentUser]);
 

@@ -133,13 +133,14 @@ func RequireAuth(authServiceURL string) func(next http.Handler) http.Handler {
 	}
 }
 
-// RequireAdmin validates the token and restricts access to administrator accounts.
+// RequireAdmin validates the token and restricts access to administrators or hotel heads.
 func RequireAdmin(authServiceURL string) func(next http.Handler) http.Handler {
 	requireAuth := RequireAuth(authServiceURL)
 	return func(next http.Handler) http.Handler {
 		return requireAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			role, _ := r.Context().Value(UserRoleKey).(string)
-			if role != "ADMIN" && role != "SUPER_ADMIN" {
+			normalizedRole := strings.ToUpper(strings.TrimSpace(role))
+			if normalizedRole != "ADMIN" && normalizedRole != "SUPER_ADMIN" && normalizedRole != "HOTEL_HEAD" {
 				http.Error(w, `{"error":"forbidden","message":"staff or administrator access required"}`, http.StatusForbidden)
 				return
 			}

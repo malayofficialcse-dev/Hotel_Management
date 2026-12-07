@@ -583,8 +583,8 @@ func (s *BookingService) GetBookingByCode(ctx context.Context, code string) (*mo
 	return b, nil
 }
 
-func (s *BookingService) GetAdminBookings(ctx context.Context, page, limit int) (*models.BookingListResponse, error) {
-	bookings, err := s.repo.GetAllBookings(ctx)
+func (s *BookingService) GetAdminBookings(ctx context.Context, page, limit int, hotelID string) (*models.BookingListResponse, error) {
+	bookings, err := s.repo.GetAdminBookings(ctx, hotelID)
 	if err != nil {
 		return nil, fmt.Errorf("list bookings: %w", err)
 	}

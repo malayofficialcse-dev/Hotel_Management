@@ -45,6 +45,7 @@ test("preset property roles can read only their assigned property's lists", asyn
   const roles = [
     "HOTEL_ADMIN",
     "HOTEL_MANAGER",
+    "HOTEL_HEAD",
     "MANAGER",
     "HOTEL_STAFF",
     "STAFF",
@@ -86,9 +87,60 @@ test("property staff without a hotel assignment cannot list portfolio-wide data"
   await operationsAccessControl(req, res, () => {
     nextCalled = true;
   });
-
   assert.equal(nextCalled, false);
   assert.equal(res.statusCode, 403);
+});
+
+test("hotel head cannot create or delete hotel properties", async () => {
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    valid: true,
+    user: {
+      id: "staff-user",
+      role: "HOTEL_HEAD",
+      hotelId: "assigned-hotel",
+    },
+  }), { status: 200 });
+
+  for (const [method, path] of [
+    ["POST", "/api/v1/hotels"],
+    ["DELETE", "/api/v1/hotels/other-hotel"],
+  ] as const) {
+    const req = createRequest(method, path, {}, { hotelId: "assigned-hotel" });
+    const res = createResponse();
+    let nextCalled = false;
+
+    await operationsAccessControl(req, res, () => {
+      nextCalled = true;
+    });
+
+    assert.equal(nextCalled, false);
+    assert.equal(res.statusCode, 403);
+  }
+});
+
+test("hotel head's offer reads and writes stay within the assigned hotel", async () => {
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    valid: true,
+    user: {
+      id: "staff-user",
+      role: "HOTEL_HEAD",
+      hotelId: "assigned-hotel",
+    },
+  }), { status: 200 });
+
+  const readReq = createRequest("GET", "/api/v1/offers", { includeInactive: "true" });
+  const readRes = createResponse();
+  await operationsAccessControl(readReq, readRes, () => undefined);
+  assert.equal(readReq.query.hotelId, "assigned-hotel");
+
+  const writeReq = createRequest("POST", "/api/v1/offers", {}, { hotelIds: ["other-hotel"] });
+  const writeRes = createResponse();
+  let nextCalled = false;
+  await operationsAccessControl(writeReq, writeRes, () => {
+    nextCalled = true;
+  });
+  assert.equal(nextCalled, true);
+  assert.deepEqual(writeReq.body?.hotelIds, ["assigned-hotel"]);
 });
 
 test("custom matrix grants its enabled property reads to a custom role", async () => {

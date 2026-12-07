@@ -164,6 +164,12 @@ func (r *BookingRepository) GetAllBookings(ctx context.Context) ([]*models.Booki
 	return r.queryBookings(ctx, q)
 }
 
+func (r *BookingRepository) GetAdminBookings(ctx context.Context, hotelID string) ([]*models.Booking, error) {
+	const q = `SELECT ` + bookingColumns + ` FROM bookings
+		WHERE ($1 = '' OR hotel_id = $1) ORDER BY created_at DESC`
+	return r.queryBookings(ctx, q, hotelID)
+}
+
 // GetBookingsByUser returns all bookings belonging to a specific user, ordered by creation date.
 func (r *BookingRepository) GetBookingsByUser(ctx context.Context, userID uuid.UUID) ([]*models.Booking, error) {
 	const q = `SELECT ` + bookingColumns + ` FROM bookings WHERE user_id = $1 ORDER BY created_at DESC`

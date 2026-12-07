@@ -43,7 +43,15 @@ reviewRoutes.get("/mine", reviewAuth, async (req, res, next) => {
 });
 
 reviewRoutes.get("/admin", reviewAuth, requireStaff, async (_req, res, next) => {
-  try { res.json(await ReviewModel.find().sort({ createdAt: -1 }).lean()); }
+  try {
+    const user = (_req as ReviewRequest).user!;
+    const isSystemAdmin = ["ADMIN", "SUPER_ADMIN"].includes(String(user.role || "").toUpperCase());
+    if (!isSystemAdmin && !user.hotelId) {
+      return res.status(403).json({ message: "Hotel assignment required to view reviews." });
+    }
+    const query = isSystemAdmin ? {} : { hotelId: user.hotelId };
+    res.json(await ReviewModel.find(query).sort({ createdAt: -1 }).lean());
+  }
   catch (error) { next(error); }
 });
 
@@ -99,7 +107,13 @@ reviewRoutes.patch("/:id", reviewAuth, requireStaff, async (req, res, next) => {
     if (typeof req.body.isApproved === "boolean") update.isApproved = req.body.isApproved;
     if (typeof req.body.isHidden === "boolean") update.isHidden = req.body.isHidden;
     if (!Object.keys(update).length) return res.status(400).json({ message: "Set isApproved or isHidden." });
-    const review = await ReviewModel.findByIdAndUpdate(req.params.id, { $set: update }, { new: true, runValidators: true });
+    const user = (req as ReviewRequest).user!;
+    const isSystemAdmin = ["ADMIN", "SUPER_ADMIN"].includes(String(user.role || "").toUpperCase());
+    if (!isSystemAdmin && !user.hotelId) {
+      return res.status(403).json({ message: "Hotel assignment required to manage reviews." });
+    }
+    const query = isSystemAdmin ? { _id: req.params.id } : { _id: req.params.id, hotelId: user.hotelId };
+    const review = await ReviewModel.findOneAndUpdate(query, { $set: update }, { new: true, runValidators: true });
     if (!review) return res.status(404).json({ message: "Review not found." });
     res.json(review);
   } catch (error) { next(error); }
@@ -107,7 +121,13 @@ reviewRoutes.patch("/:id", reviewAuth, requireStaff, async (req, res, next) => {
 
 reviewRoutes.delete("/:id", reviewAuth, requireStaff, async (req, res, next) => {
   try {
-    const review = await ReviewModel.findByIdAndDelete(req.params.id);
+    const user = (req as ReviewRequest).user!;
+    const isSystemAdmin = ["ADMIN", "SUPER_ADMIN"].includes(String(user.role || "").toUpperCase());
+    if (!isSystemAdmin && !user.hotelId) {
+      return res.status(403).json({ message: "Hotel assignment required to manage reviews." });
+    }
+    const query = isSystemAdmin ? { _id: req.params.id } : { _id: req.params.id, hotelId: user.hotelId };
+    const review = await ReviewModel.findOneAndDelete(query);
     if (!review) return res.status(404).json({ message: "Review not found." });
     res.json({ success: true });
   } catch (error) { next(error); }

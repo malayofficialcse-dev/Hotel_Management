@@ -3,8 +3,8 @@ import { OfferRepository } from "../repositories/offer.repository.js";
 const repository = new OfferRepository();
 
 export class OfferService {
-  list(includeInactive: boolean) {
-    return repository.list(includeInactive);
+  list(includeInactive: boolean, hotelId?: string) {
+    return repository.list(includeInactive, hotelId);
   }
 
   create(body: Record<string, unknown>) {
@@ -41,7 +41,7 @@ export class OfferService {
     });
   }
 
-  deactivate(id: string) {
-    return repository.deactivate(id);
+  deactivate(id: string, hotelId?: string) {
+    return repository.deactivate(id, hotelId);
   }
 }

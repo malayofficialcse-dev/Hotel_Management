@@ -63,10 +63,13 @@ export function RolesWorkspace() {
       const localMap = getSavedPermissionsMap();
       const mergedEmployees = (empList || []).map((emp) => {
         const local = localMap[emp.id] || (emp.email && localMap[emp.email.toLowerCase()]);
+        const role = emp.role || local?.role || "STAFF";
         return {
           ...emp,
-          role: emp.role || local?.role || "STAFF",
-          permissions: emp.permissions || local?.matrix || ROLE_PRESETS[emp.role || local?.role || "STAFF"]?.permissions || ROLE_PRESETS.STAFF.permissions,
+          role,
+          permissions: role === "HOTEL_HEAD"
+            ? ROLE_PRESETS.HOTEL_HEAD.permissions
+            : emp.permissions || local?.matrix || ROLE_PRESETS[role]?.permissions || ROLE_PRESETS.STAFF.permissions,
         };
       });
 
@@ -86,7 +89,9 @@ export function RolesWorkspace() {
     const assignedRole = emp.role || "STAFF";
     setEditRole(assignedRole);
 
-    if (emp.permissions && typeof emp.permissions === "object") {
+    if (assignedRole === "HOTEL_HEAD") {
+      setEditMatrix({ ...ROLE_PRESETS.HOTEL_HEAD.permissions });
+    } else if (emp.permissions && typeof emp.permissions === "object") {
       setEditMatrix({ ...NO_PERMISSIONS, ...(emp.permissions as PermissionMatrix) });
     } else if (ROLE_PRESETS[assignedRole]) {
       setEditMatrix({ ...ROLE_PRESETS[assignedRole].permissions });
@@ -253,7 +258,7 @@ export function RolesWorkspace() {
     return employees.filter((emp) => {
       // Tab filter
       if (activeTab === "Administrators" && emp.role !== "ADMIN") return false;
-      if (activeTab === "Managers" && emp.role !== "HOTEL_MANAGER") return false;
+      if (activeTab === "Managers" && !["HOTEL_MANAGER", "HOTEL_HEAD"].includes(emp.role || "")) return false;
       if (activeTab === "Front Desk" && emp.role !== "FRONT_DESK") return false;
       if (activeTab === "Housekeeping" && emp.role !== "HOUSEKEEPING_SUPERVISOR") return false;
       if (activeTab === "Custom Matrix" && emp.role !== "CUSTOM") return false;
@@ -463,6 +468,7 @@ export function RolesWorkspace() {
           >
             <option value="ALL">All Roles</option>
             <option value="ADMIN">Administrator</option>
+            <option value="HOTEL_HEAD">Hotel Head</option>
             <option value="HOTEL_MANAGER">Hotel Manager</option>
             <option value="FRONT_DESK">Front Desk</option>
             <option value="HOUSEKEEPING_SUPERVISOR">Housekeeping Supervisor</option>
@@ -558,7 +564,9 @@ export function RolesWorkspace() {
                             backgroundColor:
                               emp.role === "ADMIN"
                                 ? "#EAF5EE"
-                                : emp.role === "HOTEL_MANAGER"
+                                : emp.role === "HOTEL_HEAD"
+                                  ? "#6D28D9"
+                                  : emp.role === "HOTEL_MANAGER"
                                   ? "#EFF6FF"
                                   : emp.role === "CUSTOM"
                                     ? "#FDF4FF"
@@ -566,14 +574,18 @@ export function RolesWorkspace() {
                             color:
                               emp.role === "ADMIN"
                                 ? "#1E3A2B"
-                                : emp.role === "HOTEL_MANAGER"
+                                : emp.role === "HOTEL_HEAD"
+                                  ? "#5B21B6"
+                                  : emp.role === "HOTEL_MANAGER"
                                   ? "#1D4ED8"
                                   : emp.role === "CUSTOM"
                                     ? "#86198F"
                                     : "#374151",
                             border: `1px solid ${emp.role === "ADMIN"
                                 ? "#C6E4D1"
-                                : emp.role === "HOTEL_MANAGER"
+                                : emp.role === "HOTEL_HEAD"
+                                  ? "#DDD6FE"
+                                  : emp.role === "HOTEL_MANAGER"
                                   ? "#BFDBFE"
                                   : emp.role === "CUSTOM"
                                     ? "#F0ABFC"
@@ -583,7 +595,9 @@ export function RolesWorkspace() {
                         >
                           {emp.role === "ADMIN"
                             ? "Administrator"
-                            : emp.role === "HOTEL_MANAGER"
+                            : emp.role === "HOTEL_HEAD"
+                              ? "Hotel Head"
+                              : emp.role === "HOTEL_MANAGER"
                               ? "Hotel Manager"
                               : emp.role === "FRONT_DESK"
                                 ? "Front Desk"
@@ -760,6 +774,7 @@ export function RolesWorkspace() {
                     }}
                   >
                     <option value="ADMIN">Administrator (Full Root Access)</option>
+                    <option value="HOTEL_HEAD">Hotel Head (Full Assigned-Hotel Access)</option>
                     <option value="HOTEL_MANAGER">Hotel Manager (Operations & Catalog)</option>
                     <option value="FRONT_DESK">Front Desk Executive (Bookings & Check-in)</option>
                     <option value="HOUSEKEEPING_SUPERVISOR">Housekeeping Supervisor (Cleanliness & Staff)</option>

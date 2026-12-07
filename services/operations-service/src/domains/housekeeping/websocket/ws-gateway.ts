@@ -94,7 +94,7 @@ export async function attachWebSocketGateway(httpServer: HttpServer): Promise<So
     }) => {
       try {
         const role = user.role.toUpperCase();
-        if (role === "CUSTOMER" || !["ADMIN", "HOTEL_STAFF", "STAFF", "MANAGER", "HOUSEKEEPING"].includes(role)) return;
+        if (role === "CUSTOMER" || !["ADMIN", "HOTEL_HEAD", "HOTEL_STAFF", "STAFF", "MANAGER", "HOUSEKEEPING"].includes(role)) return;
         if (!mongoose.isValidObjectId(payload.taskId)) return;
 
         const existing = await HousekeepingTaskModel.findById(payload.taskId).select("hotelId").lean();
