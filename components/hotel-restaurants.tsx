@@ -12,6 +12,24 @@ type RestaurantFeedback = {
 
 const formatPrice = (price: number) => `₹${price.toLocaleString("en-IN")}`;
 const stars = (rating: number) => "★".repeat(Math.round(rating)) + "☆".repeat(5 - Math.round(rating));
+const RESTAURANT_IMAGE_FALLBACK = "https://images.unsplash.com/photo-1414235077428-338989a2e8c0?auto=format&fit=crop&w=1400&q=80";
+const DISH_IMAGE_FALLBACK = "https://images.unsplash.com/photo-1547592180-85f173990554?auto=format&fit=crop&w=500&q=80";
+
+function DiningImage({ src, fallback, alt, className }: { src?: string; fallback: string; alt: string; className: string }) {
+  const [imageSrc, setImageSrc] = useState(src?.trim() || fallback);
+
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={imageSrc}
+      alt={alt}
+      className={className}
+      onError={() => {
+        if (imageSrc !== fallback) setImageSrc(fallback);
+      }}
+    />
+  );
+}
 
 export function HotelRestaurants({ hotelId }: { hotelId: string }) {
   const [restaurants, setRestaurants] = useState<Restaurant[]>([]);
@@ -171,10 +189,13 @@ export function HotelRestaurants({ hotelId }: { hotelId: string }) {
           const restaurantFeedback = feedback[restaurant._id];
           return (
             <Surface key={restaurant._id} className="overflow-hidden">
-              {restaurant.image && (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={restaurant.image} alt={restaurant.name} className="h-52 w-full object-cover" />
-              )}
+              <DiningImage
+                key={`${restaurant._id}-${restaurant.image || "fallback"}`}
+                src={restaurant.image}
+                fallback={RESTAURANT_IMAGE_FALLBACK}
+                alt={restaurant.name}
+                className="h-52 w-full object-cover"
+              />
               <div className="p-5">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
@@ -202,10 +223,13 @@ export function HotelRestaurants({ hotelId }: { hotelId: string }) {
                     <div className="mt-3 grid gap-3 md:grid-cols-2">
                       {restaurant.menuItems.filter((item) => item.isAvailable).map((item) => (
                         <article key={item._id || `${item.name}-${item.category}`} className="flex gap-3 rounded-[4px] border border-line p-3">
-                          {item.image && (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img src={item.image} alt="" className="h-20 w-20 shrink-0 rounded-[4px] object-cover" />
-                          )}
+                          <DiningImage
+                            key={`${item._id || item.name}-${item.image || "fallback"}`}
+                            src={item.image}
+                            fallback={DISH_IMAGE_FALLBACK}
+                            alt={item.name}
+                            className="h-20 w-20 shrink-0 rounded-[4px] object-cover"
+                          />
                           <div className="min-w-0 flex-1">
                             <div className="flex items-start justify-between gap-3">
                               <div><h5 className="text-xs font-semibold">{item.name}</h5><p className="mt-1 text-[9px] text-forest">{item.category}</p></div>

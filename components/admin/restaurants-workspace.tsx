@@ -42,6 +42,7 @@ export function RestaurantsWorkspace() {
   const [form, setForm] = useState<RestaurantForm>(emptyForm);
   const [editing, setEditing] = useState<Restaurant | null>(null);
   const [selectedId, setSelectedId] = useState("");
+  const [view, setView] = useState<"list" | "manage">("list");
   const [menuItems, setMenuItems] = useState<RestaurantMenuItem[]>([]);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
@@ -77,9 +78,7 @@ export function RestaurantsWorkspace() {
     setReviews(reviewRows);
     setOrders(orderRows);
     setTableReservations(reservationRows);
-    setSelectedId((current) => current && restaurantRows.some((restaurant) => restaurant._id === current)
-      ? current
-      : restaurantRows[0]?._id || "");
+    setSelectedId((current) => current && restaurantRows.some((restaurant) => restaurant._id === current) ? current : "");
   }
 
   useEffect(() => {
@@ -98,7 +97,7 @@ export function RestaurantsWorkspace() {
         setReviews(reviewRows);
         setOrders(orderRows);
         setTableReservations(reservationRows);
-        setSelectedId(restaurantRows[0]?._id || "");
+        setSelectedId("");
         setForm((current) => ({ ...current, hotelId: current.hotelId || api.getUser()?.hotelId || "" }));
       })
       .catch((cause: unknown) => {
@@ -113,6 +112,8 @@ export function RestaurantsWorkspace() {
   }, [selectedId, selected?.updatedAt]);
 
   function beginEdit(restaurant: Restaurant) {
+    setSelectedId(restaurant._id);
+    setView("manage");
     setEditing(restaurant);
     setForm({
       hotelId: restaurant.hotelId,
@@ -132,6 +133,20 @@ export function RestaurantsWorkspace() {
   function resetForm() {
     setEditing(null);
     setForm({ ...emptyForm, hotelId: !isSystemAdmin ? user?.hotelId || "" : "" });
+  }
+
+  function openRestaurant(restaurant: Restaurant) {
+    setSelectedId(restaurant._id);
+    setEditing(null);
+    setView("manage");
+    setNotice("");
+    setError("");
+  }
+
+  function returnToRestaurantList() {
+    setView("list");
+    setSelectedId("");
+    resetForm();
   }
 
   async function submitRestaurant(event: FormEvent<HTMLFormElement>) {
@@ -312,11 +327,50 @@ export function RestaurantsWorkspace() {
       />
       {error && <p role="alert" className="rounded-[4px] bg-blush p-3 text-xs text-red-800">{error}</p>}
       {notice && <p role="status" className="rounded-[4px] bg-mint p-3 text-xs text-forest">{notice}</p>}
-      {loading ? <Surface className="p-5 text-sm text-muted">Loading restaurants…</Surface> : (
+      {loading ? <Surface className="p-5 text-sm text-muted">Loading restaurants…</Surface> : view === "list" ? (
+        <Surface className="overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line p-5">
+            <div>
+              <h2 className="text-base font-semibold">Restaurants by hotel</h2>
+              <p className="mt-1 text-xs text-muted">Open a restaurant to manage its details and add as many food products as needed.</p>
+            </div>
+            {canCreate && <Button type="button" onClick={() => { resetForm(); setSelectedId(""); setView("manage"); }}>Add restaurant</Button>}
+          </div>
+          {!restaurants.length ? (
+            <p className="p-5 text-sm text-muted">No restaurants have been added yet. Add a restaurant to start its menu.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="admin-table min-w-[760px]">
+                <thead><tr><th>HOTEL</th><th>RESTAURANT</th><th>CUISINE</th><th>PRODUCTS</th><th>STATUS</th><th><span className="sr-only">Actions</span></th></tr></thead>
+                <tbody>
+                  {restaurants.map((restaurant) => (
+                    <tr key={restaurant._id}>
+                      <td className="font-medium text-slate-800">{selectedHotel.get(restaurant.hotelId) || restaurant.hotelId}</td>
+                      <td><strong className="admin-row-name">{restaurant.name}</strong><span className="mt-1 block text-[10px] text-muted">{restaurant.priceRange || "Price range not set"}</span></td>
+                      <td>{restaurant.cuisine.join(", ") || "Not specified"}</td>
+                      <td>{restaurant.menuItems.length} food product{restaurant.menuItems.length === 1 ? "" : "s"}</td>
+                      <td><span className={`rounded-full px-2 py-1 text-[10px] ${restaurant.isActive ? "bg-mint text-forest" : "bg-mist text-muted"}`}>{restaurant.isActive ? "Public" : "Inactive"}</span></td>
+                      <td><Button type="button" variant="outline" className="min-h-8 px-3" onClick={() => openRestaurant(restaurant)}>Manage products</Button></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Surface>
+      ) : (
         <>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wide text-forest">Restaurant management</p>
+            <h2 className="mt-1 text-lg font-semibold">{selected ? selected.name : "Add a restaurant"}</h2>
+            {selected && <p className="mt-1 text-xs text-muted">{selectedHotel.get(selected.hotelId) || selected.hotelId} · {menuItems.length} food product{menuItems.length === 1 ? "" : "s"}</p>}
+          </div>
+          <Button type="button" variant="outline" className="min-h-8 px-3" onClick={returnToRestaurantList}>Back to restaurants</Button>
+        </div>
         <div className="grid gap-5 xl:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
           <div className="space-y-4">
-            {(canCreate || (editing && canEdit)) && (
+            {((editing && canEdit) || (!selected && canCreate)) && (
               <Surface className="p-5">
                 <div className="mb-4 flex items-center justify-between gap-3">
                   <h2 className="text-sm font-semibold">{editing ? `Edit ${editing.name}` : "Add a restaurant"}</h2>
@@ -352,9 +406,9 @@ export function RestaurantsWorkspace() {
             )}
 
             <div className="space-y-3">
-              <h2 className="text-sm font-semibold">Hotel restaurants <span className="text-muted">({restaurants.length})</span></h2>
-              {!restaurants.length && <Surface className="p-5 text-xs text-muted">No restaurants yet. Add one to start building a hotel's dining page.</Surface>}
-              {restaurants.map((restaurant) => (
+              <h2 className="text-sm font-semibold">{selected ? "Restaurant details" : "Hotel restaurants"} <span className="text-muted">({selected ? 1 : restaurants.length})</span></h2>
+              {!selected && !restaurants.length && <Surface className="p-5 text-xs text-muted">No restaurants yet. Add one to start building a hotel's dining page.</Surface>}
+              {(selected ? [selected] : restaurants).map((restaurant) => (
                 <Surface key={restaurant._id} className={`p-4 ${selectedId === restaurant._id ? "border-forest" : ""}`}>
                   <button type="button" onClick={() => setSelectedId(restaurant._id)} className="w-full text-left">
                     <div className="flex items-start justify-between gap-3">
