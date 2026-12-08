@@ -1,4 +1,7 @@
 const mongoose = require("../operations-service/node_modules/mongoose");
+require("../operations-service/node_modules/dotenv").config({
+  path: require("node:path").join(__dirname, "../operations-service/.env"),
+});
 
 const catalogUri = process.env.CATALOG_MONGODB_URI || process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/hotel_catalog";
 const restaurantUri = process.env.RESTAURANT_MONGODB_URI || "mongodb://127.0.0.1:27017/hotel_restaurants";

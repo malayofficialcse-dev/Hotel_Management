@@ -1,9 +1,9 @@
-import { Controller, Get } from "@nestjs/common";
+import { Controller, Get, Inject } from "@nestjs/common";
 import { GatewayService } from "../services/gateway.service.js";
 
 @Controller()
 export class GatewayController {
-  constructor(private readonly gatewayService: GatewayService) {}
+  constructor(@Inject(GatewayService) private readonly gatewayService: GatewayService) {}
 
   @Get("health")
   getHealth() {

@@ -1,11 +1,11 @@
-import { Injectable } from "@nestjs/common";
+import { Inject, Injectable } from "@nestjs/common";
 import { GatewayRepository } from "../repository/gateway.repository.js";
 import { env } from "../config/env.js";
 import axios from "axios";
 
 @Injectable()
 export class GatewayService {
-  constructor(private readonly repo: GatewayRepository) {}
+  constructor(@Inject(GatewayRepository) private readonly repo: GatewayRepository) {}
 
   async checkServicesHealth() {
     const services = [
