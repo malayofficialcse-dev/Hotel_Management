@@ -93,8 +93,6 @@ services:
       OPERATIONS_SERVICE_URL: http://operations-service:8020
       BOOKING_SERVICE_URL: http://booking-service:8005
       PAYMENT_SERVICE_URL: http://host.docker.internal:8006
-      NOTIFICATION_SERVICE_URL: http://notification-service:8010
-      ANALYTICS_SERVICE_URL: http://analytics-service:8011
     depends_on:
       - auth-service
       - operations-service
@@ -119,7 +117,7 @@ services:
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-http://localhost:3000/auth/google/callback}
-      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?Set_INTERNAL_SERVICE_TOKEN}
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
@@ -152,12 +150,15 @@ services:
     container_name: hotel-payment-service
     restart: always
     ports: ["8006:8006"]
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
       PORT: 8006
       DATABASE_URL: ${DATABASE_URL}
       RABBITMQ_URL: ${RABBITMQ_URL:?Set_RABBITMQ_URL}
-      BOOKING_SERVICE_URL: http://booking-service:8005
+      BOOKING_SERVICE_URL: http://host.docker.internal:8005
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:?Set_STRIPE_SECRET_KEY}
+      INTERNAL_SERVICE_SECRET: ${INTERNAL_SERVICE_SECRET:-}
     depends_on:
       postgres: { condition: service_healthy }
       rabbitmq: { condition: service_healthy }
@@ -180,29 +181,30 @@ services:
       REVIEW_MONGODB_URI: mongodb://mongo:27017/hotel_reviews
       AUTH_SERVICE_URL: http://auth-service:8001
       BOOKING_SERVICE_URL: http://booking-service:8005
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?Set_INTERNAL_SERVICE_TOKEN}
     depends_on:
       postgres: { condition: service_healthy }
       mongo: { condition: service_healthy }
 
-  # 3. GO MICROSERVICES (pgx / gRPC / Concurrency)
+  # 3. BOOKING SERVICE (NestJS / PostgreSQL / Redis)
   # ═════════════════════════════════════════════════════════════
 
-  # Booking Service [Go + PostgreSQL + Redis (Distributed Lock & 10-Min Hold)]
+  # Booking Service [NestJS + PostgreSQL + Redis (10-Min Hold)]
   booking-service:
     build: ./booking-service
-    container_name: hotel-booking-service-go
+    container_name: hotel-booking-service
+    env_file:
+      - ./booking-service/.env
     extra_hosts:
       - "host.docker.internal:host-gateway"
     restart: always
     ports:
       - "8005:8005"   # HTTP REST
-      - "50051:50051" # gRPC
     environment:
       PORT: 8005
-      GRPC_PORT: 50051
       DATABASE_URL: ${DATABASE_URL}
       REDIS_URL: redis://redis:6379
-      RABBITMQ_URL: ${RABBITMQ_URL:?Set_RABBITMQ_URL}
+      RABBITMQ_URL: ${RABBITMQ_URL:-}
       HOTEL_SERVICE_URL: http://host.docker.internal:8020
       ROOM_SERVICE_URL: http://host.docker.internal:8020
       AUTH_SERVICE_URL: http://host.docker.internal:8001
@@ -210,40 +212,6 @@ services:
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
-      rabbitmq: { condition: service_healthy }
-
-  # Notification Service [Go + RabbitMQ Consumer + Mongo/Postgres]
-  notification-service:
-    build: ./notification-service
-    container_name: hotel-notification-service-go
-    restart: always
-    ports:
-      - "8010:8010"
-      - "50052:50052" # gRPC
-    environment:
-      PORT: 8010
-      GRPC_PORT: 50052
-      RABBITMQ_URL: ${RABBITMQ_URL:?Set_RABBITMQ_URL}
-      DATABASE_URL: ${DATABASE_URL}
-      MONGODB_URI: mongodb://mongo:27017/hotel_notifications
-    depends_on:
-      rabbitmq: { condition: service_healthy }
-
-  # Analytics Service [Go + Postgres/Redis]
-  analytics-service:
-    build: ./analytics-service
-    container_name: hotel-analytics-service-go
-    restart: always
-    ports:
-      - "8011:8011"
-    environment:
-      PORT: 8011
-      DATABASE_URL: ${DATABASE_URL}
-      REDIS_URL: redis://redis:6379
-      RABBITMQ_URL: ${RABBITMQ_URL:?Set_RABBITMQ_URL}
-    depends_on:
-      postgres: { condition: service_healthy }
-      rabbitmq: { condition: service_healthy }
 
   # AI Concierge & Smart Guest Assistant Service [Pinecone + LangGraph + Gemini]
   ai-service:

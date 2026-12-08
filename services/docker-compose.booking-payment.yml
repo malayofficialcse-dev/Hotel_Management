@@ -43,18 +43,18 @@ services:
   booking-service:
     build:
       context: ./booking-service
+    env_file:
+      - ./booking-service/.env
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
-      rabbitmq:
-        condition: service_healthy
     environment:
       PORT: "8005"
       DATABASE_URL: postgres://hotel:local_only_change_me@postgres:5432/hotel_bookings_db?sslmode=disable
       REDIS_URL: redis://redis:6379
-      RABBITMQ_URL: amqp://hotel_local:local_only_change_me@rabbitmq:5672
+      RABBITMQ_URL: ${RABBITMQ_URL:-}
       AUTH_SERVICE_URL: http://host.docker.internal:8001
       HOTEL_SERVICE_URL: http://host.docker.internal:8020
       ROOM_SERVICE_URL: http://host.docker.internal:8020
@@ -73,19 +73,18 @@ services:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
-      booking-service:
-        condition: service_started
     environment:
       PORT: "8006"
       DATABASE_URL: postgres://hotel:local_only_change_me@postgres:5432/hotel_payments_db?sslmode=disable
       RABBITMQ_URL: amqp://hotel_local:local_only_change_me@rabbitmq:5672
-      BOOKING_SERVICE_URL: http://booking-service:8005
+      BOOKING_SERVICE_URL: http://host.docker.internal:8005
       AUTH_SERVICE_URL: http://host.docker.internal:8001
-      STRIPE_SECRET_KEY: sk_test_replace_with_your_test_key
-      STRIPE_WEBHOOK_SECRET: whsec_replace_with_your_test_secret
+      INTERNAL_SERVICE_SECRET: ${INTERNAL_SERVICE_SECRET:-}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:?Set_STRIPE_SECRET_KEY}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
       FRONTEND_URL: http://localhost:3000
     ports:
-      - "8006:8006"
+      - "8007:8006"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     restart: unless-stopped

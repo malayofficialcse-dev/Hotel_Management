@@ -189,16 +189,19 @@ export function RolesWorkspace() {
         savePermissionsLocally(selectedEmployee.email.toLowerCase(), editRole, editMatrix);
       }
       const currentUser = api.getUser();
-      if (currentUser && (
+      const updatesCurrentUser = currentUser && (
         currentUser.id === selectedEmployee.id ||
         currentUser.id === selectedEmployee.userId ||
         currentUser.email.toLowerCase() === selectedEmployee.email.toLowerCase()
-      )) {
+      );
+      let sessionRefreshed = false;
+      if (currentUser && updatesCurrentUser) {
         window.localStorage.setItem("stayease-user", JSON.stringify({
           ...currentUser,
           role: editRole,
           permissions: editMatrix,
         }));
+        sessionRefreshed = await api.refreshSession();
         window.dispatchEvent(new Event("stayease-user-updated"));
       }
 
@@ -210,7 +213,15 @@ export function RolesWorkspace() {
         )
       );
 
-      setNotice(`Access control updated for ${selectedEmployee.name} (${selectedEmployee.employeeCode || "Staff"}).`);
+      setNotice(
+        `Access control updated for ${selectedEmployee.name} (${selectedEmployee.employeeCode || "Staff"}). ${
+          updatesCurrentUser
+            ? sessionRefreshed
+              ? "The new access is active."
+              : "Sign out and back in to apply the new access."
+            : "The employee must sign in again for the change to take effect."
+        }`,
+      );
       setSelectedEmployee(null);
     } catch (err) {
       setNotice(err instanceof Error ? err.message : "Failed to save permissions.");

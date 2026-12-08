@@ -18,8 +18,6 @@ export const env = {
   DEPARTMENT_SERVICE_URL: process.env.OPERATIONS_SERVICE_URL || 'http://localhost:8020',
   HOUSEKEEPING_SERVICE_URL: process.env.OPERATIONS_SERVICE_URL || 'http://localhost:8020',
   REVIEW_SERVICE_URL: process.env.OPERATIONS_SERVICE_URL || 'http://localhost:8020',
-  NOTIFICATION_SERVICE_URL: process.env.NOTIFICATION_SERVICE_URL || 'http://localhost:8010',
-  ANALYTICS_SERVICE_URL: process.env.ANALYTICS_SERVICE_URL || 'http://localhost:8011',
   AI_SERVICE_URL: process.env.AI_SERVICE_URL || 'http://localhost:8013',
 
   services: {
@@ -33,8 +31,6 @@ export const env = {
     department: process.env.OPERATIONS_SERVICE_URL || 'http://localhost:8020',
     housekeeping: process.env.OPERATIONS_SERVICE_URL || 'http://localhost:8020',
     review: process.env.OPERATIONS_SERVICE_URL || 'http://localhost:8020',
-    notification: process.env.NOTIFICATION_SERVICE_URL || 'http://localhost:8010',
-    analytics: process.env.ANALYTICS_SERVICE_URL || 'http://localhost:8011',
     ai: process.env.AI_SERVICE_URL || 'http://localhost:8013',
   },
 

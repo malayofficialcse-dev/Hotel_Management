@@ -13,18 +13,24 @@ import { useBooking } from "@/components/booking-provider";
 
 export default function BookingReviewPage() {
   const router = useRouter();
-  const { guestDetails, checkInDate, checkOutDate } = useBooking();
+  const { guestDetails, checkInDate, checkOutDate, booking } = useBooking();
   const guestName = `${guestDetails.firstName} ${guestDetails.lastName}`.trim();
   const guestAddress = [guestDetails.street, guestDetails.city, guestDetails.state, guestDetails.postalCode, guestDetails.country].filter(Boolean).join(", ");
   const [agreed, setAgreed] = useState(true);
   const [continuing, setContinuing] = useState(false);
+  const [error, setError] = useState("");
   const navigationInFlight = useRef(false);
   function continueToPayment(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!agreed || navigationInFlight.current) return;
+    if (!booking?.bookingId || !booking.bookingCode) {
+      setError("Your reservation hold is missing. Return to guest details and reserve the room before paying.");
+      return;
+    }
     navigationInFlight.current = true;
     setContinuing(true);
-    router.push("/booking/payment");
+    setError("");
+    router.push(`/booking/payment?code=${encodeURIComponent(booking.bookingCode)}`);
   }
 
   return (
@@ -98,6 +104,7 @@ export default function BookingReviewPage() {
               {!continuing && <FigmaIcon name="arrow-right" className="h-4 w-4" />}
             </Button>
           </div>
+          {error && <p role="alert" className="mt-3 rounded-[4px] bg-blush p-3 text-xs text-red-800">{error}</p>}
           </fieldset>
         </form>
         <div className="lg:sticky lg:top-24 lg:h-fit"><BookingSummary /></div>

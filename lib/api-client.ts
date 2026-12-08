@@ -2,6 +2,15 @@ import { Hotel } from "./data";
 import { canPerform } from "./rbac";
 
 const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1").replace(/\/$/, "");
+const isLocalDevelopment = process.env.NODE_ENV === "development";
+const BOOKING_API_BASE_URL = (
+  process.env.NEXT_PUBLIC_BOOKING_API_URL ||
+  (isLocalDevelopment ? "http://localhost:8005/api/v1" : API_BASE_URL)
+).replace(/\/$/, "");
+const PAYMENT_API_BASE_URL = (
+  process.env.NEXT_PUBLIC_PAYMENT_API_URL ||
+  (isLocalDevelopment ? "http://localhost:8006/api/v1" : API_BASE_URL)
+).replace(/\/$/, "");
 
 export interface HoldRoomPayload {
   hotelId: string; hotelName: string; roomTypeId: string; roomTypeName: string;
@@ -500,18 +509,18 @@ function toPublicHotel(hotel: AdminHotel): Hotel {
   };
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function request<T>(path: string, init: RequestInit = {}, baseUrl = API_BASE_URL): Promise<T> {
   const headers = new Headers(init.headers); headers.set("Accept", "application/json");
   const isFormData = typeof FormData !== "undefined" && init.body instanceof FormData;
   if (init.body && !isFormData && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
   const accessToken = getToken(); if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
-  let response = await fetch(`${API_BASE_URL}${path}`, { ...init, headers, cache: "no-store" });
+  let response = await fetch(`${baseUrl}${path}`, { ...init, headers, cache: "no-store" });
   const authPathsWithoutRefresh = ["/auth/login", "/auth/refresh", "/auth/validate"];
   if (response.status === 401 && accessToken && !authPathsWithoutRefresh.includes(path)) {
     const refreshedToken = await refreshAccessToken();
     if (refreshedToken) {
       headers.set("Authorization", `Bearer ${refreshedToken}`);
-      response = await fetch(`${API_BASE_URL}${path}`, { ...init, headers, cache: "no-store" });
+      response = await fetch(`${baseUrl}${path}`, { ...init, headers, cache: "no-store" });
     }
   }
 
@@ -533,6 +542,14 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return (body.data === undefined ? body : body.data) as T;
 }
 
+function bookingRequest<T>(path: string, init: RequestInit = {}) {
+  return request<T>(path, init, BOOKING_API_BASE_URL);
+}
+
+function paymentRequest<T>(path: string, init: RequestInit = {}) {
+  return request<T>(path, init, PAYMENT_API_BASE_URL);
+}
+
 function persistAuthSession(result: {
   user?: UserSession;
   token?: string;
@@ -551,6 +568,7 @@ function persistAuthSession(result: {
 export const api = {
   getToken() { return getToken(); },
   getUser() { return getUser(); },
+  async refreshSession() { return Boolean(await refreshAccessToken()); },
   async register(data: { email: string; password: string; name: string; phone?: string }) {
     const result = await request<{
       user: UserSession;
@@ -661,7 +679,7 @@ export const api = {
   },
   getRoomAvailabilityCalendar(roomTypeId: string, startDate: string, endDate: string) {
     const params = new URLSearchParams({ roomTypeId, startDate, endDate });
-    return request<RoomAvailabilityCalendar>(`/bookings/availability?${params}`);
+    return bookingRequest<RoomAvailabilityCalendar>(`/bookings/availability?${params}`);
   },
   uploadRoomImage(file: File) {
     const form = new FormData();
@@ -698,7 +716,7 @@ export const api = {
         ...(params.limit ? { limit: String(params.limit) } : {}),
       }).toString()}`
       : "";
-    const result = await request<{
+    const result = await bookingRequest<{
       bookings: AdminBooking[];
       total: number;
       page?: number;
@@ -719,7 +737,7 @@ export const api = {
     );
   },
   async getAdminPayments() {
-    const rows = await request<AdminPayment[]>("/payments/admin");
+    const rows = await paymentRequest<AdminPayment[]>("/payments/admin");
     const scope = getAdminDataScope();
     if (!scope) return rows;
 
@@ -889,7 +907,7 @@ export const api = {
   checkRoomAvailability(roomId: string, checkIn: string, checkOut: string, count = 1) { const params = new URLSearchParams({ checkIn, checkOut, count: String(count) }); return request<AdminRoomAvailability>(`/rooms/${encodeURIComponent(roomId)}/availability?${params}`); },
   async holdRoom(payload: HoldRoomPayload) {
     try {
-      const result = await request<{
+      const result = await bookingRequest<{
         booking: { id: string; booking_code: string; expires_at: string; total_price: number };
         expires_in_seconds: number;
       }>("/bookings/hold", {
@@ -925,29 +943,29 @@ export const api = {
       return { success: false as const, message: error instanceof Error ? error.message : "Booking request failed" };
     }
   },
-  confirmBooking(bookingId: string) { return request<{ success: boolean }>(`/bookings/${bookingId}/confirm`, { method: "POST" }).then(() => { publishReservationChange(); return true; }).catch(() => false); },
+  confirmBooking(bookingId: string) { return bookingRequest<{ success: boolean }>(`/bookings/${bookingId}/confirm`, { method: "POST" }).then(() => { publishReservationChange(); return true; }).catch(() => false); },
   async getBookingByCode(code: string) {
     try {
-      const res = await request<any>(`/bookings/code?code=${encodeURIComponent(code)}`);
+      const res = await bookingRequest<any>(`/bookings/code?code=${encodeURIComponent(code)}`);
       return res?.data || res;
     } catch {
-      const res = await request<any>(`/bookings/code/${encodeURIComponent(code)}`);
+      const res = await bookingRequest<any>(`/bookings/code/${encodeURIComponent(code)}`);
       return res?.data || res;
     }
   },
-  getGuestServiceRequests(bookingId: string) { return request<GuestServiceRequest[]>(`/bookings/${encodeURIComponent(bookingId)}/service-requests`); },
-  createGuestServiceRequest(bookingId: string, requestType: string, details: string) { return request<GuestServiceRequest>(`/bookings/${encodeURIComponent(bookingId)}/service-requests`, { method: "POST", body: JSON.stringify({ requestType, details }) }); },
-  getAdminGuestServiceRequests() { return request<GuestServiceRequest[]>("/bookings/service-requests/admin"); },
-  updateGuestServiceRequestStatus(id: string, status: string) { return request<GuestServiceRequest>(`/bookings/service-requests/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ status }) }); },
+  getGuestServiceRequests(bookingId: string) { return bookingRequest<GuestServiceRequest[]>(`/bookings/${encodeURIComponent(bookingId)}/service-requests`); },
+  createGuestServiceRequest(bookingId: string, requestType: string, details: string) { return bookingRequest<GuestServiceRequest>(`/bookings/${encodeURIComponent(bookingId)}/service-requests`, { method: "POST", body: JSON.stringify({ requestType, details }) }); },
+  getAdminGuestServiceRequests() { return bookingRequest<GuestServiceRequest[]>("/bookings/service-requests/admin"); },
+  updateGuestServiceRequestStatus(id: string, status: string) { return bookingRequest<GuestServiceRequest>(`/bookings/service-requests/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ status }) }); },
   getMyBookings() {
-    return request<{ bookings: UserBooking[]; total: number }>("/bookings/mine");
+    return bookingRequest<{ bookings: UserBooking[]; total: number }>("/bookings/mine");
   },
   async updateAdminBooking(bookingId: string, data: Record<string, unknown>) {
     const payload = {
       ...data,
       roomCount: data.roomCount ?? data.rooms_count,
     };
-    const result = await request<UserBooking>(`/bookings/admin/${encodeURIComponent(bookingId)}`, {
+    const result = await bookingRequest<UserBooking>(`/bookings/admin/${encodeURIComponent(bookingId)}`, {
       method: "PATCH",
       body: JSON.stringify(payload),
     });
@@ -959,31 +977,31 @@ export const api = {
       ...data,
       roomCount: data.roomCount ?? data.rooms_count,
     };
-    const result = await request<UserBooking>(`/bookings/${encodeURIComponent(bookingId)}`, {
+    const result = await bookingRequest<UserBooking>(`/bookings/${encodeURIComponent(bookingId)}`, {
       method: "PATCH",
       body: JSON.stringify(payload),
     });
     publishReservationChange();
     return result;
   },
-  async cancelBooking(bookingId: string) { const result = await request<UserBooking>(`/bookings/${encodeURIComponent(bookingId)}/cancel`, { method: "POST", body: JSON.stringify({}) }); publishReservationChange(); return result; },
-  getMyNotifications() { return request<UserNotification[]>("/bookings/notifications/mine"); },
-  markNotificationRead(notificationId: string) { return request<{ success: boolean }>(`/bookings/notifications/${encodeURIComponent(notificationId)}/read`, { method: "PATCH", body: JSON.stringify({}) }); },
+  async cancelBooking(bookingId: string) { const result = await bookingRequest<UserBooking>(`/bookings/${encodeURIComponent(bookingId)}/cancel`, { method: "POST", body: JSON.stringify({}) }); publishReservationChange(); return result; },
+  getMyNotifications() { return bookingRequest<UserNotification[]>("/bookings/notifications/mine"); },
+  markNotificationRead(notificationId: string) { return bookingRequest<{ success: boolean }>(`/bookings/notifications/${encodeURIComponent(notificationId)}/read`, { method: "PATCH", body: JSON.stringify({}) }); },
   getPaymentByBookingCode(code: string) {
-    return request<any>(`/payments/lookup?code=${encodeURIComponent(code)}`);
+    return paymentRequest<any>(`/payments/lookup?code=${encodeURIComponent(code)}`);
   },
   createPaymentIntent(bookingId: string, bookingCode: string, amount: number, paymentMethod?: string) {
-    return request<any>("/payments/intent", { method: "POST", body: JSON.stringify({ bookingId, bookingCode, amount, paymentMethod }) });
+    return paymentRequest<any>("/payments/intent", { method: "POST", body: JSON.stringify({ bookingId, bookingCode, amount, paymentMethod }) });
   },
   confirmPaymentIntent(data: string | { paymentId: string; paymentMethod?: string;[key: string]: unknown }) {
     const body = typeof data === "string" ? { paymentId: data } : data;
-    return request<{ success: boolean; message: string; payment: any; billNumber?: string; receiptUrl?: string }>("/payments/confirm", {
+    return paymentRequest<{ success: boolean; message: string; payment: any; billNumber?: string; receiptUrl?: string }>("/payments/confirm", {
       method: "POST",
       body: JSON.stringify(body),
     });
   },
   refundPayment(paymentId: string, amount: number, reason = "Room count modification refund") {
-    return request<{ success: boolean; message: string; refund: any }>("/payments/refund", {
+    return paymentRequest<{ success: boolean; message: string; refund: any }>("/payments/refund", {
       method: "POST",
       body: JSON.stringify({ paymentId, amount, reason }),
     });
@@ -1001,10 +1019,10 @@ export const api = {
   getEmployees(departmentId?: string) { return request<any[]>(`/employees${departmentId ? `?departmentId=${encodeURIComponent(departmentId)}` : ""}`); },
   getDepartments() { return request<any[]>("/departments"); },
   getQRPass(bookingIdOrCode: string) {
-    return request<{ success: boolean; data: QRPassResponse }>(`/bookings/${encodeURIComponent(bookingIdOrCode)}/qr-pass`);
+    return bookingRequest<{ success: boolean; data: QRPassResponse }>(`/bookings/${encodeURIComponent(bookingIdOrCode)}/qr-pass`);
   },
   verifyQRPass(token: string) {
-    return request<VerifyQRResponse>("/bookings/verify-qr", {
+    return bookingRequest<VerifyQRResponse>("/bookings/verify-qr", {
       method: "POST",
       body: JSON.stringify({ token }),
     });

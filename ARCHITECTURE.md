@@ -1,5 +1,5 @@
 # ðŸ¨ Enterprise Hotel Management Platform â€” Architecture Blueprint
-### Polyglot Microservices (NestJS + Go + PostgreSQL + MongoDB + Redis + RabbitMQ + gRPC + Kubernetes)
+### Microservices (NestJS + PostgreSQL + MongoDB + Redis + RabbitMQ + Kubernetes)
 
 The current service topology is shown in the Mermaid diagram below.
 
@@ -13,13 +13,10 @@ The current service topology is shown in the Mermaid diagram below.
 | **Authentication** | **NestJS** | **PostgreSQL** (`hotel_auth_db`) | **Prisma** | HTTP (`:8001`), Redis |
 | **Guest / User Management** | **NestJS** | **PostgreSQL** (`hotel_users_db`) | **Prisma** | HTTP (`:8002`), Profiles, KYC, Preferences |
 | **Unified Operations** | **Node.js + Express** | **MongoDB** (`hotel_catalog`, `hotel_departments`, `hotel_housekeeping`, `hotel_reviews`, `hotel_restaurants`) + **PostgreSQL** (`hotel_operations_db`) | **Mongoose + Prisma** | REST (`:8020`), all seven domain APIs in one process |
-| **Booking Engine** | **Go (Golang)** | **PostgreSQL** (`hotel_bookings_db`) | **pgx / sqlc** | HTTP (`:8005`), gRPC (`:50051`), Redis Distributed Lock |
+| **Booking Engine** | **NestJS** | **PostgreSQL** (`hotel_bookings_db`) | **node-postgres (`pg`)** | HTTP (`:8005`), Redis hold TTL |
 | **Payment & Invoicing** | **NestJS** | **PostgreSQL** (`hotel_payments_db`) | **Prisma** | HTTP (`:8006`), Stripe Webhooks, Ledgers |
-| **Notifications** | **Go (Golang)** | **MongoDB / PostgreSQL** | **pgx / Mongoose** | HTTP (`:8010`), gRPC (`:50052`), RabbitMQ Consumer |
-| **Analytics & Reporting** | **Go (Golang)** | **PostgreSQL / ClickHouse** | **pgx / sqlc** | HTTP (`:8011`), Occupancy, ADR, RevPAR metrics |
-| **Distributed Cache & Locks**| **Redis 7** | In-Memory Cluster | `ioredis` / `go-redis` | Port `:6379`, 10-Min Hold TTL, `SET NX EX` locks |
+| **Distributed Cache & Locks**| **Redis 7** | In-Memory Cluster | `ioredis` / `node-redis` / `go-redis` | Port `:6379`, optional booking hold TTL |
 | **Message Broker** | **RabbitMQ** | Disk-Backed AMQP | `amqplib` / `amqp091-go`| Ports `:5672`, Management UI `:15672` |
-| **Internal RPC** | **gRPC** | Protocol Buffers (`proto/`) | Go service interfaces | Used by remaining booking and notification components |
 | **Containerization** | **Docker** | Multi-Stage Alpine Builds | â€” | OCI compliant container images |
 | **Orchestration** | **Kubernetes (K8s)**| Namespaced Manifests (`k8s/`) | â€” | Ingress-NGINX, Horizontal Pod Autoscalers (HPA) |
 | **CI/CD Pipeline** | **GitHub Actions**| Automated CI/CD (`.github/`) | â€” | Build, Vet, Test, Container Push, Cluster Rollout |
@@ -44,12 +41,7 @@ flowchart TD
         UserSvc["Guest Management\n(NestJS + Prisma) :8002"]
         OperationsSvc["Operations Service\nHotels, rooms, departments, employees, housekeeping, reviews, restaurants\n(Express + Mongoose / Prisma) :8020"]
         PaySvc["Payment Service\n(NestJS + Prisma) :8006"]
-    end
-
-    subgraph GoServices["High-Performance Go Microservices"]
-        BookingSvc["Booking Engine (Go)\n- Distributed Locking (Redlock)\n- 10-Min Hold State Machine\n- Port :8005 / gRPC :50051"]
-        NotifSvc["Notification Service (Go)\n- RabbitMQ Event Consumer\n- SMS / Email / Push Worker\n- Port :8010 / gRPC :50052"]
-        AnalyticsSvc["Analytics Service (Go)\n- Financial & KPI Aggregation\n- Port :8011"]
+        BookingSvc["Booking Engine (NestJS)\n- PostgreSQL advisory locks\n- 10-Min Hold State Machine\n- Port :8005"]
     end
 
     subgraph EventBroker["Async Message Broker (RabbitMQ)"]
@@ -75,11 +67,6 @@ flowchart TD
     GW -->|/api/v1/bookings| BookingSvc
     GW -->|/api/v1/payments| PaySvc
     GW -->|/api/v1/employees, departments, housekeeping, reviews| OperationsSvc
-
-
-
-    GW -->|/api/v1/analytics| AnalyticsSvc
-
     %% Internal service communication
     BookingSvc -.->|REST inventory and availability| OperationsSvc
     OperationsSvc -.->|booking availability lookup| BookingSvc
@@ -98,8 +85,6 @@ flowchart TD
     %% Event Bus Connections
     BookingSvc -->|Publish booking.held| RabbitMQ
     PaySvc -->|Publish payment.succeeded| RabbitMQ
-    RabbitMQ -->|Consume events| NotifSvc
-    RabbitMQ -->|Consume metrics| AnalyticsSvc
 ```
 
 ---
@@ -111,13 +96,12 @@ sequenceDiagram
     autonumber
     actor Guest as Guest (Next.js App)
     participant GW as API Gateway (NestJS)
-    participant Booking as Booking Engine (Go)
+    participant Booking as Booking Engine (NestJS)
     participant Room as Room Service (Express + MongoDB)
     participant Redis as Redis (Distributed Lock)
     participant PG as PostgreSQL (hotel_bookings_db)
     participant Pay as Payment Service (NestJS)
     participant Rabbit as RabbitMQ (Event Bus)
-    participant Notif as Notification Worker (Go)
 
     Guest->>GW: POST /api/v1/bookings/hold (Room, Dates, Guest Info)
     GW->>Booking: Forward Request (with Auth context)
@@ -147,8 +131,6 @@ sequenceDiagram
     Booking->>PG: UPDATE booking SET status = 'CONFIRMED'
     Booking->>Redis: Invalidate hold key
     Booking->>Rabbit: Publish event: "booking.confirmed"
-    Rabbit-)Notif: Consume "booking.confirmed"
-    Notif-)Guest: Send Email & WhatsApp Confirmation Ticket with QR Pass
 ```
 
 ---

@@ -31,6 +31,8 @@ const popularBanks = [
   "Bank of Baroda",
 ];
 
+const isDemoPaymentMode = process.env.NEXT_PUBLIC_PAYMENT_MODE === "demo";
+
 export default function PaymentPage() {
   const { paymentMethod: ctxMethod, setPaymentMethod: setCtxMethod, booking: ctxBooking, setBooking, guestDetails } = useBooking();
   const router = useRouter();
@@ -93,10 +95,14 @@ export default function PaymentPage() {
     if (codeParam) {
       setBookingCode(codeParam);
       setLoadingBooking(true);
+      setError("");
       api
         .getBookingByCode(codeParam)
         .then((b) => {
-          if (!b) return;
+          if (!b?.id) {
+            setError("We couldn't find that reservation. Return to guest details and create a new room hold.");
+            return;
+          }
           setBookingId(b.id || "");
           setBookingCode(b.booking_code || codeParam);
           setHotelName(b.hotel_name || "StayEase Luxury Hotel");
@@ -114,17 +120,20 @@ export default function PaymentPage() {
           setTotalPrice(b.total_price || 0);
         })
         .catch((err) => {
-          console.warn("Could not load booking by code:", err);
+          setError(err instanceof Error ? err.message : "Could not load the reservation.");
         })
         .finally(() => setLoadingBooking(false));
     } else if (ctxBooking) {
       setBookingId(ctxBooking.bookingId || "");
       setBookingCode(ctxBooking.bookingCode || "");
       setTotalPrice(ctxBooking.totalPrice || 22848);
+      setError("");
       if (ctxBooking.totalPrice) {
         const sub = Math.round(ctxBooking.totalPrice / 1.12);
         setTaxesAndFees(ctxBooking.totalPrice - sub);
       }
+    } else {
+      setError("No active reservation was found. Return to guest details and reserve a room before paying.");
     }
   }, [ctxBooking]);
 
@@ -137,6 +146,13 @@ export default function PaymentPage() {
     setCardName(fullName);
   }, [guestDetails]);
 
+  const contextBookingMatchesCode = !bookingCode || ctxBooking?.bookingCode === bookingCode;
+  const activeBookingId = bookingId || (contextBookingMatchesCode ? ctxBooking?.bookingId : "") || "";
+  const activeBookingCode = bookingCode || (contextBookingMatchesCode ? ctxBooking?.bookingCode : "") || "";
+  const activeTotal = bookingId
+    ? totalPrice
+    : (contextBookingMatchesCode ? ctxBooking?.totalPrice : undefined) ?? totalPrice;
+
   async function submitPayment(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (paymentInFlight.current) return;
@@ -146,18 +162,14 @@ export default function PaymentPage() {
     let navigationStarted = false;
 
     try {
-      const activeBookingId = bookingId || ctxBooking?.bookingId;
-      const activeBookingCode = bookingCode || ctxBooking?.bookingCode || "SE-ONLINE-001";
-      const activeTotal = totalPrice || ctxBooking?.totalPrice || 5000;
+      if (!activeBookingId || !activeBookingCode) {
+        throw new Error("No active reservation was found. Return to guest details and reserve a room before paying.");
+      }
 
       // 1. Create or retrieve payment intent
-      let paymentId = "";
-      try {
-        const intent = await api.createPaymentIntent(activeBookingId || "temp-id", activeBookingCode, activeTotal, paymentMethod);
-        paymentId = intent.paymentId || intent.id || intent.clientSecret || "";
-      } catch (intentErr: any) {
-        console.warn("Intent creation note:", intentErr?.message);
-      }
+      const intent = await api.createPaymentIntent(activeBookingId, activeBookingCode, activeTotal, paymentMethod);
+      const paymentId = intent.paymentId || intent.id || "";
+      if (!paymentId) throw new Error("Payment service did not return a payment ID.");
 
       // 2. Confirm payment and generate sequential bill
       const confirmPayload = {
@@ -207,6 +219,7 @@ export default function PaymentPage() {
   }
 
   const subtotal = Math.round(totalPrice / 1.12);
+  const canSubmitPayment = !loadingBooking && Boolean(activeBookingId && activeBookingCode);
 
   if (!userChecked) {
     return (
@@ -284,20 +297,31 @@ export default function PaymentPage() {
             </div>
           )}
 
-          <div className="mt-4 rounded-[4px] bg-mint p-4 text-[10px]">
-            <p className="flex items-center gap-2 font-semibold">
-              <FigmaIcon name="lock" className="h-4 w-4" /> Safe, RBI-regulated & 256-bit encrypted checkout.
-            </p>
-            <p className="mt-1 pl-6 text-muted">
-              Your transaction is processed over secure banking gateways. Official GST tax invoice is issued immediately.
-            </p>
-          </div>
+          {isDemoPaymentMode ? (
+            <div role="status" className="mt-4 rounded-[4px] border border-amber-300 bg-amber-50 p-4 text-[11px] text-amber-950">
+              <strong>Local demo payment:</strong> clicking the button marks this reservation as paid for testing.
+              No card is charged and no money is transferred.
+            </div>
+          ) : (
+            <div className="mt-4 rounded-[4px] bg-mint p-4 text-[10px]">
+              <p className="flex items-center gap-2 font-semibold">
+                <FigmaIcon name="lock" className="h-4 w-4" /> Safe, RBI-regulated & 256-bit encrypted checkout.
+              </p>
+              <p className="mt-1 pl-6 text-muted">
+                Your transaction is processed over secure banking gateways. Official GST tax invoice is issued immediately.
+              </p>
+            </div>
+          )}
 
           <form onSubmit={submitPayment}>
             <fieldset disabled={processing} aria-busy={processing} className="m-0 min-w-0 border-0 p-0">
             <Surface className="mt-4 p-5">
-              <h2 className="text-sm font-semibold">How would you like to pay?</h2>
+              <h2 className="text-sm font-semibold">
+                {isDemoPaymentMode ? "Local Demo Checkout" : "How would you like to pay?"}
+              </h2>
 
+              {!isDemoPaymentMode && (
+                <>
               {/* Payment Methods Tabs */}
               <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {paymentMethods.map((method) => {
@@ -484,6 +508,8 @@ export default function PaymentPage() {
                   </p>
                 </div>
               )}
+                </>
+              )}
 
               {/* Billing Summary Box */}
               <div className="mt-5 rounded border border-line bg-[#fafbfa] p-3 text-xs">
@@ -501,8 +527,12 @@ export default function PaymentPage() {
                 </div>
               </div>
 
-              <Button type="submit" loading={processing} className="mt-4 w-full">
-                {processing ? "Processing Payment & Generating Bill…" : `Pay ₹${totalPrice.toLocaleString("en-IN")} & Get Bill`}
+              <Button type="submit" loading={processing} disabled={!canSubmitPayment} className="mt-4 w-full">
+                {processing
+                  ? "Processing Payment & Generating Bill…"
+                  : isDemoPaymentMode
+                    ? "Complete Demo Payment & Get Bill"
+                    : `Pay ₹${totalPrice.toLocaleString("en-IN")} & Get Bill`}
                 {!processing && <FigmaIcon name="lock" className="h-4 w-4" />}
               </Button>
 

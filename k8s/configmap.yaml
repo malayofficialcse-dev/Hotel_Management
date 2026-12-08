@@ -18,8 +18,6 @@ data:
   REVIEW_SERVICE_URL: "http://operations-service:8020"
   BOOKING_SERVICE_URL: "http://booking-service:8005"
   PAYMENT_SERVICE_URL: "http://payment-service:8006"
-  NOTIFICATION_SERVICE_URL: "http://notification-service:8010"
-  ANALYTICS_SERVICE_URL: "http://analytics-service:8011"
   CATALOG_MONGODB_URI: "mongodb://mongo-service:27017/hotel_catalog"
   DEPARTMENT_MONGODB_URI: "mongodb://mongo-service:27017/hotel_departments"
   HOUSEKEEPING_MONGODB_URI: "mongodb://mongo-service:27017/hotel_housekeeping"

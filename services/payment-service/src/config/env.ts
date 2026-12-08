@@ -1,7 +1,16 @@
 import dotenv from "dotenv";
 dotenv.config();
 
+const nodeEnv = process.env.NODE_ENV || "development";
+const paymentMode = (process.env.PAYMENT_MODE || "stripe").toLowerCase();
+
+if (paymentMode === "demo" && nodeEnv === "production") {
+  throw new Error("PAYMENT_MODE=demo is only allowed outside production.");
+}
+
 export const env = {
+  NODE_ENV: nodeEnv,
+  PAYMENT_MODE: paymentMode,
   PORT: parseInt(process.env.PORT || "8006", 10),
   DATABASE_URL: process.env.DATABASE_URL || "",
   AUTH_SERVICE_URL: process.env.AUTH_SERVICE_URL || "http://localhost:8001",

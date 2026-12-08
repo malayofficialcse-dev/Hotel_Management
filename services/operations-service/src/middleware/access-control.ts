@@ -28,6 +28,7 @@ const STAFF_ROLES = new Set([
   "HOUSEKEEPING_SUPERVISOR",
   "AUDITOR",
 ]);
+const LOCAL_INTERNAL_SERVICE_TOKEN = "hotel-local-internal-token";
 
 const PROPERTY_LIST_MODULES: Record<string, PropertyModule> = {
   "/api/v1/hotels": "hotels",
@@ -88,7 +89,8 @@ export async function operationsAccessControl(req: Request, res: Response, next:
 
   // Auth performs employee lookups before a user has a JWT. Permit only its
   // server-to-server read requests, authenticated with the shared internal token.
-  const internalToken = process.env.INTERNAL_SERVICE_TOKEN;
+  const internalToken = process.env.INTERNAL_SERVICE_TOKEN?.trim() ||
+    (process.env.NODE_ENV === "production" ? "" : LOCAL_INTERNAL_SERVICE_TOKEN);
   const isEmployeeLookup = req.method === "GET" && /^\/api\/v1\/employees(?:\/[^/]+)?\/?$/.test(req.path);
   if (isEmployeeLookup && internalToken && req.header("x-internal-token") === internalToken) {
     return next();

@@ -90,8 +90,8 @@ export class PaymentRepository extends PrismaClient implements OnModuleInit, OnM
         amount: data.amount,
         currency: data.currency,
         stripeIntentId: data.stripeIntentId,
+        provider: data.provider || 'STRIPE',
         status: PaymentStatus.PENDING,
-        provider: 'STRIPE',
         metadata: data.metadata as any,
       },
       include: { refunds: true },
@@ -112,12 +112,13 @@ export class PaymentRepository extends PrismaClient implements OnModuleInit, OnM
     }) as Promise<PaymentEntity>;
   }
 
-  async updatePaymentIntent(id: string, data: { amount: number; stripeIntentId: string; paymentMethod?: string; status: PaymentStatus; metadata?: Record<string, unknown> }): Promise<PaymentEntity> {
+  async updatePaymentIntent(id: string, data: { amount: number; stripeIntentId: string; provider?: string; paymentMethod?: string; status: PaymentStatus; metadata?: Record<string, unknown> }): Promise<PaymentEntity> {
     return this.payment.update({
       where: { id },
       data: {
         amount: data.amount,
         stripeIntentId: data.stripeIntentId,
+        ...(data.provider && { provider: data.provider }),
         ...(data.paymentMethod && { paymentMethod: data.paymentMethod }),
         status: data.status,
         ...(data.metadata && { metadata: data.metadata as any }),

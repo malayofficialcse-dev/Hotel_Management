@@ -153,7 +153,7 @@ spec:
   ports: [{ port: 8020, targetPort: 8020 }]
   selector: { app: operations-service }
 ---
-# 5. Booking Service [Go Engine]
+# 5. Booking Service [NestJS]
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -175,8 +175,6 @@ spec:
           ports:
             - containerPort: 8005
               name: http
-            - containerPort: 50051
-              name: grpc
           envFrom:
             - configMapRef:
                 name: hotel-platform-config
@@ -199,9 +197,6 @@ spec:
     - name: http
       port: 8005
       targetPort: 8005
-    - name: grpc
-      port: 50051
-      targetPort: 50051
   selector:
     app: booking-service
 ---
@@ -240,87 +235,6 @@ metadata:
 spec:
   ports: [{ port: 8006, targetPort: 8006 }]
   selector: { app: payment-service }
----
- # 10. Notification Service [Go]
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: notification-service
-  namespace: hotel-platform
-spec:
-  replicas: 2
-  selector:
-    matchLabels:
-      app: notification-service
-  template:
-    metadata:
-      labels:
-        app: notification-service
-    spec:
-      containers:
-        - name: notification-service
-          image: ghcr.io/yourorg/hotel-notification-service:latest
-          ports:
-            - containerPort: 8010
-              name: http
-            - containerPort: 50052
-              name: grpc
-          envFrom:
-            - configMapRef:
-                name: hotel-platform-config
-          readinessProbe:
-            httpGet: { path: /health, port: 8010 }
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: notification-service
-  namespace: hotel-platform
-spec:
-  ports:
-    - name: http
-      port: 8010
-      targetPort: 8010
-    - name: grpc
-      port: 50052
-      targetPort: 50052
-  selector: { app: notification-service }
----
-# 11. Analytics Service [Go]
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: analytics-service
-  namespace: hotel-platform
-spec:
-  replicas: 2
-  selector:
-    matchLabels:
-      app: analytics-service
-  template:
-    metadata:
-      labels:
-        app: analytics-service
-    spec:
-      containers:
-        - name: analytics-service
-          image: ghcr.io/yourorg/hotel-analytics-service:latest
-          ports:
-            - containerPort: 8011
-          envFrom:
-            - configMapRef:
-                name: hotel-platform-config
-          readinessProbe:
-            httpGet: { path: /health, port: 8011 }
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: analytics-service
-  namespace: hotel-platform
-spec:
-  ports: [{ port: 8011, targetPort: 8011 }]
-  selector: { app: analytics-service }
 ---
 # Ingress Controller
 apiVersion: networking.k8s.io/v1

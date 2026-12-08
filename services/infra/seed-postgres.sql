@@ -180,6 +180,7 @@ CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 -- Insert system admin, managers, staff, and guest users
 INSERT INTO users (id, email, password_hash, name, phone, role, is_active, created_at, updated_at) VALUES
 ('b0000000-0000-0000-0000-000000000001', 'admin@stayease.com', '$2a$10$bUCQ9DZwcFu86eiGfYkHA.yaHKpsulLsuOrYvTd0i5/KxstkhF2.W', 'Super Admin', '+91 98000 00001', 'ADMIN', true, NOW(), NOW()),
+('b0000000-0000-0000-0004-000000000001', 'mala@gmail.com', '$2a$10$huc6Wa7Znj/oiC.sUPgenuYa8exxhSB1.QHwAR2hwL57hNjn7oKD6', 'Mala Admin', '+91 9876543210', 'ADMIN', true, NOW(), NOW()),
 ('b0000000-0000-0000-0001-000000000001', 'aryan.mehta@stayease.com', '$2a$10$bUCQ9DZwcFu86eiGfYkHA.yaHKpsulLsuOrYvTd0i5/KxstkhF2.W', 'Aryan Mehta', '+91 98201 11001', 'MANAGER', true, NOW(), NOW()),
 ('b0000000-0000-0000-0001-000000000002', 'diya.sharma@stayease.com', '$2a$10$bUCQ9DZwcFu86eiGfYkHA.yaHKpsulLsuOrYvTd0i5/KxstkhF2.W', 'Diya Sharma', '+91 98201 11002', 'STAFF', true, NOW(), NOW()),
 ('b0000000-0000-0000-0002-000000000001', 'vikram.rathore@stayease.com', '$2a$10$bUCQ9DZwcFu86eiGfYkHA.yaHKpsulLsuOrYvTd0i5/KxstkhF2.W', 'Vikram Rathore', '+91 98202 22001', 'MANAGER', true, NOW(), NOW()),

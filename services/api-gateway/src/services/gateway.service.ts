@@ -14,8 +14,6 @@ export class GatewayService {
       { name: "operations-service", url: env.OPERATIONS_SERVICE_URL },
       { name: "booking-service", url: env.BOOKING_SERVICE_URL },
       { name: "payment-service", url: env.PAYMENT_SERVICE_URL },
-      { name: "notification-service", url: env.NOTIFICATION_SERVICE_URL },
-      { name: "analytics-service", url: env.ANALYTICS_SERVICE_URL },
     ];
 
     const results = await Promise.all(

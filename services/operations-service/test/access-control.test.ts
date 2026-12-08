@@ -4,9 +4,15 @@ import type { Request, Response } from "express";
 import { operationsAccessControl } from "../src/middleware/access-control.js";
 
 const originalFetch = globalThis.fetch;
+const originalNodeEnv = process.env.NODE_ENV;
+const originalInternalServiceToken = process.env.INTERNAL_SERVICE_TOKEN;
 
 afterEach(() => {
   globalThis.fetch = originalFetch;
+  if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
+  else process.env.NODE_ENV = originalNodeEnv;
+  if (originalInternalServiceToken === undefined) delete process.env.INTERNAL_SERVICE_TOKEN;
+  else process.env.INTERNAL_SERVICE_TOKEN = originalInternalServiceToken;
 });
 
 function createRequest(
@@ -14,13 +20,15 @@ function createRequest(
   path: string,
   query: Record<string, string> = {},
   body?: Record<string, unknown>,
+  headers: Record<string, string> = {},
 ) {
+  const requestHeaders = { authorization: "Bearer test-token", ...headers };
   return {
     method,
     path,
     query,
     body,
-    header: (name: string) => name.toLowerCase() === "authorization" ? "Bearer test-token" : undefined,
+    header: (name: string) => requestHeaders[name.toLowerCase()],
   } as unknown as Request;
 }
 
@@ -40,6 +48,43 @@ function createResponse() {
   };
   return response as unknown as Response & typeof response;
 }
+
+test("auth can look up employees before login with the local shared service token", async () => {
+  process.env.NODE_ENV = "development";
+  delete process.env.INTERNAL_SERVICE_TOKEN;
+
+  const req = createRequest("GET", "/api/v1/employees", {}, undefined, {
+    "x-internal-token": "hotel-local-internal-token",
+    authorization: "",
+  });
+  const res = createResponse();
+  let nextCalled = false;
+
+  await operationsAccessControl(req, res, () => {
+    nextCalled = true;
+  });
+
+  assert.equal(nextCalled, true);
+});
+
+test("production does not accept the local employee lookup token", async () => {
+  process.env.NODE_ENV = "production";
+  delete process.env.INTERNAL_SERVICE_TOKEN;
+
+  const req = createRequest("GET", "/api/v1/employees", {}, undefined, {
+    "x-internal-token": "hotel-local-internal-token",
+    authorization: "",
+  });
+  const res = createResponse();
+  let nextCalled = false;
+
+  await operationsAccessControl(req, res, () => {
+    nextCalled = true;
+  });
+
+  assert.equal(nextCalled, false);
+  assert.equal(res.statusCode, 401);
+});
 
 test("preset property roles can read only their assigned property's lists", async () => {
   const roles = [

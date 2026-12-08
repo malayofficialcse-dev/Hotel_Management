@@ -3,7 +3,7 @@
     Start each active StayEase backend process in its own local PowerShell window.
 .DESCRIPTION
     Runs the Node.js and Go services directly on Windows. Local PostgreSQL,
-    MongoDB, Redis, and RabbitMQ services must already be running.
+    MongoDB, and Redis services must already be running. RabbitMQ is optional.
 #>
 
 [CmdletBinding()]
@@ -15,10 +15,8 @@ $Services = @(
     @{ Name = "auth-service";         Runtime = "Node"; Port = 8001; Script = "dev" },
     @{ Name = "user-service";         Runtime = "Node"; Port = 8002; Script = "dev" },
     @{ Name = "operations-service";   Runtime = "Node"; Port = 8020; Script = "dev" },
-    @{ Name = "booking-service";      Runtime = "Go";   Port = 8055; Script = $null },
+    @{ Name = "booking-service";      Runtime = "Node"; Port = 8005; Script = "dev" },
     @{ Name = "payment-service";      Runtime = "Node"; Port = 8006; Script = "dev" },
-    @{ Name = "notification-service"; Runtime = "Go";   Port = 8010; Script = $null },
-    @{ Name = "analytics-service";    Runtime = "Go";   Port = 8011; Script = $null },
     @{ Name = "ai-service";           Runtime = "Node"; Port = 8013; Script = "dev" },
     @{ Name = "api-gateway";          Runtime = "Node"; Port = 8000; Script = "dev" }
 )
@@ -27,25 +25,6 @@ $RootDir = $PSScriptRoot
 $ServicesDir = Join-Path $RootDir "services"
 $RunnerPath = Join-Path $RootDir "start-local-service.ps1"
 $RegistryPath = Join-Path $env:LOCALAPPDATA "StayEase\local-service-processes.json"
-
-$GoCommand = Get-Command go.exe -ErrorAction SilentlyContinue
-if (-not $GoCommand) {
-    $GoCandidates = @(
-        (Join-Path $env:ProgramFiles "Go\bin\go.exe"),
-        (Join-Path $env:LOCALAPPDATA "Programs\Go\bin\go.exe"),
-        (Join-Path $env:USERPROFILE "go\bin\go.exe"),
-        "C:\Go\bin\go.exe"
-    )
-    $GoExecutable = $GoCandidates |
-        Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } |
-        Select-Object -First 1
-    if ($GoExecutable) {
-        $GoBin = Split-Path -Parent $GoExecutable
-        $env:PATH = "$GoBin;$env:PATH"
-        $GoCommand = Get-Command go.exe -ErrorAction SilentlyContinue
-        Write-Host "Found Go at $GoExecutable and added it to this session's PATH." -ForegroundColor Cyan
-    }
-}
 
 function Test-LocalTcpPort {
     param([Parameter(Mandatory = $true)][int]$Port)
@@ -73,19 +52,6 @@ function Test-LocalTcpPort {
 $MissingRequirements = @()
 $NodeAvailable = [bool](Get-Command node.exe -ErrorAction SilentlyContinue) -and
     [bool](Get-Command npm.cmd -ErrorAction SilentlyContinue)
-$GoAvailable = $false
-if ($GoCommand) {
-    $PreviousErrorActionPreference = $ErrorActionPreference
-    try {
-        $ErrorActionPreference = "Stop"
-        & $GoCommand.Source tool compile -V 2>&1 | Out-Null
-        $GoAvailable = $LASTEXITCODE -eq 0
-    } catch {
-        $GoAvailable = $false
-    } finally {
-        $ErrorActionPreference = $PreviousErrorActionPreference
-    }
-}
 if (-not (Test-Path -LiteralPath $RunnerPath -PathType Leaf)) {
     $MissingRequirements += "Service terminal runner was not found: $RunnerPath"
 }
@@ -96,9 +62,6 @@ foreach ($Service in $Services) {
     } elseif ($Service.Runtime -eq "Node" -and
         -not (Test-Path -LiteralPath (Join-Path $ServicePath "package.json") -PathType Leaf)) {
         $MissingRequirements += "Node package manifest was not found for '$($Service.Name)'."
-    } elseif ($Service.Runtime -eq "Go" -and
-        -not (Test-Path -LiteralPath (Join-Path $ServicePath "go.mod") -PathType Leaf)) {
-        $MissingRequirements += "Go module file was not found for '$($Service.Name)'."
     }
 }
 
@@ -135,15 +98,6 @@ if (-not (Get-Command node.exe -ErrorAction SilentlyContinue)) {
 if (-not (Get-Command npm.cmd -ErrorAction SilentlyContinue)) {
     Write-Host "npm was not found; Node services will be skipped." -ForegroundColor Yellow
 }
-if (-not $GoAvailable) {
-    if ($GoCommand) {
-        Write-Host "Go was found, but Windows would not run its compiler; booking, notification, and analytics services will be skipped." -ForegroundColor Yellow
-        Write-Host "Check your Windows Application Control policy for: $($GoCommand.Source)" -ForegroundColor Yellow
-    } else {
-        Write-Host "Go was not found; booking, notification, and analytics services will be skipped." -ForegroundColor Yellow
-        Write-Host "Install Go from https://go.dev/dl/, reopen PowerShell, and run this script again to start them." -ForegroundColor Yellow
-    }
-}
 if ($MissingLocalDependencies.Count -gt 0) {
     Write-Host "Some local dependencies are unavailable; affected features may be degraded:" -ForegroundColor Yellow
     foreach ($Issue in $MissingLocalDependencies) {
@@ -153,12 +107,10 @@ if ($MissingLocalDependencies.Count -gt 0) {
 }
 
 $ServicesToStart = @($Services | Where-Object {
-    ($_.Runtime -eq "Node" -and $NodeAvailable) -or
-    ($_.Runtime -eq "Go" -and $GoAvailable)
+    $_.Runtime -eq "Node" -and $NodeAvailable
 })
 $ServicesToSkip = @($Services | Where-Object {
-    ($_.Runtime -eq "Node" -and -not $NodeAvailable) -or
-    ($_.Runtime -eq "Go" -and -not $GoAvailable)
+    $_.Runtime -eq "Node" -and -not $NodeAvailable
 })
 $OccupiedPortsByService = @{}
 foreach ($Service in $Services) {

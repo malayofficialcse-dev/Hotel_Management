@@ -6,11 +6,15 @@ dotenv.config({ override: process.env.NODE_ENV !== "production" });
 const isProd = process.env.NODE_ENV === "production";
 const accessSecret = process.env.JWT_ACCESS_SECRET || "";
 const refreshSecret = process.env.JWT_REFRESH_SECRET || "";
+const internalServiceToken = process.env.INTERNAL_SERVICE_TOKEN?.trim() || "";
 if (
   isProd &&
   (!accessSecret || !refreshSecret || accessSecret.startsWith("hotel-jwt-") || refreshSecret.startsWith("hotel-jwt-"))
 ) {
   throw new Error("Production requires strong JWT_ACCESS_SECRET and JWT_REFRESH_SECRET environment variables.");
+}
+if (isProd && !internalServiceToken) {
+  throw new Error("Production requires an INTERNAL_SERVICE_TOKEN shared with the operations service.");
 }
 
 const clientUrl = (process.env.CLIENT_URL || "http://localhost:3000").replace(/\/$/, "");
@@ -23,7 +27,7 @@ export const env = {
   REDIS_URL: process.env.REDIS_URL || "redis://localhost:6379",
   USER_SERVICE_URL: process.env.USER_SERVICE_URL || "http://localhost:8002",
   CLIENT_URL: clientUrl,
-  INTERNAL_SERVICE_TOKEN: process.env.INTERNAL_SERVICE_TOKEN || "",
+  INTERNAL_SERVICE_TOKEN: internalServiceToken || (isProd ? "" : "hotel-local-internal-token"),
   GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID || "",
   GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET || "",
   GOOGLE_REDIRECT_URI: process.env.GOOGLE_REDIRECT_URI || `${clientUrl}/auth/google/callback`,

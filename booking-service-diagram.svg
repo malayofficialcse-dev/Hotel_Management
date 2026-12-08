@@ -209,13 +209,10 @@
     <text x="28" y="214" fill="#fda4af" font-size="10" font-family="monospace">POST /payments/confirm -> ConfirmBooking</text>
 
     <!-- Consumers of RabbitMQ events -->
-    <rect x="0" y="260" width="300" height="150" rx="10" fill="#0f172a" stroke="#ea580c" stroke-width="1.5" filter="url(#cardShadow)"/>
+    <rect x="0" y="260" width="300" height="110" rx="10" fill="#0f172a" stroke="#ea580c" stroke-width="1.5" filter="url(#cardShadow)"/>
     <text x="20" y="290" fill="#fb923c" font-size="13" font-weight="700">Event Consumers</text>
-    <text x="20" y="312" fill="#cbd5e1" font-size="11">ðŸ“¡ Notification Service (:8010)</text>
-    <text x="35" y="330" fill="#94a3b8" font-size="10">Dispatches SMS/Email confirmation</text>
-    <text x="20" y="352" fill="#cbd5e1" font-size="11">ðŸ§¹ Housekeeping domain (Operations :8020)</text>
-    <text x="35" y="370" fill="#94a3b8" font-size="10">Auto-schedules room turnover task</text>
-    <text x="20" y="392" fill="#cbd5e1" font-size="11">ðŸ“ˆ Analytics Service (:8011)</text>
+    <text x="20" y="312" fill="#cbd5e1" font-size="11">ðŸ§¹ Housekeeping domain (Operations :8020)</text>
+    <text x="35" y="330" fill="#94a3b8" font-size="10">Auto-schedules room turnover task</text>
   </g>
 
   <!-- ============================================================== -->

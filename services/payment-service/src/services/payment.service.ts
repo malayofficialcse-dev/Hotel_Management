@@ -6,6 +6,7 @@ import { RabbitMQService } from "./rabbitmq.service.js";
 import { StripeService } from "./stripe.service.js";
 import { env } from "../config/env.js";
 import axios from "axios";
+import { randomUUID } from "node:crypto";
 
 function isStaffRole(role?: string): boolean {
   const normalized = String(role || "").toUpperCase();
@@ -79,11 +80,18 @@ export class PaymentService {
     }
 
     const bookingCode = String(booking.booking_code || "");
-    const intent = await this.stripe.createPaymentIntent({
-      amount: authoritativeAmount,
-      currency: "inr",
-      metadata: { bookingId: dto.bookingId, bookingCode, userId },
-    });
+    const demoMode = env.PAYMENT_MODE === "demo";
+    const intent = demoMode
+      ? {
+          id: `demo_pi_${randomUUID()}`,
+          client_secret: `demo_secret_${randomUUID()}`,
+        }
+      : await this.stripe.createPaymentIntent({
+          amount: authoritativeAmount,
+          currency: "inr",
+          metadata: { bookingId: dto.bookingId, bookingCode, userId },
+        });
+    const provider = demoMode ? "DEMO" : "STRIPE";
 
     let existing = null;
     if (dto.bookingId) {
@@ -113,12 +121,14 @@ export class PaymentService {
       payment = await this.repo.updatePaymentIntent(existing.id, {
         amount: authoritativeAmount,
         stripeIntentId: intent.id,
+        provider,
         paymentMethod: dto.paymentMethod,
         status: PaymentStatus.PENDING,
         metadata: {
           ...existingMeta,
           paymentHistory: history,
           lastIntentId: intent.id,
+          paymentMode: demoMode ? "DEMO" : "STRIPE",
         },
       });
     } else {
@@ -129,6 +139,8 @@ export class PaymentService {
         currency: "INR",
         userId: booking.user_id || userId,
         stripeIntentId: intent.id,
+        provider,
+        metadata: { paymentMode: demoMode ? "DEMO" : "STRIPE" },
       });
     }
 
@@ -140,6 +152,7 @@ export class PaymentService {
       amount: payment.amount,
       currency: payment.currency,
       bookingCode: payment.bookingCode,
+      demoMode,
     };
   }
 
@@ -161,18 +174,28 @@ export class PaymentService {
     }
 
     if (!payment.stripeIntentId) throw new ConflictException("Payment provider intent is missing");
-    let stripeIntent;
-    try {
-      stripeIntent = await this.stripe.retrievePaymentIntent(payment.stripeIntentId);
-    } catch {
-      throw new ServiceUnavailableException("Could not verify payment with the payment provider");
-    }
-    if (
-      stripeIntent.status !== "succeeded" ||
-      stripeIntent.metadata.bookingId !== payment.bookingId ||
-      (!isStaff && stripeIntent.metadata.userId !== userId)
-    ) {
-      throw new ConflictException("Payment has not been completed by the payment provider");
+    const demoMode = env.PAYMENT_MODE === "demo";
+    if (demoMode) {
+      if (payment.provider !== "DEMO" || !payment.stripeIntentId.startsWith("demo_pi_")) {
+        throw new ConflictException("This payment was not created in local demo mode");
+      }
+    } else {
+      if (payment.provider === "DEMO") {
+        throw new ConflictException("A local demo payment cannot be confirmed in Stripe mode");
+      }
+      let stripeIntent;
+      try {
+        stripeIntent = await this.stripe.retrievePaymentIntent(payment.stripeIntentId);
+      } catch {
+        throw new ServiceUnavailableException("Could not verify payment with the payment provider");
+      }
+      if (
+        stripeIntent.status !== "succeeded" ||
+        stripeIntent.metadata.bookingId !== payment.bookingId ||
+        (!isStaff && stripeIntent.metadata.userId !== userId)
+      ) {
+        throw new ConflictException("Payment has not been completed by the payment provider");
+      }
     }
 
     if (payment.status === PaymentStatus.SUCCESS) {
@@ -231,7 +254,7 @@ export class PaymentService {
     const count = await this.repo.countConfirmedInYear(year);
     const seq = String(count + 1).padStart(4, "0");
     const billNumber = `${hotelShort}/BILL/${year}/${seq}`;
-    const txnId = `TXN-${year}-${Date.now().toString(36).toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const txnId = `${demoMode ? "DEMO" : "TXN"}-${year}-${Date.now().toString(36).toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}`;
 
     const guestFullName = `${authoritativeBooking?.guest_first_name || ""} ${authoritativeBooking?.guest_last_name || ""}`.trim() || "Guest";
     const totalNights = Math.max(1, Number(authoritativeBooking?.total_nights) || 1);
@@ -261,6 +284,7 @@ export class PaymentService {
       taxesAndFees,
       totalAmount,
       status: "PAID",
+      paymentMode: demoMode ? "DEMO" : "STRIPE",
     };
 
     const receiptUrl = `/booking/bill?code=${encodeURIComponent(payment.bookingCode)}&invoice=${encodeURIComponent(billNumber)}`;
@@ -283,6 +307,7 @@ export class PaymentService {
         amount: payment.amount,
         currency: payment.currency,
         userId: payment.userId,
+        paymentMode: demoMode ? "DEMO" : "STRIPE",
       });
     } catch (e: any) {
       console.warn("[Payment Service] RabbitMQ publish skipped:", e.message);
@@ -290,10 +315,13 @@ export class PaymentService {
 
     return {
       success: true,
-      message: "Payment confirmed successfully",
+      message: demoMode
+        ? "Local demo payment marked as paid. No money was transferred."
+        : "Payment confirmed successfully",
       payment: updatedPayment,
       billNumber,
       receiptUrl,
+      demoMode,
     };
   }
 

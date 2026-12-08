@@ -4,6 +4,9 @@ import { connectDatabases, disconnectDatabases } from "./config/databases.js";
 import { prisma } from "./domains/employee/config/database.js";
 
 async function start() {
+  if (process.env.NODE_ENV === "production" && !process.env.INTERNAL_SERVICE_TOKEN?.trim()) {
+    throw new Error("Production requires an INTERNAL_SERVICE_TOKEN shared with the auth service.");
+  }
   await connectDatabases();
   await prisma.$connect();
   const server = await createApp();

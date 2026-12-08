@@ -1,6 +1,6 @@
 -- ============================================================
 -- Enterprise Hotel Management System - PostgreSQL Initialization
--- Initializes all 7 production databases, extensions, and tables
+-- Initializes all active production databases, extensions, and tables
 -- ============================================================
 
 -- 1. Create all service databases idempotently
@@ -18,12 +18,6 @@ WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'hotel_payments_db')\g
 
 SELECT 'CREATE DATABASE hotel_operations_db'
 WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'hotel_operations_db')\gexec
-
-SELECT 'CREATE DATABASE hotel_notifications_db'
-WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'hotel_notifications_db')\gexec
-
-SELECT 'CREATE DATABASE hotel_analytics_db'
-WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'hotel_analytics_db')\gexec
 
 -- ============================================================
 -- 1. hotel_auth_db (Auth Service)
@@ -106,7 +100,7 @@ CREATE INDEX IF NOT EXISTS idx_user_profiles_email ON user_profiles (email);
 CREATE INDEX IF NOT EXISTS idx_wishlist_user ON wishlist_items (user_id);
 
 -- ============================================================
--- 3. hotel_bookings_db (Go Booking Engine)
+-- 3. hotel_bookings_db (NestJS Booking Service)
 -- ============================================================
 \connect hotel_bookings_db;
 
@@ -238,54 +232,3 @@ CREATE TABLE IF NOT EXISTS schedules (
 
 CREATE INDEX IF NOT EXISTS idx_employees_dept ON employees (department_id);
 CREATE INDEX IF NOT EXISTS idx_tasks_dept ON tasks (department_id);
-
--- ============================================================
--- 6. hotel_notifications_db (Notification Service)
--- ============================================================
-\connect hotel_notifications_db;
-
-CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
-
-CREATE TABLE IF NOT EXISTS notification_logs (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    recipient VARCHAR(255) NOT NULL,
-    channel VARCHAR(32) NOT NULL,
-    template VARCHAR(64) NOT NULL,
-    subject VARCHAR(255) NOT NULL,
-    body TEXT NOT NULL,
-    status VARCHAR(32) NOT NULL DEFAULT 'SENT',
-    sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
-CREATE INDEX IF NOT EXISTS idx_notifications_recipient ON notification_logs (recipient);
-
--- ============================================================
--- 7. hotel_analytics_db (Analytics Service)
--- ============================================================
-\connect hotel_analytics_db;
-
-CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
-
-CREATE TABLE IF NOT EXISTS daily_revenue (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    report_date DATE NOT NULL UNIQUE,
-    total_bookings INT NOT NULL DEFAULT 0,
-    total_revenue NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
-    average_daily_rate NUMERIC(10, 2) NOT NULL DEFAULT 0.00,
-    revenue_per_available_room NUMERIC(10, 2) NOT NULL DEFAULT 0.00,
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
-CREATE TABLE IF NOT EXISTS hotel_occupancy_snapshots (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    hotel_id VARCHAR(64) NOT NULL,
-    hotel_name VARCHAR(128) NOT NULL,
-    snapshot_date DATE NOT NULL,
-    total_rooms INT NOT NULL,
-    occupied_rooms INT NOT NULL,
-    occupancy_rate NUMERIC(5, 2) NOT NULL,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    CONSTRAINT uq_occupancy_hotel_date UNIQUE (hotel_id, snapshot_date)
-);
-
-CREATE INDEX IF NOT EXISTS idx_daily_revenue_date ON daily_revenue (report_date);

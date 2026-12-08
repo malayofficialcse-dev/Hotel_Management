@@ -9,7 +9,7 @@ INSERT INTO users (id, email, password_hash, name, phone, role, is_active, creat
 VALUES (
     gen_random_uuid(),
     'mala@gmail.com',
-    '$2a$10$1K3tQfukdwHoKR2JUD2GoedlpuRtK8Y0Hx4.abW21IsxUUSO.jVf2',
+    '$2a$10$huc6Wa7Znj/oiC.sUPgenuYa8exxhSB1.QHwAR2hwL57hNjn7oKD6',
     'Mala Admin',
     '+91 9876543210',
     'ADMIN',

@@ -121,7 +121,7 @@ export default function AdminLoginPage() {
                 <span className="font-semibold text-emerald-300">Admin Account:</span> <code className="text-white">mala@gmail.com</code> &middot; Pass: <code className="text-white">123456</code>
               </div>
               <div>
-                <span className="font-semibold text-emerald-300">Staff Login:</span> Use your <span className="text-white font-medium">Employee ID</span> (e.g. <code className="text-white">DFD/EMP/0004</code>) or work email.
+                <span className="font-semibold text-emerald-300">Staff Login:</span> Use your <span className="text-white font-medium">Employee ID</span> (e.g. <code className="text-white">DFD/EMP/0004</code>) or work email. First-time accounts use the employee ID as the temporary password.
               </div>
             </div>
 

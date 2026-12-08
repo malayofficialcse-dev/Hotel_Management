@@ -27,10 +27,8 @@ concierge confirms the request only after Operations Service saves the task.
 | 1 | **Auth Service** | **NestJS + Prisma** | 8001 | PostgreSQL + Redis | Registration, login, JWT access/refresh tokens |
 | 2 | **User Service** | **NestJS + Prisma** | 8002 | PostgreSQL | User profiles, wishlist, preferences |
 | 3â€“4, 7â€“9, 12 | **Operations Service** | Node.js + Express + Mongoose / Prisma | 8020 | Existing MongoDB databases + PostgreSQL | Hotels, rooms, departments, employees, housekeeping, and reviews |
-| 5 | **Booking Service** | Go + Chi | 8005 / 50051 gRPC | PostgreSQL + Redis | Reservations, 10-min hold, double-booking prevention |
-| 6 | **Payment Service** | NestJS + Prisma | 8006 | PostgreSQL | Stripe integration, webhooks, refunds |
-| 10 | **Notification Service** | Go | 8010 | PostgreSQL / MongoDB | Event notifications |
-| 11 | **Analytics Service** | Go | 8011 | PostgreSQL | Portfolio reporting |
+| 5 | **Booking Service** | NestJS + PostgreSQL | 8005 | PostgreSQL + optional Redis | Reservations, 10-min hold, double-booking prevention |
+| 6 | **Payment Service** | NestJS + Prisma | 8006 local (8007 in Docker) | PostgreSQL | Stripe integration, webhooks, refunds |
 
 ---
 
@@ -53,10 +51,9 @@ API Gateway (:8000)
 ## Local Development on Windows (No Containers)
 
 Start the local PostgreSQL and MongoDB services first. Install Node.js/npm and
-Go and make sure they are on `PATH`. Redis and RabbitMQ are optional for startup,
-but features that use them will be unavailable until those local services are
-running. Each microservice must have a local `.env` configuration pointing to
-`localhost`.
+make sure they are on `PATH`. Redis is optional for booking holds, and RabbitMQ is optional for
+booking events. Each microservice must have a local `.env` configuration
+pointing to `localhost`.
 
 Run from the repository root or the `services` directory:
 
@@ -64,10 +61,8 @@ Run from the repository root or the `services` directory:
 .\start-services.ps1
 ```
 
-The script opens a separate PowerShell window for each service whose runtime is
-installed. If Go is missing, it still starts available Node services and lists
-the Go services it skipped. Install Go from https://go.dev/dl/, reopen
-PowerShell, and run it again to start all services. The script installs missing
+The script opens a separate PowerShell window for each active Node service.
+Booking runs locally as a NestJS service on port 8005. The script installs missing
 Node dependencies locally, loads each service's `.env`, and never creates or
 starts Docker images or containers. Close the service windows or run
 `.\stop-services.ps1` to stop the managed service processes; local database
@@ -75,6 +70,12 @@ services remain running.
 
 Check logs in each service window. The API Gateway is available at
 `http://localhost:8000`.
+
+For local checkout testing without Stripe, set `PAYMENT_MODE=demo` in
+`services/payment-service/.env` and `NEXT_PUBLIC_PAYMENT_MODE=demo` in the
+root `.env.local`. The payment service listens on port 8006 locally and records
+a clearly labeled demo payment without transferring money. Demo mode is
+rejected when `NODE_ENV=production`.
 
 `npm run services:up` and `npm run services:down` are aliases for these
 PowerShell scripts.
@@ -86,10 +87,23 @@ together with the PostgreSQL databases they need, plus Redis and RabbitMQ, run
 these commands from the repository root in PowerShell:
 
 ```powershell
-docker compose -f services/docker-compose.booking-payment.yml up --build -d
+docker compose --env-file services/payment-service/.env -f services/docker-compose.booking-payment.yml up --build -d
 docker compose -f services/docker-compose.booking-payment.yml ps
 docker compose -f services/docker-compose.booking-payment.yml logs -f booking-service payment-service
 ```
+
+The Compose command reads `STRIPE_SECRET_KEY` from the payment service's local
+`.env` file. Use a valid Stripe test secret key there; do not put it in the
+Compose file or source control. After changing the key, recreate the payment
+container so it reloads the value:
+
+```powershell
+docker compose --env-file services/payment-service/.env -f services/docker-compose.booking-payment.yml up -d --force-recreate payment-service
+```
+
+If Stripe rejects the key, the payment API returns a configuration error rather
+than an authentication 401; checkout will remain unavailable until a valid key
+is configured.
 
 The first startup initializes `hotel_bookings_db` and `hotel_payments_db` using
 `services/infra/init-databases.sql`. Wait for both app containers to be running,
@@ -97,11 +111,12 @@ then check their health endpoints:
 
 ```powershell
 Invoke-RestMethod http://localhost:8005/health
-Invoke-RestMethod http://localhost:8006/api/v1/payments/health
+Invoke-RestMethod http://localhost:8007/api/v1/payments/health
 ```
 
-The services are published on ports 8005 and 8006. PostgreSQL is published on
-55432, Redis on 16379, and RabbitMQ on 5673 (management UI: 15673). The local
+Booking is published on host port 8005 and payment on host port 8007 (container
+port 8006). PostgreSQL is published on 55432, Redis on 16379, and RabbitMQ on
+5673 (management UI: 15673). The local
 Compose file uses development-only credentials; replace them before sharing
 this setup. Booking calls the auth and operations services on the Windows host
 at ports 8001 and 8020. Those services must be running for authenticated booking
@@ -110,6 +125,12 @@ and room availability flows. Stop the stack with:
 ```powershell
 docker compose -f services/docker-compose.booking-payment.yml down
 ```
+
+In local frontend development, booking and payment requests go directly to the
+Docker-published service ports (defaults: `8005` and `8007`). If Docker maps a
+container port to a different host port, set `NEXT_PUBLIC_BOOKING_API_URL` or
+`NEXT_PUBLIC_PAYMENT_API_URL` in the root `.env.local` to the corresponding
+`http://localhost:<host-port>/api/v1` URL, then restart the Next.js dev server.
 
 This preserves the local database volume. To erase the local database and start
 from scratch, run `docker compose -f services/docker-compose.booking-payment.yml down -v`.
@@ -381,8 +402,9 @@ services/
 ├── operations-service/    # Unified Express API — REST :8020
 │   └── src/domains/{hotel,room,department,employee,housekeeping,review}/{config,models,repositories,services,controllers,routes,middleware,utils}
 │
-â”œâ”€â”€ booking-service/       # Go + Chi â€” HTTP 8005, gRPC 50051
-â”‚   â””â”€â”€ [same structure]
+â”œâ”€â”€ booking-service/       # NestJS + PostgreSQL — HTTP :8005
+â”‚   â”œâ”€â”€ src/
+â”‚   â””â”€â”€ sql/schema.sql
 â”‚
 â”œâ”€â”€ payment-service/       # NestJS + Prisma â€” Port 8006
 â”‚   â”œâ”€â”€ prisma/
@@ -400,7 +422,6 @@ services/
 â”‚
 â”œâ”€â”€ infra/
 â”‚   â””â”€â”€ init-databases.sql # Creates all 6 PostgreSQL databases
-â”œâ”€â”€ ../proto/              # Shared gRPC contracts
 â”œâ”€â”€ docker-compose.yml
 â””â”€â”€ render.yaml
 ```

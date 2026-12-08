@@ -9,7 +9,7 @@ param(
     [string]$ServiceName,
 
     [Parameter(Mandatory = $true)]
-    [ValidateSet("Node", "Go")]
+    [ValidateSet("Node")]
     [string]$Runtime,
 
     [Parameter(Mandatory = $true)]
@@ -43,26 +43,14 @@ if (Test-Path -LiteralPath $EnvironmentFile -PathType Leaf) {
 }
 
 Write-Host "Starting $ServiceName locally..." -ForegroundColor Cyan
-if ($Runtime -eq "Node") {
-    if (-not $NpmScript) {
-        throw "An npm script is required for Node service '$ServiceName'."
-    }
-
-    $NpmCommand = Get-Command npm.cmd -ErrorAction Stop
-    & $NpmCommand.Source run $NpmScript
-    $ServiceExitCode = $LASTEXITCODE
-} else {
-    $GoCommand = Get-Command go.exe -ErrorAction Stop
-    $GoBuildCache = Join-Path ([System.IO.Path]::GetTempPath()) "stayease-go-build"
-    New-Item -ItemType Directory -Path $GoBuildCache -Force | Out-Null
-    $env:GOCACHE = $GoBuildCache
-    & $GoCommand.Source run .
-    $ServiceExitCode = $LASTEXITCODE
+if (-not $NpmScript) {
+    throw "An npm script is required for Node service '$ServiceName'."
 }
+
+$NpmCommand = Get-Command npm.cmd -ErrorAction Stop
+& $NpmCommand.Source run $NpmScript
+$ServiceExitCode = $LASTEXITCODE
 
 if ($ServiceExitCode -ne 0) {
     Write-Host "$ServiceName exited with code $ServiceExitCode. Check the output above." -ForegroundColor Red
-    if ($Runtime -eq "Go") {
-        Write-Host "If Windows reports an Application Control block, ask your administrator to approve the Go service for local development or provide an approved development environment; this script cannot override that policy." -ForegroundColor Yellow
-    }
 }

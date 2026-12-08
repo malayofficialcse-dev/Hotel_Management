@@ -46,6 +46,7 @@ export interface CreatePaymentData {
   amount: number;
   currency: string;
   stripeIntentId: string;
+  provider?: string;
   metadata?: Record<string, unknown>;
 }
 

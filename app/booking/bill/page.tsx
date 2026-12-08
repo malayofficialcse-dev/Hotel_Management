@@ -28,6 +28,7 @@ interface BillData {
   taxesAndFees: number;
   totalAmount: number;
   status: string;
+  isDemoPayment: boolean;
 }
 
 export default function BillPage() {
@@ -141,6 +142,7 @@ export default function BillPage() {
           taxesAndFees: taxes,
           totalAmount: total,
           status: paymentData?.status === "SUCCESS" || bookingData?.status === "CONFIRMED" ? "PAID" : (bookingData?.status || "CONFIRMED"),
+          isDemoPayment: paymentData?.provider === "DEMO" || meta.paymentMode === "DEMO",
         });
       } catch (err: any) {
         setError(err.message || "Failed to load bill information.");
@@ -264,8 +266,14 @@ export default function BillPage() {
           <div className="flex items-center gap-2">
             <span className="flex h-8 w-8 items-center justify-center rounded-full bg-forest text-white text-sm font-bold">✓</span>
             <div>
-              <p className="text-sm font-semibold text-forest">Invoice & Payment Receipt Ready</p>
-              <p className="text-[11px] text-muted">Official sequential tax invoice for reservation #{bookingCode}</p>
+              <p className="text-sm font-semibold text-forest">
+                {bill?.isDemoPayment ? "Local Demo Payment Complete" : "Invoice & Payment Receipt Ready"}
+              </p>
+              <p className="text-[11px] text-muted">
+                {bill?.isDemoPayment
+                  ? `Demo receipt for local testing; no money was transferred. Reservation #${bookingCode}`
+                  : `Official sequential tax invoice for reservation #${bookingCode}`}
+              </p>
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -328,7 +336,9 @@ export default function BillPage() {
                   <span className="text-xl font-bold tracking-tight text-forest">StayEase</span>
                 </div>
                 <h1 className="mt-3 text-lg font-bold text-charcoal">{bill.hotelName}</h1>
-                <p className="text-xs text-muted">Official Tax Invoice & Hospitality Bill</p>
+                <p className="text-xs text-muted">
+                  {bill.isDemoPayment ? "DEMO RECEIPT — NOT A TAX INVOICE" : "Official Tax Invoice & Hospitality Bill"}
+                </p>
                 <p className="mt-1 text-[11px] text-muted">Candolim Beach Road, North Goa, Goa 403515</p>
                 <p className="text-[11px] text-muted">GSTIN: 30AABCS1429B1Z8 · Contact: billing@stayease.com</p>
               </div>
