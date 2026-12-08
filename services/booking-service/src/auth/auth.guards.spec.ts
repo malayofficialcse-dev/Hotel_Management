@@ -8,7 +8,7 @@ import {
 } from "./auth.guards";
 import type { AuthenticatedUser } from "./auth.service";
 
-function createGuard(module: "reservations" | "housekeeping", action: "view" | "edit") {
+function createGuard(module: "reservations" | "housekeeping" | "rooms", action: "view" | "edit") {
   const reflector = {
     get: () => ({ module, action }),
   } as unknown as Reflector;
@@ -57,6 +57,20 @@ test("the hotel manager preset grants its configured booking access", () => {
     role: "HOTEL_MANAGER",
     hotelId: "hotel-1",
     permissions: null,
+  });
+
+  assert.equal(guard.canActivate(context), true);
+  assert.equal(createGuard("rooms", "view").canActivate(context), true);
+});
+
+test("staff with an explicit rooms view permission can read room occupancy", () => {
+  const guard = createGuard("rooms", "view");
+  const context = createContext({
+    id: "staff-user",
+    email: "staff@hotel.example",
+    role: "CUSTOM",
+    hotelId: "hotel-1",
+    permissions: { rooms: { view: true } },
   });
 
   assert.equal(guard.canActivate(context), true);

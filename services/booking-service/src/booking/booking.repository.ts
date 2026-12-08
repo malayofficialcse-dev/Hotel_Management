@@ -197,6 +197,36 @@ export class BookingRepository {
     }));
   }
 
+  async getRoomOccupancyDays(
+    roomTypeIds: string[],
+    start: string,
+    end: string,
+    hotelId: string,
+  ): Promise<Array<{ room_type_id: string; date: string; booked_inventory: number }>> {
+    const result = await this.database.query(
+      `SELECT requested.room_type_id,
+              dates.day::date::text AS date,
+              COALESCE(SUM(b.room_count), 0)::int AS booked_inventory
+       FROM unnest($1::varchar[]) AS requested(room_type_id)
+       CROSS JOIN generate_series($2::date, $3::date, interval '1 day') AS dates(day)
+       LEFT JOIN bookings b
+         ON b.room_type_id = requested.room_type_id
+        AND ($4::varchar = '' OR b.hotel_id = $4)
+        AND b.check_in_date <= dates.day::date
+        AND b.check_out_date > dates.day::date
+        AND (b.status IN ('CONFIRMED','CHECKED_IN') OR
+             (b.status = 'PENDING_PAYMENT' AND b.expires_at > NOW()))
+       GROUP BY requested.room_type_id, dates.day::date
+       ORDER BY dates.day::date, requested.room_type_id`,
+      [roomTypeIds, start, end, hotelId],
+    );
+    return result.rows.map((row) => ({
+      room_type_id: String(row.room_type_id),
+      date: String(row.date),
+      booked_inventory: Number(row.booked_inventory),
+    }));
+  }
+
   async getBookingById(id: string): Promise<Booking | null> {
     const result = await this.database.query(
       `SELECT ${BOOKING_COLUMNS} FROM bookings WHERE id = $1`,

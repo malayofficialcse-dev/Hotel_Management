@@ -113,6 +113,53 @@ export class BookingController {
     );
   }
 
+  @UseGuards(AuthGuard, BookingPermissionGuard)
+  @RequireBookingPermission("rooms", "view")
+  @Get("api/v1/bookings/admin/room-occupancy")
+  async adminRoomOccupancy(
+    @Query("roomTypeIds") roomTypeIdsQuery: unknown,
+    @Query("startDate") startDate: string,
+    @Query("endDate") endDate: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    const rawRoomTypeIds: unknown[] = (Array.isArray(roomTypeIdsQuery)
+      ? roomTypeIdsQuery
+      : typeof roomTypeIdsQuery === "string"
+        ? roomTypeIdsQuery.split(",")
+        : []);
+    if (rawRoomTypeIds.length === 0 || rawRoomTypeIds.length > 100) {
+      throw new BadRequestException("Provide 1 to 100 unique room type IDs");
+    }
+    const roomTypeIds = rawRoomTypeIds.map((id) => {
+      if (typeof id !== "string") {
+        throw new BadRequestException("Room type IDs must be strings");
+      }
+      return id.trim();
+    });
+    if (
+      roomTypeIds.some((id) => !id || id.length > 128) ||
+      new Set(roomTypeIds).size !== roomTypeIds.length
+    ) {
+      throw new BadRequestException("Provide 1 to 100 unique room type IDs");
+    }
+
+    const user = userFrom(request);
+    const role = user.role.trim().toUpperCase();
+    const isGlobalAdmin = ["ADMIN", "SUPER_ADMIN"].includes(role);
+    const hotelId = isGlobalAdmin ? "" : user.hotelId.trim();
+    if (!hotelId && !isGlobalAdmin) {
+      throw new ForbiddenException("Your staff account is not assigned to a hotel");
+    }
+    return success(
+      await this.bookingService.getRoomOccupancyCalendar(
+        roomTypeIds,
+        startDate,
+        endDate,
+        hotelId,
+      ),
+    );
+  }
+
   @Get("internal/rooms/:roomTypeId/availability")
   async internalAvailability(
     @Param("roomTypeId") roomTypeId: string,

@@ -67,6 +67,12 @@ export interface AdminRoomAvailability {
   pricePerNight: number;
 }
 
+export interface AdminRoomOccupancyDay {
+  roomTypeId: string;
+  date: string;
+  bookedInventory: number;
+}
+
 export interface RoomAvailabilityCalendar {
   roomTypeId: string;
   startDate: string;
@@ -680,6 +686,14 @@ export const api = {
   getRoomAvailabilityCalendar(roomTypeId: string, startDate: string, endDate: string) {
     const params = new URLSearchParams({ roomTypeId, startDate, endDate });
     return bookingRequest<RoomAvailabilityCalendar>(`/bookings/availability?${params}`);
+  },
+  getAdminRoomOccupancyCalendar(roomTypeIds: string[], startDate: string, endDate: string) {
+    const params = new URLSearchParams({
+      roomTypeIds: roomTypeIds.join(","),
+      startDate,
+      endDate,
+    });
+    return bookingRequest<AdminRoomOccupancyDay[]>(`/bookings/admin/room-occupancy?${params}`);
   },
   uploadRoomImage(file: File) {
     const form = new FormData();

@@ -410,6 +410,39 @@ export class BookingService implements OnModuleInit, OnModuleDestroy {
     return { roomTypeId, startDate, endDate, totalInventory: inventory, days };
   }
 
+  async getRoomOccupancyCalendar(
+    roomTypeIds: string[],
+    startDate: string,
+    endDate: string,
+    hotelId: string,
+  ): Promise<Array<{ roomTypeId: string; date: string; bookedInventory: number }>> {
+    const uniqueRoomTypeIds = [...new Set(roomTypeIds.map((id) => id.trim()).filter(Boolean))];
+    if (uniqueRoomTypeIds.length === 0 || uniqueRoomTypeIds.length > 100) {
+      throw new BadRequestException("Provide between 1 and 100 room type IDs");
+    }
+
+    const start = parseDate(startDate, "startDate");
+    const end = parseDate(endDate, "endDate");
+    const range = nightsBetween(start, end);
+    if (range < 0) {
+      throw new BadRequestException("endDate must be on or after startDate");
+    }
+    if (range > 62) {
+      throw new BadRequestException("Availability calendar range cannot exceed 63 days");
+    }
+    const days = await this.repository.getRoomOccupancyDays(
+      uniqueRoomTypeIds,
+      startDate,
+      endDate,
+      hotelId,
+    );
+    return days.map((day) => ({
+      roomTypeId: day.room_type_id,
+      date: day.date,
+      bookedInventory: day.booked_inventory,
+    }));
+  }
+
   async getOverlappingCount(
     roomTypeId: string,
     checkIn: string,

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { api, type AdminBooking, type AdminDepartment, type AdminEmployee, type AdminHotel, type AdminOffer, type AdminPayment, type AdminReview, type AdminRoom, type HousekeepingTask } from "@/lib/api-client";
+import { api, type AdminBooking, type AdminDepartment, type AdminEmployee, type AdminHotel, type AdminOffer, type AdminPayment, type AdminReview, type AdminRoom, type AdminRoomOccupancyDay, type HousekeepingTask } from "@/lib/api-client";
 import { exportToExcel } from "@/lib/export-excel";
 import { DownloadIcon } from "@/components/icons";
 import { AdminPagination } from "./admin-pagination";
@@ -23,6 +23,47 @@ import {
 } from "./admin-data";
 
 const formatNumber = (value: number) => value.toLocaleString("en-IN");
+
+function localDateKey(date: Date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+function roomMonthRange(month: string) {
+  const [year, monthNumber] = month.split("-").map(Number);
+  const lastDay = new Date(year, monthNumber, 0).getDate();
+  return {
+    startDate: `${month}-01`,
+    endDate: `${month}-${String(lastDay).padStart(2, "0")}`,
+  };
+}
+
+function roomCalendarDates(month: string): Array<string | null> {
+  const [year, monthNumber] = month.split("-").map(Number);
+  const firstWeekday = new Date(year, monthNumber - 1, 1).getDay();
+  const daysInMonth = new Date(year, monthNumber, 0).getDate();
+  const dates: Array<string | null> = Array.from({ length: firstWeekday }, () => null);
+  for (let day = 1; day <= daysInMonth; day += 1) {
+    dates.push(`${month}-${String(day).padStart(2, "0")}`);
+  }
+  return dates;
+}
+
+function shiftRoomMonth(month: string, selectedDate: string, offset: number) {
+  const [year, monthNumber] = month.split("-").map(Number);
+  const shiftedMonth = new Date(year, monthNumber - 1 + offset, 1);
+  const monthKey = `${shiftedMonth.getFullYear()}-${String(shiftedMonth.getMonth() + 1).padStart(2, "0")}`;
+  const lastDay = new Date(shiftedMonth.getFullYear(), shiftedMonth.getMonth() + 1, 0).getDate();
+  const selectedDay = Math.min(Number(selectedDate.slice(-2)), lastDay);
+  return { month: monthKey, date: `${monthKey}-${String(selectedDay).padStart(2, "0")}` };
+}
+
+function formatRoomDate(date: string) {
+  return new Date(`${date}T00:00:00`).toLocaleDateString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+}
 
 async function loadLiveRecords(section: AdminSection): Promise<AdminRecord[] | null> {
   const date = new Date().toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
@@ -57,7 +98,7 @@ async function loadLiveRecords(section: AdminSection): Promise<AdminRecord[] | n
       room,
       name: room.name,
       detail: `${room.hotelId} · ${room.bedType || `${room.capacity} guests`}`,
-      status: room.isActive ? "Available" : "Inactive",
+      status: room.isActive ? "Active" : "Inactive",
       value: `${room.totalInventory} rooms · ₹${room.price.toLocaleString("en-IN")} / night`,
       date,
     }));
@@ -233,6 +274,13 @@ export function AdminWorkspace({ section }: { section: AdminSection }) {
   const [records, setRecords] = useState<AdminRecord[]>([]);
   const [query, setQuery] = useState("");
   const [tab, setTab] = useState(sectionTabs[section]?.[0] ?? "Overview");
+  const [selectedRoomDate, setSelectedRoomDate] = useState(() => localDateKey(new Date()));
+  const [roomCalendarMonth, setRoomCalendarMonth] = useState(() => localDateKey(new Date()).slice(0, 7));
+  const [roomOccupancyDays, setRoomOccupancyDays] = useState<AdminRoomOccupancyDay[]>([]);
+  const [roomAvailabilityLoading, setRoomAvailabilityLoading] = useState(false);
+  const [roomAvailabilityError, setRoomAvailabilityError] = useState("");
+  const [roomAvailabilityUpdatedAt, setRoomAvailabilityUpdatedAt] = useState("");
+  const [roomAvailabilityRefreshNonce, setRoomAvailabilityRefreshNonce] = useState(0);
   const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -240,6 +288,11 @@ export function AdminWorkspace({ section }: { section: AdminSection }) {
   const [editingRoom, setEditingRoom] = useState<AdminRoom | null>(null);
   const content = sectionTitles[section];
   const live = ["hotels", "rooms", "reservations", "customers", "departments", "employees", "housekeeping", "offers", "payments", "reviews"].includes(section);
+  const activeRoomTypeIds = useMemo(
+    () => records.flatMap((row) => row.room?.isActive ? [row.room._id] : []).sort(),
+    [records],
+  );
+  const activeRoomTypeIdsKey = activeRoomTypeIds.join(",");
 
   useEffect(() => {
     let active = true;
@@ -288,9 +341,163 @@ export function AdminWorkspace({ section }: { section: AdminSection }) {
     };
   }, [section, live]);
 
+  useEffect(() => {
+    // The catalog does not need a live-inventory request. Live occupancy is
+    // loaded only for the availability calendar and occupied/attention views.
+    if (section !== "rooms" || tab === "All rooms") return;
+    const roomTypeIds = activeRoomTypeIdsKey ? activeRoomTypeIdsKey.split(",") : [];
+    if (!roomTypeIds.length) {
+      setRoomOccupancyDays([]);
+      setRoomAvailabilityError("");
+      setRoomAvailabilityLoading(false);
+      setRoomAvailabilityUpdatedAt("");
+      return;
+    }
+
+    let active = true;
+    let latestRequest = 0;
+    const { startDate, endDate } = roomMonthRange(roomCalendarMonth);
+    const refreshRoomOccupancy = async () => {
+      const requestId = ++latestRequest;
+      setRoomAvailabilityLoading(true);
+      try {
+        const days = await api.getAdminRoomOccupancyCalendar(roomTypeIds, startDate, endDate);
+        const [year, monthNumber] = roomCalendarMonth.split("-").map(Number);
+        const dayCount = new Date(year, monthNumber, 0).getDate();
+        if (days.length !== roomTypeIds.length * dayCount) {
+          throw new Error("The booking service returned incomplete room availability data.");
+        }
+        if (active && requestId === latestRequest) {
+          setRoomOccupancyDays(days);
+          setRoomAvailabilityError("");
+          setRoomAvailabilityUpdatedAt(new Date().toLocaleTimeString("en-IN"));
+        }
+      } catch (error) {
+        if (active && requestId === latestRequest) {
+          setRoomAvailabilityError(error instanceof Error ? error.message : "The booking service could not be reached.");
+        }
+      } finally {
+        if (active && requestId === latestRequest) setRoomAvailabilityLoading(false);
+      }
+    };
+    const timer = window.setInterval(() => void refreshRoomOccupancy(), 30_000);
+    window.addEventListener("focus", refreshRoomOccupancy);
+    window.addEventListener("stayease-reservations-updated", refreshRoomOccupancy);
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === "stayease-reservations-updated-at") void refreshRoomOccupancy();
+    };
+    window.addEventListener("storage", handleStorage);
+    void refreshRoomOccupancy();
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refreshRoomOccupancy);
+      window.removeEventListener("stayease-reservations-updated", refreshRoomOccupancy);
+      window.removeEventListener("storage", handleStorage);
+    };
+  }, [section, tab, activeRoomTypeIdsKey, roomCalendarMonth, roomAvailabilityRefreshNonce]);
+
+  const roomOccupancyByKey = useMemo(
+    () => new Map(roomOccupancyDays.map((day) => [`${day.roomTypeId}\u0000${day.date}`, day.bookedInventory])),
+    [roomOccupancyDays],
+  );
+  const activeRoomRecords = useMemo(
+    () => records.flatMap((row) => row.room?.isActive ? [row.room] : []),
+    [records],
+  );
+  const roomDisplayRecords = useMemo(() => {
+    if (section !== "rooms") return records;
+    if (tab === "All rooms") return records;
+    return records.map((row) => {
+      const room = row.room;
+      if (!room) return row;
+      if (!room.isActive) {
+        return {
+          ...row,
+          status: "Inactive",
+          value: `${room.totalInventory} rooms · ₹${room.price.toLocaleString("en-IN")} / night`,
+          date: formatRoomDate(selectedRoomDate),
+        };
+      }
+      const booked = roomOccupancyByKey.get(`${room._id}\u0000${selectedRoomDate}`);
+      if (booked === undefined) {
+        return {
+          ...row,
+          status: roomAvailabilityError ? "Availability unavailable" : "Loading availability",
+          value: roomAvailabilityError ? "Live booking data unavailable" : "Checking live bookings…",
+          date: formatRoomDate(selectedRoomDate),
+        };
+      }
+      const available = Math.max(0, room.totalInventory - booked);
+      const status = room.totalInventory <= 0
+        ? "Needs attention"
+        : booked === 0
+          ? "Available"
+          : available === 0
+            ? "Occupied"
+            : "Partially occupied";
+      return {
+        ...row,
+        status,
+        roomInventory: { booked, available, total: room.totalInventory },
+        value: `${booked} occupied · ${available} available of ${room.totalInventory} · ₹${room.price.toLocaleString("en-IN")} / night`,
+        date: formatRoomDate(selectedRoomDate),
+      };
+    });
+  }, [records, section, tab, selectedRoomDate, roomOccupancyByKey, roomAvailabilityError]);
+
+  const roomInventorySummary = (date: string) => {
+    let booked = 0;
+    let total = 0;
+    let complete = activeRoomRecords.length > 0;
+    for (const room of activeRoomRecords) {
+      total += room.totalInventory;
+      const roomBooked = roomOccupancyByKey.get(`${room._id}\u0000${date}`);
+      if (roomBooked === undefined) {
+        complete = false;
+      } else {
+        booked += roomBooked;
+      }
+    }
+    return {
+      booked,
+      total,
+      available: Math.max(0, total - booked),
+      complete,
+    };
+  };
+  const selectedRoomSummary = roomInventorySummary(selectedRoomDate);
+  const todayDate = localDateKey(new Date());
+  const todayMonth = todayDate.slice(0, 7);
+  const calendarDates = roomCalendarDates(roomCalendarMonth);
+  const roomCalendarMonthLabel = new Date(`${roomCalendarMonth}-01T00:00:00`).toLocaleDateString("en-IN", {
+    month: "long",
+    year: "numeric",
+  });
+
+  useEffect(() => {
+    if (selectedRoomDate < todayDate) {
+      setSelectedRoomDate(todayDate);
+      if (roomCalendarMonth < todayMonth) setRoomCalendarMonth(todayMonth);
+    }
+  }, [selectedRoomDate, roomCalendarMonth, todayDate, todayMonth]);
+
   const filtered = useMemo(
-    () => records.filter((row) => `${row.id} ${row.name} ${row.detail} ${row.status}`.toLowerCase().includes(query.toLowerCase())),
-    [records, query],
+    () => roomDisplayRecords.filter((row) => {
+      if (section === "rooms") {
+        const inventory = row.roomInventory;
+        const matchesTab = tab === "Available"
+          ? Boolean(inventory && inventory.available > 0)
+          : tab === "Occupied"
+            ? Boolean(inventory && inventory.booked > 0)
+            : tab === "Needs attention"
+              ? !row.room?.isActive || !row.room || row.room.totalInventory <= 0 || (!inventory && Boolean(roomAvailabilityError))
+              : true;
+        if (!matchesTab) return false;
+      }
+      return `${row.id} ${row.name} ${row.detail} ${row.status} ${row.value}`.toLowerCase().includes(query.toLowerCase());
+    }),
+    [roomDisplayRecords, query, section, tab],
   );
 
   const [currentPage, setCurrentPage] = useState(1);
@@ -625,6 +832,8 @@ export function AdminWorkspace({ section }: { section: AdminSection }) {
   }
 
   const actionAvailable = Boolean(createFields[section]) && (isSuperAdmin || modPerm.create);
+  const isRoomAvailabilityCalendarView = section === "rooms" && tab === "Available";
+  const roomPanelTitle = section === "rooms" && tab !== "All rooms" ? `${tab} rooms` : `All ${content.title.toLowerCase()}`;
   const unsupportedMessage: Partial<Record<AdminSection, string>> = {
     customers: "Guest records are derived from persisted reservations.",
     roles: "Custom role and permission records are not implemented in the auth database yet.",
@@ -672,14 +881,16 @@ export function AdminWorkspace({ section }: { section: AdminSection }) {
         actionAvailable={actionAvailable}
         onExportExcel={handleExportExcel}
       />
-      {live && <Stats section={section} records={records} unavailable={loadFailed} />}
+      {live && <Stats section={section} records={roomDisplayRecords} unavailable={loadFailed} />}
       {unsupportedMessage[section] && <div className="admin-inline-notice" role="status">{unsupportedMessage[section]}</div>}
       <section className="admin-panel admin-table-panel">
         <div className="admin-panel-heading">
           <div>
-            <h2>{`All ${content.title.toLowerCase()}`}</h2>
+            <h2>{roomPanelTitle}</h2>
             <p>
-              Showing {filtered.length === 0 ? "0" : `${(currentPage - 1) * pageSize + 1}–${Math.min(filtered.length, currentPage * pageSize)}`} of {formatNumber(filtered.length)} database record{filtered.length === 1 ? "" : "s"}{filtered.length !== records.length ? ` (filtered from ${records.length} total)` : ""}
+              {isRoomAvailabilityCalendarView
+                ? "Select a date to review live room availability."
+                : <>Showing {filtered.length === 0 ? "0" : `${(currentPage - 1) * pageSize + 1}–${Math.min(filtered.length, currentPage * pageSize)}`} of {formatNumber(filtered.length)} database record{filtered.length === 1 ? "" : "s"}{filtered.length !== records.length ? ` (filtered from ${records.length} total)` : ""}</>}
             </p>
           </div>
         </div>
@@ -688,12 +899,144 @@ export function AdminWorkspace({ section }: { section: AdminSection }) {
             {sectionTabs[section]?.map((item) => <button key={item} type="button" role="tab" aria-selected={tab === item} className={tab === item ? "is-selected" : ""} onClick={() => setTab(item)}>{item}</button>)}
           </div>
         )}
+        {isRoomAvailabilityCalendarView && (
+          <div className="mx-4 mb-5 rounded-2xl border border-slate-200 bg-white p-4 md:mx-6 md:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-base font-semibold text-slate-900">Room availability calendar</h3>
+                <p className="mt-1 text-sm text-slate-500">
+                  Live inventory for {formatNumber(activeRoomRecords.length)} active room type{activeRoomRecords.length === 1 ? "" : "s"}.
+                  {roomAvailabilityUpdatedAt ? ` Updated ${roomAvailabilityUpdatedAt}.` : ""}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  className="admin-secondary-button"
+                  onClick={() => setRoomAvailabilityRefreshNonce((value) => value + 1)}
+                  disabled={roomAvailabilityLoading || activeRoomRecords.length === 0}
+                >
+                  {roomAvailabilityLoading ? "Refreshing…" : "Refresh"}
+                </button>
+                <button
+                  type="button"
+                  className="admin-secondary-button"
+                  onClick={() => {
+                    setRoomCalendarMonth(todayMonth);
+                    setSelectedRoomDate(todayDate);
+                  }}
+                  disabled={roomCalendarMonth === todayMonth && selectedRoomDate === todayDate}
+                >
+                  Today
+                </button>
+                <button
+                  type="button"
+                  className="admin-secondary-button"
+                  aria-label="Previous month"
+                  onClick={() => {
+                    const shifted = shiftRoomMonth(roomCalendarMonth, selectedRoomDate, -1);
+                    setRoomCalendarMonth(shifted.month);
+                    setSelectedRoomDate(shifted.date);
+                  }}
+                  disabled={roomCalendarMonth <= todayMonth}
+                >
+                  ←
+                </button>
+                <strong className="min-w-32 text-center text-sm text-slate-800">{roomCalendarMonthLabel}</strong>
+                <button
+                  type="button"
+                  className="admin-secondary-button"
+                  aria-label="Next month"
+                  onClick={() => {
+                    const shifted = shiftRoomMonth(roomCalendarMonth, selectedRoomDate, 1);
+                    setRoomCalendarMonth(shifted.month);
+                    setSelectedRoomDate(shifted.date);
+                  }}
+                >
+                  →
+                </button>
+              </div>
+            </div>
+            {roomAvailabilityError && (
+              <p className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700" role="alert">
+                Live room availability could not refresh: {roomAvailabilityError}
+                {roomOccupancyDays.length ? " Showing the last successful inventory result." : ""}
+              </p>
+            )}
+            {activeRoomRecords.length === 0 ? (
+              <div className="admin-empty mt-4">
+                {loading ? "Loading room types…" : "No active room types are available to calculate occupancy."}
+              </div>
+            ) : (
+              <>
+                <div className="mt-4 overflow-x-auto">
+                  <div className="min-w-[560px]">
+                    <div className="grid grid-cols-7 gap-2 text-center text-xs font-semibold uppercase tracking-wide text-slate-500">
+                      {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((weekday) => (
+                        <div key={weekday} className="py-2">{weekday}</div>
+                      ))}
+                    </div>
+                    <div className="grid grid-cols-7 gap-2">
+                      {calendarDates.map((date, index) => {
+                        if (!date) return <span key={`blank-${index}`} aria-hidden="true" />;
+                        const summary = roomInventorySummary(date);
+                        const isPast = date < todayDate;
+                        const selected = date === selectedRoomDate;
+                        return (
+                          <button
+                            key={date}
+                            type="button"
+                            aria-label={`${formatRoomDate(date)}: ${isPast ? "past date" : summary.complete ? `${summary.booked} occupied, ${summary.available} available` : "availability loading"}`}
+                            aria-pressed={selected}
+                            disabled={isPast}
+                            onClick={() => setSelectedRoomDate(date)}
+                            className={`min-h-[82px] rounded-xl border p-2 text-left transition ${
+                              selected
+                                ? "border-emerald-700 bg-emerald-50 ring-1 ring-emerald-700"
+                                : isPast
+                                  ? "cursor-not-allowed border-slate-100 bg-slate-50 text-slate-300"
+                                  : "border-slate-200 bg-white hover:border-emerald-500 hover:bg-emerald-50/50"
+                            }`}
+                          >
+                            <span className="block text-sm font-semibold">{Number(date.slice(-2))}</span>
+                            {isPast ? (
+                              <span className="mt-2 block text-xs text-slate-400">Past</span>
+                            ) : summary.complete ? (
+                              <>
+                                <span className="mt-2 block text-xs font-medium text-emerald-800">{summary.available} free</span>
+                                <span className="block text-xs text-slate-500">{summary.booked} occupied</span>
+                              </>
+                            ) : (
+                              <span className="mt-2 block text-xs text-slate-400">
+                                {roomAvailabilityError ? "Unavailable" : "Loading…"}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+                <p className="mt-4 text-sm text-slate-600" aria-live="polite">
+                  <strong>{formatRoomDate(selectedRoomDate)}:</strong>{" "}
+                  {selectedRoomSummary.complete
+                    ? `${selectedRoomSummary.booked} occupied · ${selectedRoomSummary.available} available of ${selectedRoomSummary.total} rooms`
+                    : roomAvailabilityError
+                      ? "Live availability is unavailable for this date."
+                      : "Loading live availability for this date…"}
+                  {" "}Confirmed, checked-in, and active payment-hold reservations count as occupied; checkout dates are available.
+                </p>
+              </>
+            )}
+          </div>
+        )}
+        {!isRoomAvailabilityCalendarView && <>
         <div className="admin-table-tools">
           <label className="admin-table-search">⌕<input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={`Search ${content.title.toLowerCase()}...`} /></label>
         </div>
         <div className="admin-table-scroll">
           <table className="admin-table">
-            <thead><tr><th><input type="checkbox" aria-label="Select all rows" /></th><th>{section === "rooms" || section === "hotels" ? "IMAGE" : "ID"}</th><th>{section === "customers" ? "GUEST" : "NAME"}</th><th>DETAILS</th><th>STATUS</th><th>{section === "hotels" ? "RATING" : "VALUE"}</th><th>UPDATED</th><th><span className="sr-only">Actions</span></th></tr></thead>
+            <thead><tr><th><input type="checkbox" aria-label="Select all rows" /></th><th>{section === "rooms" || section === "hotels" ? "IMAGE" : "ID"}</th><th>{section === "customers" ? "GUEST" : "NAME"}</th><th>DETAILS</th><th>STATUS</th><th>{section === "hotels" ? "RATING" : "VALUE"}</th><th>{section === "rooms" ? "AVAILABILITY DATE" : "UPDATED"}</th><th><span className="sr-only">Actions</span></th></tr></thead>
             <tbody>{loading ? <tr><td colSpan={8}>Loading records…</td></tr> : paginatedRows.map((row) => (
               <tr key={row.id}>
                 <td><input type="checkbox" aria-label={`Select ${row.name}`} /></td>
@@ -762,6 +1105,8 @@ export function AdminWorkspace({ section }: { section: AdminSection }) {
                 </div>
               ) : query ? (
                 `No database records match “${query}”.`
+              ) : section === "rooms" && tab !== "All rooms" ? (
+                `No rooms match the ${tab.toLowerCase()} filter for ${formatRoomDate(selectedRoomDate)}.`
               ) : live ? (
                 `No ${content.title.toLowerCase()} have been saved yet. Use “${content.action}” to add the first record.`
               ) : (
@@ -781,6 +1126,7 @@ export function AdminWorkspace({ section }: { section: AdminSection }) {
           }}
           itemLabel={`${content.title.toLowerCase()} records`}
         />
+        </>}
       </section>
       {section === "hotels" && <div className="admin-footnote">StayEase Admin · All times in property local time</div>}
       {createOpen && (

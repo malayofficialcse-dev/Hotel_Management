@@ -25,6 +25,7 @@ export type AdminRecord = {
   id: string;
   image?: string;
   room?: AdminRoom;
+  roomInventory?: { booked: number; available: number; total: number };
   review?: AdminReview;
   name: string;
   detail: string;
