@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Button, PageHeading, Surface } from "@/components/ui";
-import { api, type AdminHotel, type Restaurant, type RestaurantMenuItem, type RestaurantReview } from "@/lib/api-client";
+import { api, type AdminHotel, type Restaurant, type RestaurantMenuItem, type RestaurantOrder, type RestaurantReview, type RestaurantTableReservation } from "@/lib/api-client";
 import { canPerform } from "@/lib/rbac";
 
 type RestaurantForm = {
@@ -35,6 +35,10 @@ export function RestaurantsWorkspace() {
   const [restaurants, setRestaurants] = useState<Restaurant[]>([]);
   const [hotels, setHotels] = useState<AdminHotel[]>([]);
   const [reviews, setReviews] = useState<RestaurantReview[]>([]);
+  const [orders, setOrders] = useState<RestaurantOrder[]>([]);
+  const [tableReservations, setTableReservations] = useState<RestaurantTableReservation[]>([]);
+  const [transactionNotes, setTransactionNotes] = useState<Record<string, string>>({});
+  const [updatingTransaction, setUpdatingTransaction] = useState("");
   const [form, setForm] = useState<RestaurantForm>(emptyForm);
   const [editing, setEditing] = useState<Restaurant | null>(null);
   const [selectedId, setSelectedId] = useState("");
@@ -61,14 +65,18 @@ export function RestaurantsWorkspace() {
   );
 
   async function reload() {
-    const [restaurantRows, hotelRows, reviewRows] = await Promise.all([
+    const [restaurantRows, hotelRows, reviewRows, orderRows, reservationRows] = await Promise.all([
       api.getAdminRestaurants(),
       api.getAdminHotels(),
       api.getAdminRestaurantReviews(),
+      api.getAdminRestaurantOrders(),
+      api.getAdminRestaurantTableReservations(),
     ]);
     setRestaurants(restaurantRows);
     setHotels(hotelRows);
     setReviews(reviewRows);
+    setOrders(orderRows);
+    setTableReservations(reservationRows);
     setSelectedId((current) => current && restaurantRows.some((restaurant) => restaurant._id === current)
       ? current
       : restaurantRows[0]?._id || "");
@@ -76,12 +84,20 @@ export function RestaurantsWorkspace() {
 
   useEffect(() => {
     let active = true;
-    Promise.all([api.getAdminRestaurants(), api.getAdminHotels(), api.getAdminRestaurantReviews()])
-      .then(([restaurantRows, hotelRows, reviewRows]) => {
+    Promise.all([
+      api.getAdminRestaurants(),
+      api.getAdminHotels(),
+      api.getAdminRestaurantReviews(),
+      api.getAdminRestaurantOrders(),
+      api.getAdminRestaurantTableReservations(),
+    ])
+      .then(([restaurantRows, hotelRows, reviewRows, orderRows, reservationRows]) => {
         if (!active) return;
         setRestaurants(restaurantRows);
         setHotels(hotelRows);
         setReviews(reviewRows);
+        setOrders(orderRows);
+        setTableReservations(reservationRows);
         setSelectedId(restaurantRows[0]?._id || "");
         setForm((current) => ({ ...current, hotelId: current.hotelId || api.getUser()?.hotelId || "" }));
       })
@@ -217,6 +233,63 @@ export function RestaurantsWorkspace() {
     }
   }
 
+  async function updateOrderStatus(order: RestaurantOrder, status: RestaurantOrder["status"]) {
+    if (!canEdit) {
+      setError("You do not have permission to update restaurant orders.");
+      return;
+    }
+    setUpdatingTransaction(order._id);
+    setError("");
+    setNotice("");
+    try {
+      const updated = await api.updateRestaurantOrderStatus(order._id, status, transactionNotes[order._id]);
+      setOrders((rows) => rows.map((row) => row._id === updated._id ? updated : row));
+      setNotice(`Order ${order.orderNumber} updated to ${status}.`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not update this order.");
+    } finally {
+      setUpdatingTransaction("");
+    }
+  }
+
+  async function markOrderPaid(order: RestaurantOrder) {
+    if (!canEdit) {
+      setError("You do not have permission to record restaurant payments.");
+      return;
+    }
+    setUpdatingTransaction(order._id);
+    setError("");
+    setNotice("");
+    try {
+      const updated = await api.markRestaurantOrderPaid(order._id);
+      setOrders((rows) => rows.map((row) => row._id === updated._id ? updated : row));
+      setNotice(`Payment recorded for ${order.orderNumber}.`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not record this payment.");
+    } finally {
+      setUpdatingTransaction("");
+    }
+  }
+
+  async function updateTableReservationStatus(reservation: RestaurantTableReservation, status: RestaurantTableReservation["status"]) {
+    setUpdatingTransaction(reservation._id);
+    setError("");
+    setNotice("");
+    try {
+      const updated = await api.updateRestaurantTableReservationStatus(
+        reservation._id,
+        status,
+        transactionNotes[reservation._id],
+      );
+      setTableReservations((rows) => rows.map((row) => row._id === updated._id ? updated : row));
+      setNotice(`Table request updated to ${status}.`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not update this table request.");
+    } finally {
+      setUpdatingTransaction("");
+    }
+  }
+
   async function deactivate(restaurant: Restaurant) {
     if (!canDelete || !window.confirm(`Remove ${restaurant.name} from the public hotel page?`)) return;
     setError("");
@@ -240,6 +313,7 @@ export function RestaurantsWorkspace() {
       {error && <p role="alert" className="rounded-[4px] bg-blush p-3 text-xs text-red-800">{error}</p>}
       {notice && <p role="status" className="rounded-[4px] bg-mint p-3 text-xs text-forest">{notice}</p>}
       {loading ? <Surface className="p-5 text-sm text-muted">Loading restaurants…</Surface> : (
+        <>
         <div className="grid gap-5 xl:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
           <div className="space-y-4">
             {(canCreate || (editing && canEdit)) && (
@@ -350,6 +424,60 @@ export function RestaurantsWorkspace() {
             </Surface>
           </div>
         </div>
+        <div className="mt-6 grid gap-5 xl:grid-cols-2">
+          <Surface className="p-5">
+            <h2 className="text-sm font-semibold">Restaurant orders <span className="text-muted">({orders.length})</span></h2>
+            {!orders.length && <p className="mt-3 text-xs text-muted">No food orders for this hotel yet.</p>}
+            <div className="mt-3 max-h-[620px] space-y-3 overflow-y-auto">
+              {orders.map((order) => {
+                const nextStatuses: RestaurantOrder["status"][] = order.status === "NEW"
+                  ? ["ACCEPTED", "REJECTED"]
+                  : order.status === "ACCEPTED" ? ["PREPARING"]
+                    : order.status === "PREPARING" ? ["READY"]
+                      : order.status === "READY" ? ["COMPLETED"] : [];
+                return <article key={order._id} className="rounded-[4px] border border-line p-3">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div><h3 className="text-xs font-semibold">{order.orderNumber} · {order.restaurantName}</h3><p className="mt-1 text-[10px] text-muted">{order.customerName} · {order.customerPhone} · {order.fulfillment === "DINE_IN" ? "Dine in" : "Takeaway"}</p></div>
+                    <span className="rounded-full bg-mint px-2 py-1 text-[9px] font-semibold text-forest">{order.status}</span>
+                  </div>
+                  <p className="mt-2 text-[10px]">{order.items.map((item) => `${item.quantity} × ${item.name}`).join(" · ")}</p>
+                  <p className="mt-1 text-[10px] font-semibold">Total {order.total.toLocaleString("en-IN", { style: "currency", currency: "INR" })} · payment {order.paymentStatus.toLowerCase()} at restaurant</p>
+                  {order.note && <p className="mt-1 text-[10px] text-muted">Customer note: {order.note}</p>}
+                  {order.staffNote && <p className="mt-1 text-[10px] text-muted">Staff note: {order.staffNote}</p>}
+                  {canEdit && order.paymentStatus === "DUE" && !["REJECTED", "CANCELLED"].includes(order.status) && <Button variant="outline" className="mt-3 min-h-8 px-3" loading={updatingTransaction === order._id} onClick={() => void markOrderPaid(order)}>Mark paid at restaurant</Button>}
+                  {canEdit && nextStatuses.length > 0 && <>
+                    <input value={transactionNotes[order._id] || ""} onChange={(event) => setTransactionNotes((notes) => ({ ...notes, [order._id]: event.target.value }))} maxLength={1000} placeholder="Optional note for customer" className="mt-3 h-9 w-full rounded-[4px] border border-line px-2 text-[10px]" />
+                    <div className="mt-2 flex flex-wrap gap-2">{nextStatuses.map((status) => <Button key={status} variant={status === "REJECTED" ? "outline" : "soft"} className="min-h-8 px-3" loading={updatingTransaction === order._id} onClick={() => void updateOrderStatus(order, status)}>{status === "ACCEPTED" ? "Accept" : status === "REJECTED" ? "Reject" : status === "PREPARING" ? "Start preparing" : status === "READY" ? "Mark ready" : "Complete"}</Button>)}</div>
+                  </>}
+                </article>;
+              })}
+            </div>
+          </Surface>
+          <Surface className="p-5">
+            <h2 className="text-sm font-semibold">Table requests <span className="text-muted">({tableReservations.length})</span></h2>
+            {!tableReservations.length && <p className="mt-3 text-xs text-muted">No table requests for this hotel yet.</p>}
+            <div className="mt-3 max-h-[620px] space-y-3 overflow-y-auto">
+              {tableReservations.map((reservation) => (
+                <article key={reservation._id} className="rounded-[4px] border border-line p-3">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div><h3 className="text-xs font-semibold">{reservation.restaurantName} · {reservation.partySize} {reservation.partySize === 1 ? "guest" : "guests"}</h3><p className="mt-1 text-[10px] text-muted">{reservation.date} at {reservation.time} · {reservation.customerName} · {reservation.customerPhone}</p></div>
+                    <span className="rounded-full bg-mist px-2 py-1 text-[9px] font-semibold">{reservation.status}</span>
+                  </div>
+                  {reservation.note && <p className="mt-2 text-[10px] text-muted">Customer note: {reservation.note}</p>}
+                  {reservation.staffNote && <p className="mt-1 text-[10px] text-muted">Staff note: {reservation.staffNote}</p>}
+                  {canEdit && ["PENDING", "CONFIRMED"].includes(reservation.status) && <>
+                    <input value={transactionNotes[reservation._id] || ""} onChange={(event) => setTransactionNotes((notes) => ({ ...notes, [reservation._id]: event.target.value }))} maxLength={1000} placeholder="Optional note for customer" className="mt-3 h-9 w-full rounded-[4px] border border-line px-2 text-[10px]" />
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {reservation.status === "PENDING" && <><Button variant="soft" className="min-h-8 px-3" loading={updatingTransaction === reservation._id} onClick={() => void updateTableReservationStatus(reservation, "CONFIRMED")}>Confirm</Button><Button variant="outline" className="min-h-8 px-3" loading={updatingTransaction === reservation._id} onClick={() => void updateTableReservationStatus(reservation, "DECLINED")}>Decline</Button></>}
+                      {reservation.status === "CONFIRMED" && <Button variant="outline" className="min-h-8 px-3" loading={updatingTransaction === reservation._id} onClick={() => void updateTableReservationStatus(reservation, "CANCELLED")}>Cancel reservation</Button>}
+                    </div>
+                  </>}
+                </article>
+              ))}
+            </div>
+          </Surface>
+        </div>
+        </>
       )}
     </div>
   );

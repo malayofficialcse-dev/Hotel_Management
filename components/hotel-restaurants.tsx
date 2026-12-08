@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
-import { api, type HotelReviewStats, type Restaurant, type RestaurantReview } from "@/lib/api-client";
+import { api, type HotelReviewStats, type Restaurant, type RestaurantReview, type UserSession } from "@/lib/api-client";
 import { Button, Surface } from "@/components/ui";
 
 type RestaurantFeedback = {
@@ -25,7 +25,32 @@ export function HotelRestaurants({ hotelId }: { hotelId: string }) {
   const [title, setTitle] = useState("");
   const [comment, setComment] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const user = api.getUser();
+  const [user, setUser] = useState<UserSession | null>(null);
+  const [phone, setPhone] = useState("");
+  const [cart, setCart] = useState<Record<string, Record<string, number>>>({});
+  const [fulfillment, setFulfillment] = useState<"DINE_IN" | "TAKEAWAY">("DINE_IN");
+  const [orderNote, setOrderNote] = useState("");
+  const [reservationDate, setReservationDate] = useState("");
+  const [reservationTime, setReservationTime] = useState("");
+  const [partySize, setPartySize] = useState(2);
+  const [transactionError, setTransactionError] = useState("");
+  const [transactionNotice, setTransactionNotice] = useState("");
+  const [activeTransaction, setActiveTransaction] = useState("");
+  const [today, setToday] = useState("");
+
+  useEffect(() => {
+    const syncUser = () => {
+      const current = api.getUser();
+      setUser(current);
+      setPhone((value) => value || current?.phone || "");
+    };
+    const localDate = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    setToday(localDate);
+    setReservationDate(localDate);
+    syncUser();
+    window.addEventListener("stayease-user-updated", syncUser);
+    return () => window.removeEventListener("stayease-user-updated", syncUser);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -68,6 +93,65 @@ export function HotelRestaurants({ hotelId }: { hotelId: string }) {
       setReviewError(cause instanceof Error ? cause.message : "Could not submit your restaurant review.");
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  function changeCart(restaurant: Restaurant, menuItemId: string, delta: number) {
+    setCart((current) => {
+      const restaurantCart = { ...(current[restaurant._id] || {}) };
+      const next = (restaurantCart[menuItemId] || 0) + delta;
+      if (next <= 0) delete restaurantCart[menuItemId];
+      else restaurantCart[menuItemId] = next;
+      return { ...current, [restaurant._id]: restaurantCart };
+    });
+    setTransactionError("");
+    setTransactionNotice("");
+  }
+
+  async function submitOrder(event: FormEvent<HTMLFormElement>, restaurant: Restaurant) {
+    event.preventDefault();
+    const items = Object.entries(cart[restaurant._id] || {}).map(([menuItemId, quantity]) => ({ menuItemId, quantity }));
+    if (!items.length) {
+      setTransactionError("Add at least one available dish to your order.");
+      return;
+    }
+    setActiveTransaction(restaurant._id);
+    setTransactionError("");
+    setTransactionNotice("");
+    try {
+      const order = await api.createRestaurantOrder(restaurant._id, {
+        items,
+        fulfillment,
+        phone,
+        note: orderNote.trim() || undefined,
+      });
+      setCart((current) => ({ ...current, [restaurant._id]: {} }));
+      setOrderNote("");
+      setTransactionNotice(`${order.orderNumber} placed. Pay ${formatPrice(order.total)} at the restaurant. Order status: ${order.status}.`);
+    } catch (cause) {
+      setTransactionError(cause instanceof Error ? cause.message : "Could not place your order.");
+    } finally {
+      setActiveTransaction("");
+    }
+  }
+
+  async function submitTableReservation(event: FormEvent<HTMLFormElement>, restaurant: Restaurant) {
+    event.preventDefault();
+    setActiveTransaction(restaurant._id);
+    setTransactionError("");
+    setTransactionNotice("");
+    try {
+      const reservation = await api.createRestaurantTableReservation(restaurant._id, {
+        date: reservationDate,
+        time: reservationTime,
+        partySize,
+        phone,
+      });
+      setTransactionNotice(`Table request submitted for ${restaurant.name} on ${reservation.date} at ${reservation.time}. It is pending staff confirmation.`);
+    } catch (cause) {
+      setTransactionError(cause instanceof Error ? cause.message : "Could not request a table.");
+    } finally {
+      setActiveTransaction("");
     }
   }
 
@@ -125,7 +209,10 @@ export function HotelRestaurants({ hotelId }: { hotelId: string }) {
                           <div className="min-w-0 flex-1">
                             <div className="flex items-start justify-between gap-3">
                               <div><h5 className="text-xs font-semibold">{item.name}</h5><p className="mt-1 text-[9px] text-forest">{item.category}</p></div>
-                              <strong className="whitespace-nowrap text-xs">{formatPrice(item.price)}</strong>
+                              <div className="text-right">
+                                <strong className="whitespace-nowrap text-xs">{formatPrice(item.price)}</strong>
+                                {user?.role === "CUSTOMER" && <button type="button" onClick={() => changeCart(restaurant, item._id || "", 1)} disabled={!item._id} className="mt-2 block rounded-[4px] bg-forest px-2.5 py-1.5 text-[9px] font-semibold text-white disabled:opacity-50">Add to order</button>}
+                              </div>
                             </div>
                             {item.description && <p className="mt-2 text-[10px] leading-4 text-muted">{item.description}</p>}
                             {!!item.dietaryTags?.length && <p className="mt-2 text-[9px] text-muted">{item.dietaryTags.join(" · ")}</p>}
@@ -154,6 +241,38 @@ export function HotelRestaurants({ hotelId }: { hotelId: string }) {
                     </div>
                   ) : <p className="mt-3 text-xs text-muted">No published restaurant reviews yet.</p>}
                 </div>
+
+                {user?.role === "CUSTOMER" && (
+                  <div className="mt-6 grid gap-5 border-t border-line pt-5 lg:grid-cols-2">
+                    <form onSubmit={(event) => void submitOrder(event, restaurant)} className="space-y-3 rounded-[4px] bg-mist p-4">
+                      <div><h4 className="text-sm font-semibold">Your order</h4><p className="mt-1 text-[10px] text-muted">Dine in or takeaway · payment due at the restaurant.</p></div>
+                      {Object.entries(cart[restaurant._id] || {}).map(([menuItemId, quantity]) => {
+                        const menuItem = restaurant.menuItems.find((item) => item._id === menuItemId);
+                        if (!menuItem) return null;
+                        return <div key={menuItemId} className="flex items-center justify-between gap-2 text-[10px]">
+                          <span>{menuItem.name} · {formatPrice(menuItem.price)}</span>
+                          <span className="flex items-center gap-2"><button type="button" aria-label={`Remove one ${menuItem.name}`} onClick={() => changeCart(restaurant, menuItemId, -1)} className="h-6 w-6 rounded-full border border-line">−</button>{quantity}<button type="button" aria-label={`Add one ${menuItem.name}`} onClick={() => changeCart(restaurant, menuItemId, 1)} className="h-6 w-6 rounded-full border border-line">+</button></span>
+                        </div>;
+                      })}
+                      <label className="block text-[10px] font-medium">Order type<select value={fulfillment} onChange={(event) => setFulfillment(event.target.value as "DINE_IN" | "TAKEAWAY")} className="mt-1 h-9 w-full rounded-[4px] border border-line bg-white px-2 text-xs"><option value="DINE_IN">Dine in</option><option value="TAKEAWAY">Takeaway</option></select></label>
+                      <label className="block text-[10px] font-medium">Contact phone<input type="tel" required minLength={7} maxLength={32} value={phone} onChange={(event) => setPhone(event.target.value)} className="mt-1 h-9 w-full rounded-[4px] border border-line bg-white px-2 text-xs" /></label>
+                      <label className="block text-[10px] font-medium">Special instructions (optional)<textarea maxLength={1000} rows={2} value={orderNote} onChange={(event) => setOrderNote(event.target.value)} className="mt-1 w-full rounded-[4px] border border-line bg-white p-2 text-xs" /></label>
+                      <Button type="submit" className="min-h-9 w-full" loading={activeTransaction === restaurant._id}>Place order · {formatPrice(restaurant.menuItems.filter((item) => item.isAvailable && item._id && cart[restaurant._id]?.[item._id]).reduce((sum, item) => sum + item.price * (cart[restaurant._id]?.[item._id || ""] || 0), 0))}</Button>
+                    </form>
+
+                    <form onSubmit={(event) => void submitTableReservation(event, restaurant)} className="space-y-3 rounded-[4px] bg-mist p-4">
+                      <div><h4 className="text-sm font-semibold">Request a table</h4><p className="mt-1 text-[10px] text-muted">The restaurant will confirm your request.</p></div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <label className="text-[10px] font-medium">Date<input type="date" required min={today} value={reservationDate} onChange={(event) => setReservationDate(event.target.value)} className="mt-1 h-9 w-full rounded-[4px] border border-line bg-white px-2 text-xs" /></label>
+                        <label className="text-[10px] font-medium">Time<input type="time" required value={reservationTime} onChange={(event) => setReservationTime(event.target.value)} className="mt-1 h-9 w-full rounded-[4px] border border-line bg-white px-2 text-xs" /></label>
+                      </div>
+                      <label className="block text-[10px] font-medium">Party size<select value={partySize} onChange={(event) => setPartySize(Number(event.target.value))} className="mt-1 h-9 w-full rounded-[4px] border border-line bg-white px-2 text-xs">{Array.from({ length: 20 }, (_, index) => index + 1).map((count) => <option key={count} value={count}>{count} {count === 1 ? "guest" : "guests"}</option>)}</select></label>
+                      <label className="block text-[10px] font-medium">Contact phone<input type="tel" required minLength={7} maxLength={32} value={phone} onChange={(event) => setPhone(event.target.value)} className="mt-1 h-9 w-full rounded-[4px] border border-line bg-white px-2 text-xs" /></label>
+                      <Button type="submit" variant="outline" className="min-h-9 w-full" loading={activeTransaction === restaurant._id}>Request table</Button>
+                    </form>
+                  </div>
+                )}
+                {!user && <p className="mt-5 border-t border-line pt-4 text-xs text-muted">Sign in with a customer account to place food orders or request a table. <Link href="/auth/login" className="font-semibold text-forest underline">Sign in</Link></p>}
               </div>
             </Surface>
           );
@@ -187,6 +306,12 @@ export function HotelRestaurants({ hotelId }: { hotelId: string }) {
               {notice && <p role="status" className="text-xs text-forest sm:col-span-2">{notice}</p>}
               <div className="sm:col-span-2"><Button type="submit" loading={submitting}>Submit review</Button></div>
             </form>
+          )}
+          {user?.role === "CUSTOMER" && (
+            <div aria-live="polite" className="mt-3 space-y-2">
+              {transactionError && <p role="alert" className="rounded-[4px] bg-blush p-3 text-xs text-red-800">{transactionError}</p>}
+              {transactionNotice && <p role="status" className="rounded-[4px] bg-mint p-3 text-xs text-forest">{transactionNotice} <Link href="/dining" className="ml-1 font-semibold underline">View My Dining</Link></p>}
+            </div>
           )}
         </Surface>
       )}

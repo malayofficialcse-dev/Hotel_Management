@@ -277,6 +277,47 @@ export interface RestaurantReview {
   createdAt: string;
 }
 
+export interface RestaurantOrder {
+  _id: string;
+  orderNumber: string;
+  restaurantId: string;
+  restaurantName: string;
+  hotelId: string;
+  userId: string;
+  customerName: string;
+  customerEmail: string;
+  customerPhone: string;
+  items: Array<{ menuItemId: string; name: string; price: number; quantity: number; lineTotal: number }>;
+  fulfillment: "DINE_IN" | "TAKEAWAY";
+  note?: string;
+  staffNote?: string;
+  total: number;
+  paymentMethod: "PAY_AT_RESTAURANT";
+  paymentStatus: "DUE" | "PAID";
+  status: "NEW" | "ACCEPTED" | "PREPARING" | "READY" | "COMPLETED" | "REJECTED" | "CANCELLED";
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RestaurantTableReservation {
+  _id: string;
+  restaurantId: string;
+  restaurantName: string;
+  hotelId: string;
+  userId: string;
+  customerName: string;
+  customerEmail: string;
+  customerPhone: string;
+  date: string;
+  time: string;
+  partySize: number;
+  note?: string;
+  staffNote?: string;
+  status: "PENDING" | "CONFIRMED" | "DECLINED" | "CANCELLED";
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface HotelReviewStats {
   totalReviews: number;
   averageRating: number;
@@ -717,6 +758,75 @@ export const api = {
   },
   getRestaurantReviewStats(restaurantId: string) {
     return request<HotelReviewStats>(`/restaurants/${encodeURIComponent(restaurantId)}/reviews/stats`);
+  },
+  createRestaurantOrder(restaurantId: string, data: {
+    items: Array<{ menuItemId: string; quantity: number }>;
+    fulfillment: "DINE_IN" | "TAKEAWAY";
+    phone: string;
+    note?: string;
+  }) {
+    return request<RestaurantOrder>(`/restaurants/${encodeURIComponent(restaurantId)}/orders`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+  },
+  getMyRestaurantOrders() {
+    return request<RestaurantOrder[]>("/restaurants/orders/mine");
+  },
+  cancelMyRestaurantOrder(id: string) {
+    return request<RestaurantOrder>(`/restaurants/orders/${encodeURIComponent(id)}/cancel`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    });
+  },
+  getAdminRestaurantOrders() {
+    return request<RestaurantOrder[]>("/restaurants/admin/orders");
+  },
+  updateRestaurantOrderStatus(id: string, status: RestaurantOrder["status"], staffNote?: string) {
+    return request<RestaurantOrder>(`/restaurants/admin/orders/${encodeURIComponent(id)}/status`, {
+      method: "PATCH",
+      body: JSON.stringify({ status, staffNote }),
+    });
+  },
+  markRestaurantOrderPaid(id: string) {
+    return request<RestaurantOrder>(`/restaurants/admin/orders/${encodeURIComponent(id)}/payment`, {
+      method: "PATCH",
+      body: JSON.stringify({}),
+    });
+  },
+  createRestaurantTableReservation(restaurantId: string, data: {
+    date: string;
+    time: string;
+    partySize: number;
+    phone: string;
+    note?: string;
+  }) {
+    return request<RestaurantTableReservation>(`/restaurants/${encodeURIComponent(restaurantId)}/reservations`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+  },
+  getMyRestaurantTableReservations() {
+    return request<RestaurantTableReservation[]>("/restaurants/reservations/mine");
+  },
+  cancelMyRestaurantTableReservation(id: string) {
+    return request<RestaurantTableReservation>(`/restaurants/reservations/${encodeURIComponent(id)}/cancel`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    });
+  },
+  getAdminRestaurantTableReservations() {
+    return request<RestaurantTableReservation[]>("/restaurants/admin/reservations");
+  },
+  updateRestaurantTableReservationStatus(
+    id: string,
+    status: RestaurantTableReservation["status"],
+    staffNote?: string,
+  ) {
+    return request<RestaurantTableReservation>(`/restaurants/admin/reservations/${encodeURIComponent(id)}/status`, {
+      method: "PATCH",
+      body: JSON.stringify({ status, staffNote }),
+    });
   },
   createRestaurantReview(restaurantId: string, data: { rating: number; title?: string; comment: string }) {
     return request<RestaurantReview>(`/restaurants/${encodeURIComponent(restaurantId)}/reviews`, {

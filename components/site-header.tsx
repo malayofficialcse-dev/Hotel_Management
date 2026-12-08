@@ -7,13 +7,14 @@ import { FigmaIcon } from "@/components/figma-icon";
 import { api, type UserNotification, type UserSession } from "@/lib/api-client";
 
 type SiteHeaderProps = {
-  active?: "explore" | "bookings" | "wishlist";
+  active?: "explore" | "bookings" | "wishlist" | "dining";
 };
 
 const navItems = [
   { label: "Explore", href: "/", id: "explore" },
   { label: "Offers", href: "/#offers", id: "offers" },
   { label: "My Bookings", href: "/bookings", id: "bookings" },
+  { label: "My Dining", href: "/dining", id: "dining" },
   { label: "Wishlist", href: "/wishlist", id: "wishlist" },
 ] as const;
 

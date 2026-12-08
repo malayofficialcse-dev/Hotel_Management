@@ -284,3 +284,69 @@ test("custom room-create permission cannot create rooms for another hotel", asyn
   assert.equal(nextCalled, false);
   assert.equal(res.statusCode, 403);
 });
+
+test("customers can create and manage only their own restaurant transactions", async () => {
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    valid: true,
+    user: { id: "customer-user", role: "CUSTOMER" },
+  }), { status: 200 });
+
+  for (const [method, path] of [
+    ["POST", "/api/v1/restaurants/507f1f77bcf86cd799439011/orders"],
+    ["POST", "/api/v1/restaurants/507f1f77bcf86cd799439011/reservations"],
+    ["GET", "/api/v1/restaurants/orders/mine"],
+    ["GET", "/api/v1/restaurants/reservations/mine"],
+    ["POST", "/api/v1/restaurants/orders/507f1f77bcf86cd799439012/cancel"],
+    ["POST", "/api/v1/restaurants/reservations/507f1f77bcf86cd799439012/cancel"],
+  ] as const) {
+    const req = createRequest(method, path);
+    const res = createResponse();
+    let nextCalled = false;
+    await operationsAccessControl(req, res, () => { nextCalled = true; });
+    assert.equal(nextCalled, true, `${method} ${path} should be available to customers`);
+    assert.equal((res.locals.authUser as { id?: string }).id, "customer-user");
+  }
+});
+
+test("customers cannot manage staff restaurant transaction queues", async () => {
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    valid: true,
+    user: { id: "customer-user", role: "CUSTOMER" },
+  }), { status: 200 });
+
+  for (const [method, path] of [
+    ["GET", "/api/v1/restaurants/admin/orders"],
+    ["GET", "/api/v1/restaurants/admin/reservations"],
+    ["PATCH", "/api/v1/restaurants/admin/orders/507f1f77bcf86cd799439012/status"],
+    ["PATCH", "/api/v1/restaurants/admin/orders/507f1f77bcf86cd799439012/payment"],
+    ["PATCH", "/api/v1/restaurants/admin/reservations/507f1f77bcf86cd799439012/status"],
+  ] as const) {
+    const req = createRequest(method, path);
+    const res = createResponse();
+    let nextCalled = false;
+    await operationsAccessControl(req, res, () => { nextCalled = true; });
+    assert.equal(nextCalled, false, `${method} ${path} must remain staff-only`);
+    assert.equal(res.statusCode, 403);
+  }
+});
+
+test("restaurant transaction queues are scoped to a staff member's assigned hotel", async () => {
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    valid: true,
+    user: {
+      id: "staff-user",
+      role: "HOTEL_MANAGER",
+      hotelId: "assigned-hotel",
+      permissions: { restaurants: { view: true } },
+    },
+  }), { status: 200 });
+
+  for (const path of ["/api/v1/restaurants/admin/orders", "/api/v1/restaurants/admin/reservations"]) {
+    const req = createRequest("GET", path);
+    const res = createResponse();
+    let nextCalled = false;
+    await operationsAccessControl(req, res, () => { nextCalled = true; });
+    assert.equal(nextCalled, true);
+    assert.equal(req.query.hotelId, "assigned-hotel");
+  }
+});

@@ -153,6 +153,27 @@ sequenceDiagram
 
 ---
 
+## 3D. Restaurant Orders & Table Requests
+
+The customer restaurant menu supports dine-in and takeaway orders, with totals
+recalculated from current MongoDB menu prices. Orders are stored in the
+`hotel_restaurants` database and move through `NEW`, `ACCEPTED`, `PREPARING`,
+`READY`, and `COMPLETED` (or `REJECTED` / `CANCELLED`). Payment is collected at
+the restaurant and can be marked paid by hotel staff; no online food payment is
+created.
+
+Customers can also request a table for a future date and time. Requests remain
+`PENDING` until hotel staff confirm or decline them. Customers can review their
+own order and reservation history and cancel eligible requests. Staff transaction
+lists and updates are restricted to their assigned hotel.
+
+These workflows use the operations service through the gateway:
+`POST /api/v1/restaurants/:id/orders`,
+`POST /api/v1/restaurants/:id/reservations`,
+`GET /api/v1/restaurants/orders/mine`,
+`GET /api/v1/restaurants/reservations/mine`, and staff endpoints under
+`/api/v1/restaurants/admin`.
+
 ## 3B. Customer Google Sign-In & Sign-Up (OAuth 2.0 + PKCE + OIDC) Architecture
 
 StayEase implements **OAuth 2.0 Authorization Code Flow with PKCE (`S256`) and OpenID Connect (`id_token`) verification** for customer Sign-In and Sign-Up with Google:

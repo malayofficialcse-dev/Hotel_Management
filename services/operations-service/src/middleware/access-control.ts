@@ -39,6 +39,8 @@ const PROPERTY_LIST_MODULES: Record<string, PropertyModule> = {
   "/api/v1/reviews/admin": "reviews",
   "/api/v1/restaurants/admin": "restaurants",
   "/api/v1/restaurants/admin/reviews": "restaurants",
+  "/api/v1/restaurants/admin/orders": "restaurants",
+  "/api/v1/restaurants/admin/reservations": "restaurants",
 };
 
 const RESOURCE_MODULES: { path: RegExp; module: PropertyModule }[] = [
@@ -127,7 +129,13 @@ export async function operationsAccessControl(req: Request, res: Response, next:
     const customerReviewSubmission = req.method === "POST" && req.path === "/api/v1/reviews" && role === "CUSTOMER";
     const customerRestaurantReviewSubmission = req.method === "POST" &&
       /^\/api\/v1\/restaurants\/[a-f\d]{24}\/reviews$/.test(req.path) && role === "CUSTOMER";
-    if (customerReviewSubmission || customerRestaurantReviewSubmission) {
+    const customerRestaurantTransaction =
+      role === "CUSTOMER" && (
+        (req.method === "POST" && /^\/api\/v1\/restaurants\/[a-f\d]{24}\/(?:orders|reservations)$/.test(req.path)) ||
+        (req.method === "GET" && /^\/api\/v1\/restaurants\/(?:orders|reservations)\/mine$/.test(req.path)) ||
+        (req.method === "POST" && /^\/api\/v1\/restaurants\/(?:orders|reservations)\/[a-f\d]{24}\/cancel$/.test(req.path))
+      );
+    if (customerReviewSubmission || customerRestaurantReviewSubmission || customerRestaurantTransaction) {
       res.locals.authUser = result.user;
       return next();
     }
