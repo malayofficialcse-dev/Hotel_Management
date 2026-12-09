@@ -1,9 +1,12 @@
 import "reflect-metadata";
-import "dotenv/config";
+import dotenv from "dotenv";
+import { resolve } from "node:path";
 import { Logger } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import { AppModule } from "./app.module";
 import { ApiExceptionFilter } from "./common/api-exception.filter";
+
+dotenv.config({ path: resolve(__dirname, "../.env") });
 
 async function bootstrap(): Promise<void> {
   const logger = new Logger("BookingService");
