@@ -7,6 +7,7 @@ import { CookieBanner } from "@/components/cookie-banner";
 export const metadata: Metadata = {
   title: "StayEase — Effortless getaways",
   description: "Find a stay that feels just right with StayEase.",
+  icons: { icon: "/icon.svg", shortcut: "/icon.svg" },
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

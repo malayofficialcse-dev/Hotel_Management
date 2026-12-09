@@ -1,5 +1,10 @@
 import dotenv from "dotenv";
-dotenv.config();
+import { resolve } from "node:path";
+// Use this service's local .env in development, but keep injected production secrets.
+dotenv.config({
+  path: resolve(__dirname, "../../.env"),
+  override: process.env.NODE_ENV !== "production",
+});
 
 const nodeEnv = process.env.NODE_ENV || "development";
 const paymentMode = (process.env.PAYMENT_MODE || "stripe").toLowerCase();

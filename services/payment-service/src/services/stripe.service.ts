@@ -50,6 +50,12 @@ export class StripeService {
           'Payment provider credentials are invalid. Configure a valid STRIPE_SECRET_KEY and restart the payment service.',
         );
       }
+      if (error instanceof Stripe.errors.StripeConnectionError) {
+        this.logger.error('Could not connect to Stripe.');
+        throw new ServiceUnavailableException(
+          'Could not connect to the payment provider. Check network connectivity and try again.',
+        );
+      }
       this.logger.error('Failed to create PaymentIntent', error);
       throw error;
     }

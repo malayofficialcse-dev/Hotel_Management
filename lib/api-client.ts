@@ -5,7 +5,7 @@ const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/
 const isLocalDevelopment = process.env.NODE_ENV === "development";
 const BOOKING_API_BASE_URL = (
   process.env.NEXT_PUBLIC_BOOKING_API_URL ||
-  (isLocalDevelopment ? "http://localhost:8005/api/v1" : API_BASE_URL)
+  (isLocalDevelopment ? "http://localhost:8055/api/v1" : API_BASE_URL)
 ).replace(/\/$/, "");
 const PAYMENT_API_BASE_URL = (
   process.env.NEXT_PUBLIC_PAYMENT_API_URL ||

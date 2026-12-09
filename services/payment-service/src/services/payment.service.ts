@@ -231,9 +231,23 @@ export class PaymentService {
         );
         if (!confirmation.data?.success) throw new Error("Booking service did not confirm the reservation");
       } catch (error) {
-        if (axios.isAxiosError(error) && (error.response?.status === 400 || error.response?.status === 409)) {
-          const message = typeof error.response.data?.message === "string" ? error.response.data.message : "The room hold expired. Please book the room again.";
-          throw new ConflictException(message);
+        if (axios.isAxiosError(error)) {
+          const status = error.response?.status;
+          const responseMessage = typeof error.response?.data?.message === "string"
+            ? error.response.data.message
+            : undefined;
+          if (status === 401) {
+            throw new UnauthorizedException(responseMessage || "Booking confirmation requires a valid session");
+          }
+          if (status === 403) {
+            throw new ForbiddenException(responseMessage || "Not authorized to confirm this booking");
+          }
+          if (status === 404) {
+            throw new NotFoundException(responseMessage || "Booking not found or not accessible");
+          }
+          if (status === 400 || status === 409) {
+            throw new ConflictException(responseMessage || "The room hold expired. Please book the room again.");
+          }
         }
         throw new ServiceUnavailableException("Could not confirm the room hold. Payment was not finalized.");
       }

@@ -55,6 +55,27 @@ make sure they are on `PATH`. Redis is optional for booking holds, and RabbitMQ 
 booking events. Each microservice must have a local `.env` configuration
 pointing to `localhost`.
 
+The Booking Service also requires a private `QR_PASS_SECRET` containing at
+least 32 characters. Add it to `services/booking-service/.env`; do not reuse
+the API Gateway or Auth Service JWT secret. For example, from the repository
+root, generate and append a random 64-character hexadecimal value without
+printing it:
+
+```powershell
+node -e "require('fs').appendFileSync('services/booking-service/.env', '\nQR_PASS_SECRET=' + require('crypto').randomBytes(32).toString('hex') + '\n')"
+```
+
+For the Payment Service's local `npm run dev`, point `DATABASE_URL` at your
+host PostgreSQL on port `5432` with your local PostgreSQL credentials. Port
+`55432` is for the Docker Compose database and is unavailable unless that stack
+is running. Ensure the `hotel_payments_db` database exists, then create/update
+its tables from the payment service directory:
+
+```powershell
+cd services/payment-service
+npm run prisma:push
+```
+
 Run from the repository root or the `services` directory:
 
 ```powershell
@@ -335,11 +356,12 @@ psql -h localhost -p 5432 -U postgres -d hotel_payments_db -W -c "select 1"
 ```
 
 Use the password configured for your local PostgreSQL installation in
-`services/payment-service/.env`'s `DATABASE_URL`, keeping the existing host,
-port, and database name. URL-encode reserved characters in the password (for
-example, `@` as `%40`). Apply the same local PostgreSQL credentials to the
-other PostgreSQL-backed service `.env` files. Restart the affected service
-terminals after saving.
+`services/payment-service/.env`'s `DATABASE_URL`, and set the host port to
+`5432` for a host-installed PostgreSQL server (`55432` is the Compose mapping).
+URL-encode reserved characters in the password (for example, `@` as `%40`).
+Apply the appropriate local PostgreSQL credentials to the other PostgreSQL-
+backed service `.env` files. Restart the affected service terminals after
+saving.
 
 ---
 
