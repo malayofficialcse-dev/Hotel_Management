@@ -317,7 +317,7 @@ export class RestaurantController {
     const restaurant = await RestaurantModel.findOne({ _id: req.params.id, isActive: true }).lean();
     if (!restaurant) return res.status(404).json({ message: "Restaurant not found." });
     const orderItems = requestedItems.map((requested) => {
-      const menuItem = restaurant.menuItems.find((item) => String(item._id) === requested.menuItemId);
+      const menuItem = restaurant.menuItems.find((item) => String(item._id).toLowerCase() === requested.menuItemId.toLowerCase());
       if (!menuItem || !menuItem.isAvailable) return null;
       const price = Number(menuItem.price);
       return {
@@ -360,18 +360,111 @@ export class RestaurantController {
     return res.json(orders);
   }
 
+  async updateMyOrder(req: Request, res: Response) {
+    const user = currentUser(res);
+    if (!user || !isCustomer(user)) return res.status(403).json({ message: "Customer account required." });
+    if (!mongoose.isValidObjectId(req.params.orderId)) return res.status(404).json({ message: "Order not found." });
+    const body = req.body as Record<string, unknown> | undefined;
+    const allowedFields = ["items", "fulfillment", "phone", "note"];
+    if (!body || typeof body !== "object" || Array.isArray(body) ||
+        !Object.keys(body).some((field) => allowedFields.includes(field))) {
+      return res.status(400).json({ message: "Provide at least one valid order field to update." });
+    }
+    if (body.fulfillment !== undefined && !["DINE_IN", "TAKEAWAY"].includes(String(body.fulfillment))) {
+      return res.status(400).json({ message: "Choose dine-in or takeaway." });
+    }
+    if (body.phone !== undefined && !validPhone(body.phone)) {
+      return res.status(400).json({ message: "Provide a valid contact phone number." });
+    }
+    if (body.note !== undefined && (typeof body.note !== "string" || body.note.length > 1000)) {
+      return res.status(400).json({ message: "Order note must be 1,000 characters or fewer." });
+    }
+    const existing = await RestaurantOrderModel.findOne({
+      _id: req.params.orderId,
+      userId: user.id,
+      status: "NEW",
+      paymentStatus: "DUE",
+    }).lean();
+    if (!existing) {
+      return res.status(409).json({ message: "Only your new, unpaid orders can be edited." });
+    }
+
+    const update: Record<string, unknown> = {};
+    if (body.fulfillment !== undefined) update.fulfillment = body.fulfillment;
+    if (body.phone !== undefined) update.customerPhone = body.phone.trim();
+    if (body.note !== undefined) update.note = body.note.trim();
+
+    if (body.items !== undefined) {
+      if (!Array.isArray(body.items) || body.items.length < 1 || body.items.length > 30) {
+        return res.status(400).json({ message: "An order must contain between 1 and 30 menu items." });
+      }
+      const requestedItems: { menuItemId: string; quantity: number }[] = [];
+      const seenItems = new Set<string>();
+      for (const rawItem of body.items) {
+        if (!rawItem || typeof rawItem !== "object" || Array.isArray(rawItem)) {
+          return res.status(400).json({ message: "Each order item must include a menu item and quantity." });
+        }
+        const item = rawItem as Record<string, unknown>;
+        const menuItemId = typeof item.menuItemId === "string" ? item.menuItemId : "";
+        const quantity = Number(item.quantity);
+        const normalizedId = menuItemId.toLowerCase();
+        if (!mongoose.isValidObjectId(menuItemId) || !Number.isInteger(quantity) || quantity < 1 || quantity > 20 ||
+            seenItems.has(normalizedId)) {
+          return res.status(400).json({ message: "Order items must be unique menu items with a quantity from 1 to 20." });
+        }
+        seenItems.add(normalizedId);
+        requestedItems.push({ menuItemId, quantity });
+      }
+
+      const restaurant = await RestaurantModel.findOne({
+        _id: existing.restaurantId,
+        isActive: true,
+      }).lean();
+      if (!restaurant) {
+        return res.status(409).json({ message: "This restaurant is no longer accepting order changes." });
+      }
+      const orderItems = requestedItems.map((requested) => {
+        const menuItem = restaurant.menuItems.find((item) => String(item._id).toLowerCase() === requested.menuItemId.toLowerCase());
+        if (!menuItem || !menuItem.isAvailable) return null;
+        const price = Number(menuItem.price);
+        return {
+          menuItemId: menuItem._id,
+          name: menuItem.name,
+          price,
+          quantity: requested.quantity,
+          lineTotal: Math.round(price * requested.quantity * 100) / 100,
+        };
+      });
+      if (orderItems.some((item) => item === null)) {
+        return res.status(400).json({ message: "One or more selected dishes are no longer available. Refresh the menu and try again." });
+      }
+      const items = orderItems.filter((item): item is NonNullable<typeof item> => item !== null);
+      update.items = items;
+      update.total = Math.round(items.reduce((sum, item) => sum + item.lineTotal, 0) * 100) / 100;
+    }
+
+    const order = await RestaurantOrderModel.findOneAndUpdate(
+      { _id: req.params.orderId, userId: user.id, status: "NEW", paymentStatus: "DUE" },
+      { $set: update },
+      { new: true, runValidators: true },
+    ).lean();
+    return order
+      ? res.json(order)
+      : res.status(409).json({ message: "This order is no longer editable. Refresh your dining history." });
+  }
+
   async cancelMyOrder(req: Request, res: Response) {
     const user = currentUser(res);
     if (!user || !isCustomer(user)) return res.status(403).json({ message: "Customer account required." });
     if (!mongoose.isValidObjectId(req.params.orderId)) return res.status(404).json({ message: "Order not found." });
     const order = await RestaurantOrderModel.findOneAndUpdate(
-      { _id: req.params.orderId, userId: user.id, status: "NEW" },
+      { _id: req.params.orderId, userId: user.id, status: "NEW", paymentStatus: "DUE" },
       { $set: { status: "CANCELLED" } },
       { new: true, runValidators: true },
     ).lean();
     return order
       ? res.json(order)
-      : res.status(409).json({ message: "Only a new order can be cancelled. Contact the restaurant if it has already been accepted." });
+      : res.status(409).json({ message: "Only a new, unpaid order can be cancelled. Contact the restaurant if it has already been accepted or paid." });
   }
 
   async listAdminOrders(req: Request, res: Response) {

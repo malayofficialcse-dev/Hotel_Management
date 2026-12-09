@@ -785,6 +785,9 @@ export const api = {
   async getRestaurantsForHotel(hotelId: string) {
     return request<Restaurant[]>(`/restaurants/hotel/${encodeURIComponent(hotelId)}`);
   },
+  getRestaurantById(restaurantId: string) {
+    return request<Restaurant>(`/restaurants/${encodeURIComponent(restaurantId)}`);
+  },
   async getRestaurantReviews(restaurantId: string) {
     return request<RestaurantReview[]>(`/restaurants/${encodeURIComponent(restaurantId)}/reviews`);
   },
@@ -809,6 +812,17 @@ export const api = {
     return request<RestaurantOrder>(`/restaurants/orders/${encodeURIComponent(id)}/cancel`, {
       method: "POST",
       body: JSON.stringify({}),
+    });
+  },
+  updateMyRestaurantOrder(id: string, data: {
+    items?: Array<{ menuItemId: string; quantity: number }>;
+    fulfillment?: "DINE_IN" | "TAKEAWAY";
+    phone?: string;
+    note?: string;
+  }) {
+    return request<RestaurantOrder>(`/restaurants/orders/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(data),
     });
   },
   getAdminRestaurantOrders() {

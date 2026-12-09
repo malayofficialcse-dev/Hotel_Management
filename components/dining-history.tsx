@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { SiteHeader } from "@/components/site-header";
 import { Button, PageHeading, Surface } from "@/components/ui";
 import { api, type RestaurantOrder, type RestaurantTableReservation, type UserSession } from "@/lib/api-client";
@@ -16,6 +16,12 @@ export function DiningHistory() {
   const [busyId, setBusyId] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [editingOrderId, setEditingOrderId] = useState("");
+  const [editingMenu, setEditingMenu] = useState<Array<{ _id: string; name: string; price: number; category: string; isAvailable: boolean }>>([]);
+  const [editQuantities, setEditQuantities] = useState<Record<string, number>>({});
+  const [editFulfillment, setEditFulfillment] = useState<"DINE_IN" | "TAKEAWAY">("DINE_IN");
+  const [editPhone, setEditPhone] = useState("");
+  const [editNote, setEditNote] = useState("");
 
   async function load() {
     setLoading(true);
@@ -53,9 +59,76 @@ export function DiningHistory() {
     try {
       const updated = await api.cancelMyRestaurantOrder(order._id);
       setOrders((rows) => rows.map((row) => row._id === updated._id ? updated : row));
+      setEditingOrderId("");
       setNotice(`${order.orderNumber} cancelled.`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not cancel this order.");
+    } finally {
+      setBusyId("");
+    }
+  }
+
+  async function beginEditOrder(order: RestaurantOrder) {
+    setBusyId(order._id);
+    setError("");
+    setNotice("");
+    try {
+      const restaurant = await api.getRestaurantById(order.restaurantId);
+      const menu = restaurant.menuItems.flatMap((item) => item._id ? [{
+          _id: item._id,
+          name: item.name,
+          price: item.price,
+          category: item.category,
+          isAvailable: item.isAvailable,
+        }] : []);
+      for (const item of order.items) {
+        if (!menu.some((menuItem) => menuItem._id === item.menuItemId)) {
+          menu.push({
+            _id: item.menuItemId,
+            name: item.name,
+            price: item.price,
+            category: "Previously ordered",
+            isAvailable: false,
+          });
+        }
+      }
+      setEditingMenu(menu);
+      setEditQuantities(Object.fromEntries(order.items.map((item) => [item.menuItemId, item.quantity])));
+      setEditFulfillment(order.fulfillment);
+      setEditPhone(order.customerPhone);
+      setEditNote(order.note || "");
+      setEditingOrderId(order._id);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not load this restaurant's menu.");
+    } finally {
+      setBusyId("");
+    }
+  }
+
+  async function saveOrder(order: RestaurantOrder, event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const items = Object.entries(editQuantities)
+      .filter(([, quantity]) => quantity > 0)
+      .map(([menuItemId, quantity]) => ({ menuItemId, quantity }));
+    if (!items.length) {
+      setError("Keep at least one available dish in your order.");
+      return;
+    }
+    setBusyId(order._id);
+    setError("");
+    setNotice("");
+    try {
+      const updated = await api.updateMyRestaurantOrder(order._id, {
+        items,
+        fulfillment: editFulfillment,
+        phone: editPhone,
+        note: editNote,
+      });
+      setOrders((rows) => rows.map((row) => row._id === updated._id ? updated : row));
+      setEditingOrderId("");
+      setNotice(`${updated.orderNumber} updated.`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not update this order.");
     } finally {
       setBusyId("");
     }
@@ -109,10 +182,52 @@ export function DiningHistory() {
                     <ul className="mt-3 space-y-1 border-t border-line pt-3 text-xs">
                       {order.items.map((item) => <li key={item.menuItemId} className="flex justify-between gap-3"><span>{item.quantity} × {item.name}</span><span>{formatPrice(item.lineTotal)}</span></li>)}
                     </ul>
-                    <div className="mt-3 flex items-center justify-between border-t border-line pt-3 text-xs"><span>Total · pay at restaurant</span><strong>{formatPrice(order.total)}</strong></div>
+                    <div className="mt-3 flex items-center justify-between border-t border-line pt-3 text-xs"><span>Total · {order.paymentStatus === "PAID" ? "paid" : "pay at restaurant"}</span><strong>{formatPrice(order.total)}</strong></div>
                     {order.note && <p className="mt-2 text-[10px] text-muted">Your note: {order.note}</p>}
                     {order.staffNote && <p className="mt-2 text-[10px] text-muted">Restaurant: {order.staffNote}</p>}
-                    {order.status === "NEW" && <Button variant="outline" className="mt-3 min-h-8 px-3 text-red-700" loading={busyId === order._id} onClick={() => void cancelOrder(order)}>Cancel order</Button>}
+                    {order.status === "NEW" && order.paymentStatus === "DUE" && (
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <Button variant="outline" className="min-h-8 px-3" loading={busyId === order._id && editingOrderId !== order._id} onClick={() => editingOrderId === order._id ? setEditingOrderId("") : void beginEditOrder(order)}>
+                          {editingOrderId === order._id ? "Close editor" : "Edit order"}
+                        </Button>
+                        <Button variant="outline" className="min-h-8 px-3 text-red-700" loading={busyId === order._id && editingOrderId === order._id} onClick={() => void cancelOrder(order)}>Cancel order</Button>
+                      </div>
+                    )}
+                    {editingOrderId === order._id && (
+                      <form onSubmit={(event) => void saveOrder(order, event)} className="mt-4 space-y-3 rounded-[4px] border border-line bg-mist p-3">
+                        <h4 className="text-xs font-semibold">Edit your order</h4>
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <label className="text-[10px] font-medium">Fulfilment
+                            <select value={editFulfillment} onChange={(event) => setEditFulfillment(event.target.value as "DINE_IN" | "TAKEAWAY")} className="mt-1 h-9 w-full rounded-[4px] border border-line bg-white px-2 text-xs">
+                              <option value="DINE_IN">Dine in</option><option value="TAKEAWAY">Takeaway</option>
+                            </select>
+                          </label>
+                          <label className="text-[10px] font-medium">Contact phone
+                            <input required type="tel" value={editPhone} onChange={(event) => setEditPhone(event.target.value)} className="mt-1 h-9 w-full rounded-[4px] border border-line bg-white px-2 text-xs" />
+                          </label>
+                        </div>
+                        <div className="space-y-2">
+                          {editingMenu.map((item) => {
+                            const quantity = editQuantities[item._id] || 0;
+                            return <div key={item._id} className="flex items-center justify-between gap-3 rounded-[4px] border border-line bg-white p-2">
+                              <div><p className="text-[11px] font-medium">{item.name}</p><p className="text-[9px] text-muted">{item.category} · {formatPrice(item.price)}{!item.isAvailable && " · currently unavailable"}</p></div>
+                              <div className="flex items-center gap-2">
+                                <button type="button" aria-label={`Remove one ${item.name}`} disabled={quantity === 0} onClick={() => setEditQuantities((values) => ({ ...values, [item._id]: Math.max(0, quantity - 1) }))} className="h-7 w-7 rounded border border-line text-sm disabled:opacity-40">−</button>
+                                <span className="min-w-4 text-center text-xs">{quantity}</span>
+                                <button type="button" aria-label={`Add one ${item.name}`} disabled={!item.isAvailable || quantity >= 20} onClick={() => setEditQuantities((values) => ({ ...values, [item._id]: quantity + 1 }))} className="h-7 w-7 rounded border border-line text-sm disabled:opacity-40">+</button>
+                              </div>
+                            </div>;
+                          })}
+                        </div>
+                        <label className="block text-[10px] font-medium">Order note
+                          <textarea maxLength={1000} rows={2} value={editNote} onChange={(event) => setEditNote(event.target.value)} className="mt-1 w-full rounded-[4px] border border-line bg-white p-2 text-xs" />
+                        </label>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="text-[10px] text-muted">Updated total: {formatPrice(editingMenu.reduce((sum, item) => sum + item.price * (editQuantities[item._id] || 0), 0))}</p>
+                          <Button type="submit" className="min-h-8 px-3" loading={busyId === order._id}>Save changes</Button>
+                        </div>
+                      </form>
+                    )}
                   </Surface>
                 ))}
               </div>

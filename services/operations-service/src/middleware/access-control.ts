@@ -72,9 +72,17 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function getModulePermission(user: AuthUser, module: PropertyModule, action: PermissionAction): boolean | undefined {
-  if (String(user.role || "").toUpperCase() === "HOTEL_HEAD") return true;
+  const role = String(user.role || "").toUpperCase();
+  if (role === "HOTEL_HEAD") return true;
   const permissions = user.permissions;
-  if (!isRecord(permissions)) return undefined;
+  if (!isRecord(permissions) || Object.keys(permissions).length === 0) {
+    if (module === "restaurants") {
+      if (role === "HOTEL_MANAGER") return action !== "delete";
+      if (role === "FRONT_DESK" || role === "AUDITOR") return action === "view";
+      return false;
+    }
+    return undefined;
+  }
 
   const modulePermission = permissions[module];
   if (!isRecord(modulePermission)) return false;
@@ -135,6 +143,7 @@ export async function operationsAccessControl(req: Request, res: Response, next:
       role === "CUSTOMER" && (
         (req.method === "POST" && /^\/api\/v1\/restaurants\/[a-f\d]{24}\/(?:orders|reservations)$/.test(req.path)) ||
         (req.method === "GET" && /^\/api\/v1\/restaurants\/(?:orders|reservations)\/mine$/.test(req.path)) ||
+        (req.method === "PATCH" && /^\/api\/v1\/restaurants\/orders\/[a-f\d]{24}$/.test(req.path)) ||
         (req.method === "POST" && /^\/api\/v1\/restaurants\/(?:orders|reservations)\/[a-f\d]{24}\/cancel$/.test(req.path))
       );
     if (customerReviewSubmission || customerRestaurantReviewSubmission || customerRestaurantTransaction) {

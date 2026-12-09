@@ -28,6 +28,7 @@ restaurantRoutes.get("/admin/reservations", handle("listAdminTableReservations")
 restaurantRoutes.get("/admin", handle("listAdmin"));
 restaurantRoutes.post("/", handle("create"));
 restaurantRoutes.get("/orders/mine", handle("getMyOrders"));
+restaurantRoutes.patch("/orders/:orderId", handle("updateMyOrder"));
 restaurantRoutes.get("/reservations/mine", handle("getMyTableReservations"));
 restaurantRoutes.post("/orders/:orderId/cancel", handle("cancelMyOrder"));
 restaurantRoutes.post("/reservations/:reservationId/cancel", handle("cancelMyTableReservation"));
