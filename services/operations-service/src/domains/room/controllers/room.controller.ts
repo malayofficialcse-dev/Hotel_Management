@@ -18,6 +18,7 @@ function dependencyStatus(error: unknown) {
   if (error instanceof Error && error.message === "Hotel not found") return 404;
   if (typeof error !== "object" || error === null || !("code" in error)) return 400;
   const code = error.code;
+  if (["ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "ENOTFOUND"].includes(String(code))) return 503;
   if (code === 11000) return 409;
   return 400;
 }
