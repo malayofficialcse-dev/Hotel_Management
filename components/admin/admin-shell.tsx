@@ -140,7 +140,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
       if (departments.status === "fulfilled") {
         items.push(...departments.value.map((department: AdminDepartment) => ({
           label: department.name,
-          detail: `${department.hotelId} · Department`,
+          detail: "Shared department · All properties",
           href: "/admin/departments",
         })));
       } else if (effectivePermissions.departments.view) errors.push("Departments");

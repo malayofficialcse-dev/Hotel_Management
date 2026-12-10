@@ -35,8 +35,7 @@ export class EmployeeService {
       repository.list(departmentId, hotelId),
       departments.list(),
     ]);
-    const scopedDepartments = hotelId ? departmentList.filter((department) => department.hotelId === hotelId) : departmentList;
-    const byId = new Map(scopedDepartments.map((department) => [department.id || department._id || "", department]));
+    const byId = new Map(departmentList.map((department) => [department.id || department._id || "", department]));
     return employees.map((employee) => ({ ...employee, department: byId.get(employee.departmentId) || null }));
   }
 
@@ -68,7 +67,7 @@ export class EmployeeService {
     }
 
     const department = await departments.requireDepartment(String(data.departmentId));
-    const hotelId = String(data.hotelId || department.hotelId || "");
+    const hotelId = String(data.hotelId || "");
 
     const hotelShort = getHotelShortCode(
       typeof data.hotelName === "string" ? data.hotelName : undefined,

@@ -123,6 +123,13 @@ export async function operationsAccessControl(req: Request, res: Response, next:
     const role = String(result.user.role || "").toUpperCase();
     const assignedHotelId = result.user.hotelId;
     const isAdmin = role === "ADMIN" || role === "SUPER_ADMIN";
+    if (
+      /^\/api\/v1\/departments(?:\/|$)/.test(req.path) &&
+      req.method !== "GET" &&
+      !isAdmin
+    ) {
+      return res.status(403).json({ message: "Only a super admin can manage master departments" });
+    }
     if (role === "HOTEL_HEAD" && !assignedHotelId) {
       return res.status(403).json({ message: "Hotel assignment required for this resource" });
     }

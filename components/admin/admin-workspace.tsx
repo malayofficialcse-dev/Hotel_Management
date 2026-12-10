@@ -108,7 +108,7 @@ async function loadLiveRecords(section: AdminSection): Promise<AdminRecord[] | n
     return rows.map((department: AdminDepartment) => ({
       id: department._id,
       name: department.name,
-      detail: department.description || `Hotel ${department.hotelId}`,
+      detail: department.description || "Shared across all properties",
       status: department.isActive ? "Active" : "Inactive",
       value: "Department",
       date,
@@ -227,7 +227,6 @@ const createFields: Partial<Record<AdminSection, CreateField[]>> = {
     { name: "specialRequests", label: "Special requests" },
   ],
   departments: [
-    { name: "hotelId", label: "Hotel slug / ID", required: true },
     { name: "name", label: "Department name", required: true },
     { name: "description", label: "Description" },
   ],
@@ -669,6 +668,10 @@ export function AdminWorkspace({ section }: { section: AdminSection }) {
 
   async function onRecordAction(row: AdminRecord) {
     const action = section === "housekeeping" ? "edit" : "delete";
+    if (section === "departments" && !isSuperAdmin) {
+      setNotice("Only a system administrator can manage the shared department list.");
+      return;
+    }
     if (!canPerform(api.getUser(), section as AdminModule, action)) {
       setNotice(`You do not have permission to ${action} records in this module.`);
       return;
@@ -679,14 +682,19 @@ export function AdminWorkspace({ section }: { section: AdminSection }) {
     }
 
     if (section !== "housekeeping") {
-      if (!window.confirm(`Remove ${row.name} from this workspace?`)) return;
+      const confirmation = section === "departments"
+        ? `Deactivate ${row.name} for every property? Employees assigned to it will keep their department history.`
+        : `Remove ${row.name} from this workspace?`;
+      if (!window.confirm(confirmation)) return;
       try {
         if (section === "hotels") await api.deleteHotel(row.id);
         else if (section === "rooms") await api.deleteRoom(row.id);
         else if (section === "departments") await api.deleteDepartment(row.id);
         else if (section === "employees") await api.deleteEmployee(row.id);
         else if (section === "offers") await api.deleteOffer(row.id);
-        setNotice(`${row.name} removed.`);
+        setNotice(section === "departments"
+          ? `${row.name} deactivated for all properties.`
+          : `${row.name} removed.`);
       } catch (error) {
         setNotice(error instanceof Error ? `Could not remove record: ${error.message}` : "Could not remove record.");
         return;
@@ -724,7 +732,7 @@ export function AdminWorkspace({ section }: { section: AdminSection }) {
 
   const user = api.getUser();
   const effectiveMatrix = getEffectivePermissions(user);
-  const isSuperAdmin = user?.role === "ADMIN" || user?.email?.toLowerCase() === "mala@gmail.com";
+  const isSuperAdmin = user?.role === "ADMIN" || user?.role === "SUPER_ADMIN";
   const modPerm = effectiveMatrix[(section === "guest-requests" ? "housekeeping" : section) as AdminModule] || {
     view: false,
     create: false,
@@ -831,7 +839,8 @@ export function AdminWorkspace({ section }: { section: AdminSection }) {
     );
   }
 
-  const actionAvailable = Boolean(createFields[section]) && (isSuperAdmin || modPerm.create);
+  const actionAvailable = Boolean(createFields[section]) && (isSuperAdmin || modPerm.create) &&
+    (section !== "departments" || isSuperAdmin);
   const isRoomAvailabilityCalendarView = section === "rooms" && tab === "Available";
   const roomPanelTitle = section === "rooms" && tab !== "All rooms" ? `${tab} rooms` : `All ${content.title.toLowerCase()}`;
   const unsupportedMessage: Partial<Record<AdminSection, string>> = {
@@ -881,6 +890,9 @@ export function AdminWorkspace({ section }: { section: AdminSection }) {
         actionAvailable={actionAvailable}
         onExportExcel={handleExportExcel}
       />
+      {section === "departments" && notice && (
+        <div className="admin-inline-notice" role="status">{notice}</div>
+      )}
       {live && <Stats section={section} records={roomDisplayRecords} unavailable={loadFailed} />}
       {unsupportedMessage[section] && <div className="admin-inline-notice" role="status">{unsupportedMessage[section]}</div>}
       <section className="admin-panel admin-table-panel">
@@ -1286,7 +1298,6 @@ function CreateRecordDialog({
   const [loadingLookups, setLoadingLookups] = useState(false);
   const [reservationHotels, setReservationHotels] = useState<AdminHotel[]>([]);
   const [reservationRooms, setReservationRooms] = useState<AdminRoom[]>([]);
-  const [employeeHotels, setEmployeeHotels] = useState<AdminHotel[]>([]);
   const [employeeDepartments, setEmployeeDepartments] = useState<AdminDepartment[]>([]);
   const [housekeepingHotels, setHousekeepingHotels] = useState<AdminHotel[]>([]);
   const [housekeepingRooms, setHousekeepingRooms] = useState<AdminRoom[]>([]);
@@ -1295,7 +1306,7 @@ function CreateRecordDialog({
   useEffect(() => {
     let active = true;
     const lookups: [string, string, Promise<{ value: string; label: string }[]>][] = [];
-    if (["rooms", "departments"].includes(section)) {
+    if (section === "rooms") {
       lookups.push(["hotelId", "hotels", api.getAdminHotels().then((rows) =>
         rows.filter((hotel) => section !== "rooms" || initialValues || hotel.isActive).map((hotel) => ({ value: hotel.slug || hotel._id, label: `${hotel.name} · ${hotel.city}` })),
       )]);
@@ -1312,7 +1323,6 @@ function CreateRecordDialog({
     }
     if (section === "employees") {
       lookups.push(["hotelId", "hotels", api.getAdminHotels().then((rows) => {
-        if (active) setEmployeeHotels(rows);
         return rows.map((hotel) => ({ value: hotel.slug || hotel._id, label: `${hotel.name} · ${hotel.city}` }));
       })]);
       lookups.push(["departmentId", "departments", api.getAdminDepartments().then((rows) => {
@@ -1386,23 +1396,13 @@ function CreateRecordDialog({
 
   const employeeDepartmentOptions = useMemo(() => {
     if (section !== "employees") return [];
-    const selectedHotelId = values.hotelId;
-    if (!selectedHotelId) return [];
-    const selectedHotel = employeeHotels.find(
-      (h) => (h.slug || h._id) === selectedHotelId || h._id === selectedHotelId || h.slug === selectedHotelId,
-    );
     return employeeDepartments
-      .filter((dept) => {
-        if (selectedHotel) {
-          return dept.hotelId === selectedHotel.slug || dept.hotelId === selectedHotel._id || dept.hotelId === selectedHotelId;
-        }
-        return dept.hotelId === selectedHotelId;
-      })
+      .filter((dept) => dept.isActive !== false)
       .map((dept) => ({
         value: dept._id,
         label: dept.isActive === false ? `${dept.name} (Inactive)` : dept.name,
       }));
-  }, [section, values.hotelId, employeeHotels, employeeDepartments]);
+  }, [section, employeeDepartments]);
 
   const housekeepingRoomOptions = useMemo(() => {
     if (section !== "housekeeping") return [];
@@ -1489,7 +1489,7 @@ function CreateRecordDialog({
         return Boolean(values.hotelId && reservationRoomOptions.length > 0);
       }
       if (field.name === "departmentId" && section === "employees") {
-        return Boolean(values.hotelId && employeeDepartmentOptions.length > 0);
+        return employeeDepartmentOptions.length > 0;
       }
       if (field.name === "roomNumber" && section === "housekeeping") {
         return Boolean(values.hotelId && housekeepingRoomOptions.length > 0);
@@ -1502,7 +1502,7 @@ function CreateRecordDialog({
       return Boolean(values.hotelId && reservationRoomOptions.length === 0);
     }
     if (field.name === "departmentId" && section === "employees") {
-      return Boolean(values.hotelId && employeeDepartmentOptions.length === 0);
+      return employeeDepartmentOptions.length === 0;
     }
     if (field.name === "roomNumber" && section === "housekeeping") {
       return Boolean(values.hotelId && housekeepingRoomOptions.length === 0);
@@ -1586,14 +1586,13 @@ function CreateRecordDialog({
                   <select
                     required={field.required}
                     value={values[field.name] || ""}
-                    disabled={(isReservationRoom || isEmployeeDept || isHousekeepingRoom) && !values.hotelId}
+                    disabled={(isReservationRoom || isHousekeepingRoom) && !values.hotelId}
                     onChange={(event) => {
                       const val = event.target.value;
                       setValues((current) => ({
                         ...current,
                         [field.name]: val,
                         ...(field.name === "hotelId" && section === "reservations" ? { roomTypeId: "" } : {}),
-                        ...(field.name === "hotelId" && section === "employees" ? { departmentId: "" } : {}),
                         ...(field.name === "hotelId" && section === "housekeeping" ? { roomNumber: "" } : {}),
                       }));
                     }}
@@ -1601,12 +1600,12 @@ function CreateRecordDialog({
                     <option value="">
                       {loadingLookups
                         ? "Loading choices…"
-                        : (isReservationRoom || isEmployeeDept || isHousekeepingRoom) && !values.hotelId
+                        : (isReservationRoom || isHousekeepingRoom) && !values.hotelId
                           ? "Select a hotel first"
                           : isReservationRoom && options.length === 0
                             ? "No rooms available for this hotel"
                             : isEmployeeDept && options.length === 0
-                              ? "No departments for this hotel"
+                              ? "No departments available"
                               : isHousekeepingRoom && options.length === 0
                                 ? "No rooms available for this hotel"
                                 : "Select an option"}

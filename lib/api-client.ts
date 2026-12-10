@@ -89,7 +89,6 @@ export interface RoomAvailabilityCalendar {
 
 export interface AdminDepartment {
   _id: string;
-  hotelId: string;
   name: string;
   description?: string;
   isActive: boolean;
@@ -704,8 +703,7 @@ export const api = {
   updateRoom(id: string, data: Record<string, unknown>) { return request<AdminRoom>(`/rooms/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(data) }); },
   deleteRoom(id: string) { return request<void>(`/rooms/${encodeURIComponent(id)}`, { method: "DELETE" }); },
   async getAdminDepartments() {
-    const rows = await request<AdminDepartment[]>("/departments");
-    return scopeByHotel(rows, (department) => department.hotelId);
+    return request<AdminDepartment[]>("/departments");
   },
   createDepartment(data: Record<string, unknown>) { return request<AdminDepartment>("/departments", { method: "POST", body: JSON.stringify(data) }); },
   deleteDepartment(id: string) { return request<void>(`/departments/${encodeURIComponent(id)}`, { method: "DELETE" }); },

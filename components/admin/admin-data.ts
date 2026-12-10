@@ -62,7 +62,7 @@ export const sectionTitles: Record<AdminSection, { title: string; subtitle: stri
   rooms: { title: "Rooms", subtitle: "Room types and inventory stored in the room catalog.", action: "Add room" },
   reservations: { title: "Reservations", subtitle: "Bookings recorded by the reservation service.", action: "New reservation" },
   customers: { title: "Customers", subtitle: "Customer records from the user service.", action: "Add customer" },
-  departments: { title: "Departments", subtitle: "Departments stored for your properties.", action: "Add department" },
+  departments: { title: "Departments", subtitle: "Portfolio-wide department master data shared by every property.", action: "Add department" },
   employees: { title: "Employees", subtitle: "Employee records stored in the employee service.", action: "Add employee" },
   housekeeping: { title: "Housekeeping", subtitle: "Tasks stored by the housekeeping service.", action: "Create task" },
   "guest-requests": { title: "Guest service requests", subtitle: "Requests submitted by guests for their active stays.", action: "Review requests" },

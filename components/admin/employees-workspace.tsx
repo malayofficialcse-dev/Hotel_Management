@@ -477,16 +477,8 @@ export function EmployeesWorkspace() {
 
   // Create Employee Form - Modal Department Options
   const modalDepartments = useMemo(() => {
-    if (!createForm.hotelId) return departments;
-    const selHotel = hotels.find((h) => (h.slug || h._id) === createForm.hotelId || h._id === createForm.hotelId);
-    const filtered = departments.filter((d) => {
-      if (selHotel) {
-        return d.hotelId === selHotel.slug || d.hotelId === selHotel._id || d.hotelId === createForm.hotelId;
-      }
-      return d.hotelId === createForm.hotelId;
-    });
-    return filtered.length > 0 ? filtered : departments;
-  }, [createForm.hotelId, departments, hotels]);
+    return departments.filter((department) => department.isActive !== false);
+  }, [departments]);
 
   async function handleCreateEmployee(e: React.FormEvent) {
     e.preventDefault();

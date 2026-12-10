@@ -178,6 +178,31 @@ async function seedDepartmentsAndEmployees() {
   const allSeededEmployees = [];
   const allSeededDepartments = [];
 
+  // Consolidate older per-hotel copies into one shared master department per name.
+  const existingDepartments = await deptCollection.find({}).toArray();
+  for (const template of DEPARTMENT_TEMPLATES) {
+    const nameKey = template.name.normalize('NFKC').trim().toLowerCase();
+    const canonicalId = createDeterministicObjectId(`dept_master_${nameKey}`);
+    const matches = existingDepartments.filter((department) =>
+      String(department.name || '').normalize('NFKC').trim().toLowerCase() === nameKey
+    );
+    await deptCollection.updateOne(
+      { _id: canonicalId },
+      {
+        $set: { name: template.name, nameKey, description: template.description, isActive: true, updatedAt: new Date() },
+        $unset: { hotelId: '', headId: '' },
+        $setOnInsert: { createdAt: new Date() },
+      },
+      { upsert: true },
+    );
+    const legacyIds = matches.map((department) => department._id.toString()).filter((id) => id !== canonicalId.toString());
+    if (legacyIds.length) {
+      await prisma.employee.updateMany({ where: { departmentId: { in: legacyIds } }, data: { departmentId: canonicalId.toString() } });
+      await prisma.task.updateMany({ where: { departmentId: { in: legacyIds } }, data: { departmentId: canonicalId.toString() } });
+      await deptCollection.deleteMany({ _id: { $in: matches.filter((department) => department._id.toString() !== canonicalId.toString()).map((department) => department._id) } });
+    }
+  }
+
   // 5. Iterate through each hotel and seed departments and employees
   console.log('\n[4/5] Seeding Departments and Employees for each property...');
 
@@ -195,7 +220,7 @@ async function seedDepartmentsAndEmployees() {
       const template = DEPARTMENT_TEMPLATES[dIdx];
 
       // Generate deterministic 24-char ObjectId for the department
-      const deptObjectId = createDeterministicObjectId(`dept_${hotelIdStr}_${template.name}`);
+      const deptObjectId = createDeterministicObjectId(`dept_master_${template.name.toLowerCase()}`);
       const deptIdStr = deptObjectId.toString();
 
       // Upsert department in MongoDB hotel_departments
@@ -204,11 +229,12 @@ async function seedDepartmentsAndEmployees() {
         {
           $set: {
             name: template.name,
-            hotelId: hotelIdStr,
+            nameKey: template.name.normalize('NFKC').trim().toLowerCase(),
             description: template.description,
             isActive: true,
             updatedAt: new Date()
           },
+          $unset: { hotelId: '', headId: '' },
           $setOnInsert: {
             createdAt: new Date()
           }
@@ -216,28 +242,7 @@ async function seedDepartmentsAndEmployees() {
         { upsert: true }
       );
 
-      // Upsert department in PostgreSQL hotel_operations_db
-      await prisma.$executeRawUnsafe(`
-        INSERT INTO departments (id, name, hotel_id, description, created_at, updated_at)
-        VALUES ($1, $2, $3, $4, NOW(), NOW())
-        ON CONFLICT (id) DO UPDATE SET
-          name = EXCLUDED.name,
-          hotel_id = EXCLUDED.hotel_id,
-          description = EXCLUDED.description,
-          updated_at = NOW();
-      `, deptIdStr, template.name, hotelIdStr, template.description);
-
-      // Also ensure lookup by hotelSlug works in Postgres
-      const slugDeptId = createDeterministicObjectId(`dept_${hotelSlug}_${template.name}`).toString();
-      await prisma.$executeRawUnsafe(`
-        INSERT INTO departments (id, name, hotel_id, description, created_at, updated_at)
-        VALUES ($1, $2, $3, $4, NOW(), NOW())
-        ON CONFLICT (id) DO NOTHING;
-      `, slugDeptId, template.name, hotelSlug, template.description);
-
       allSeededDepartments.push({ id: deptIdStr, name: template.name, hotelId: hotelIdStr });
-
-      let deptHeadEmployeeId = null;
 
       // Seed employees for this department
       for (let eIdx = 0; eIdx < template.employees.length; eIdx++) {
@@ -311,10 +316,6 @@ async function seedDepartmentsAndEmployees() {
           JSON.stringify(permissions)
         );
 
-        if (empTemplate.isHead) {
-          deptHeadEmployeeId = employeeId;
-        }
-
         allSeededEmployees.push({
           id: employeeId,
           code: employeeCode,
@@ -325,17 +326,7 @@ async function seedDepartmentsAndEmployees() {
         });
       }
 
-      // Link Department Head in both MongoDB and PostgreSQL
-      if (deptHeadEmployeeId) {
-        await deptCollection.updateOne(
-          { _id: deptObjectId },
-          { $set: { headId: deptHeadEmployeeId } }
-        );
-
-        await prisma.$executeRawUnsafe(`
-          UPDATE departments SET head_id = $1 WHERE id = $2;
-        `, deptHeadEmployeeId, deptIdStr);
-      }
+      // Department heads are property-specific employees and do not belong on the shared master record.
     }
 
     console.log(`   âœ¨ Seeded ${DEPARTMENT_TEMPLATES.length} departments & ${empSeqCounter - 1} employees for ${hotel.name}`);

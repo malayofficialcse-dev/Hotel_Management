@@ -4,7 +4,7 @@ export interface DepartmentSummary {
   _id?: string;
   id?: string;
   name: string;
-  hotelId: string;
+  hotelId?: string;
   isActive?: boolean;
 }
 
@@ -16,12 +16,12 @@ function decodeDepartments(reply: { json: string }): DepartmentSummary[] {
 
 export class DepartmentClientService {
   async list() {
-    return DepartmentModel.find({ isActive: true }).lean<DepartmentSummary[]>();
+    return DepartmentModel.find({}).lean<DepartmentSummary[]>();
   }
 
   async requireDepartment(id: string) {
     const department = await DepartmentModel.findById(id).lean<DepartmentSummary>();
-    if (!department) throw new Error("Department not found");
+    if (!department || department.isActive === false) throw new Error("Active department not found");
     return department;
   }
 }
