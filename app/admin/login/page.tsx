@@ -62,7 +62,7 @@ export default function AdminLoginPage() {
         </div>
         <h1 className="text-3xl font-bold tracking-tight text-zinc-100">StayEase Admin Portal</h1>
         <p className="mt-2 text-sm text-zinc-400">
-          Enter administrative or employee credentials (email or employee ID) to access the console.
+          Enter administrative or employee credentials (work email or employee code) to access the console.
         </p>
       </div>
 
@@ -78,7 +78,7 @@ export default function AdminLoginPage() {
 
             <div>
               <label htmlFor="email" className="block text-xs font-medium uppercase tracking-wider text-zinc-300">
-                Email Address or Employee ID
+                Work Email or Employee Code
               </label>
               <div className="mt-1.5">
                 <input
@@ -88,7 +88,10 @@ export default function AdminLoginPage() {
                   autoComplete="username"
                   required
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    setError("");
+                  }}
                   className="block w-full rounded-lg bg-[#0a1210] border border-zinc-700/60 px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500 transition-colors"
                   placeholder="admin@stayease.com or DFD/EMP/0004"
                 />
@@ -109,7 +112,10 @@ export default function AdminLoginPage() {
                   autoComplete="current-password"
                   required
                   value={password}
-                  onChange={(e) => setPassword(e.target.value)}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    setError("");
+                  }}
                   className="block w-full rounded-lg bg-[#0a1210] border border-zinc-700/60 px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500 transition-colors"
                   placeholder="••••••••"
                 />
@@ -121,7 +127,7 @@ export default function AdminLoginPage() {
                 <span className="font-semibold text-emerald-300">Admin Account:</span> <code className="text-white">mala@gmail.com</code> &middot; Pass: <code className="text-white">123456</code>
               </div>
               <div>
-                <span className="font-semibold text-emerald-300">Staff Login:</span> Use your <span className="text-white font-medium">Employee ID</span> (e.g. <code className="text-white">DFD/EMP/0004</code>) or work email. First-time accounts use the employee ID as the temporary password.
+                <span className="font-semibold text-emerald-300">Staff Login:</span> Use your <span className="text-white font-medium">Employee Code</span> (the code shown in Employees, e.g. <code className="text-white">IRB/EMP/0003</code>) or work email. On the first sign-in, enter that same code as the temporary password.
               </div>
             </div>
 
