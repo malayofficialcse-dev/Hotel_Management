@@ -142,13 +142,18 @@ export function RoomAvailabilityCalendar({ roomTypeId, roomCount, checkIn, check
           const past = key < today;
           const unavailable = !availability || availability.availableInventory < roomCount;
           const selectingCheckout = Boolean(anchor && key > anchor);
-          const soldOut = availability?.status === "FULL";
+          const soldOut = Boolean(
+            availability &&
+            (availability.availableInventory <= 0 || availability.status === "FULL"),
+          );
           const partiallyBooked = availability?.status === "PARTIALLY_BOOKED";
           const lowAvailability = availability?.status === "LIMITED";
           const selected = key === checkIn || key === checkOut || (key > checkIn && key < checkOut);
           const description = !availability
             ? "Availability not loaded"
-            : `${availability.availableInventory} of ${calendar?.totalInventory ?? 0} rooms available`;
+            : soldOut
+              ? "Fully booked; no rooms available"
+              : `${availability.availableInventory} of ${calendar?.totalInventory ?? 0} rooms available`;
           return (
             <button
               key={key}
@@ -158,10 +163,10 @@ export function RoomAvailabilityCalendar({ roomTypeId, roomCount, checkIn, check
               onClick={() => chooseDate(key)}
               aria-label={`${new Date(`${key}T00:00:00`).toLocaleDateString()}, ${description}`}
               title={description}
-              className={`relative flex min-h-10 flex-col items-center justify-center rounded text-[11px] transition-colors disabled:cursor-not-allowed ${selected
-                  ? "bg-forest font-semibold text-white"
-                  : soldOut
-                    ? "bg-red-100 text-red-500 line-through cursor-not-allowed"
+              className={`relative flex min-h-10 flex-col items-center justify-center rounded text-[11px] transition-colors disabled:cursor-not-allowed ${soldOut
+                  ? "bg-red-100 text-red-800 ring-1 ring-inset ring-red-200"
+                  : selected
+                    ? "bg-forest font-semibold text-white"
                     : partiallyBooked
                       ? lowAvailability
                         ? "bg-orange-100 text-orange-900 hover:bg-orange-200"
