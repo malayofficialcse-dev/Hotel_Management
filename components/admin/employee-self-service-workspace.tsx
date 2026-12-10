@@ -65,12 +65,134 @@ function printLetter(letter: EmployeeLetter) {
 function printPayslip(record: EmployeePayslip) {
   const printWindow = window.open("", "_blank", "width=800,height=900");
   if (!printWindow) throw new Error("Allow pop-ups to print or save your payslip.");
-  const rows = (items: EmployeePayslip["earningsBreakdown"]) =>
-    (items || []).map((item) => `<tr><td>${escapeHtml(item.name)}</td><td>${escapeHtml(money(item.amount))}</td></tr>`).join("") ||
-    "<tr><td colspan='2'>None</td></tr>";
-  const gross = record.earningsBreakdown?.reduce((sum, item) => sum + item.amount, 0) ?? record.baseSalary + record.allowances;
+  const earnings = record.earningsBreakdown?.length
+    ? record.earningsBreakdown
+    : [
+        { name: "Base salary", amount: record.baseSalary, taxable: true },
+        ...(record.allowances > 0 ? [{ name: "Allowances", amount: record.allowances, taxable: true }] : []),
+      ];
+  const deductions = record.deductionsBreakdown?.length
+    ? record.deductionsBreakdown
+    : record.deductions > 0
+      ? [{ name: "Deductions", amount: record.deductions, taxable: false }]
+      : [];
+  const rows = (items: typeof earnings) =>
+    items.map((item) => `<tr><td>${escapeHtml(item.name)}</td><td class="amount">${escapeHtml(money(item.amount))}</td></tr>`).join("") ||
+    "<tr><td class='empty' colspan='2'>No deductions for this pay period.</td></tr>";
+  const gross = earnings.reduce((sum, item) => sum + item.amount, 0);
+  const deductionsTotal = deductions.reduce((sum, item) => sum + item.amount, 0);
+  const employeeName = record.employee?.name || "Employee";
+  const employeeReference = record.employee?.employeeCode || record.employee?.email || "—";
+  const payPeriod = new Date(`${record.payrollMonth}-01T00:00:00`).toLocaleDateString("en-IN", {
+    month: "long",
+    year: "numeric",
+  });
+  const paidDate = record.paidAt ? new Date(record.paidAt).toLocaleDateString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  }) : "—";
   printWindow.document.write(
-    `<html><head><title>Payslip ${escapeHtml(record.payrollMonth)}</title><style>body{font:14px Arial,sans-serif;padding:40px;max-width:760px;margin:auto;color:#203b32}table{width:100%;border-collapse:collapse;margin:16px 0}td{padding:9px;border-bottom:1px solid #ddd}.total{font-size:19px;font-weight:bold;text-align:right}</style></head><body><h1>StayEase Payslip</h1><p>${escapeHtml(record.employee?.name)} · ${escapeHtml(record.employee?.employeeCode || record.employee?.email)}</p><p>Pay period: ${escapeHtml(record.payrollMonth)}</p><p>Paid on: ${escapeHtml(record.paidAt ? new Date(record.paidAt).toLocaleDateString("en-IN") : "—")}</p><h2>Earnings</h2><table>${rows(record.earningsBreakdown)}</table><h2>Deductions</h2><table>${rows(record.deductionsBreakdown)}</table><p>Paid days: ${record.paidDays} / ${record.workingDays}</p><p class='total'>Gross earnings: ${escapeHtml(money(gross))}</p><p class='total'>Net pay: ${escapeHtml(money(record.netSalary))}</p><button onclick="window.print()">Print / Save PDF</button></body></html>`,
+    `<!doctype html>
+    <html lang="en">
+      <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>Payslip ${escapeHtml(record.payrollMonth)}</title>
+        <style>
+          *{box-sizing:border-box}
+          body{margin:0;padding:32px;background:#f3f6f4;color:#26352f;font:14px Arial,Helvetica,sans-serif}
+          .page{max-width:820px;margin:0 auto}
+          .actions{display:flex;justify-content:flex-end;margin-bottom:16px}
+          button{border:0;border-radius:4px;background:#203b32;color:#fff;padding:11px 18px;font-size:13px;font-weight:600;cursor:pointer}
+          .sheet{background:#fff;border:1px solid #dfe6e1;border-radius:8px;padding:40px;box-shadow:0 4px 18px #203b3210}
+          .header{display:flex;justify-content:space-between;gap:24px;padding-bottom:24px;border-bottom:1px solid #dfe6e1}
+          .brand{display:flex;align-items:center;gap:10px;color:#203b32;font-size:22px;font-weight:700;letter-spacing:-.4px}
+          .brand-mark{display:grid;width:36px;height:36px;place-items:center;border-radius:5px;background:#203b32;color:#fff;font-size:19px}
+          .subtitle{margin:13px 0 0;color:#6b7871;font-size:11px}
+          .doc{text-align:right}
+          .badge{display:inline-block;border-radius:3px;background:#e7f3ec;color:#203b32;padding:6px 9px;font-size:10px;font-weight:700;letter-spacing:.5px}
+          .doc-label,.label{color:#7a8780;font-size:10px;font-weight:700;letter-spacing:.7px;text-transform:uppercase}
+          .doc-ref{margin-top:12px;color:#26352f;font-family:monospace;font-size:12px;font-weight:700;overflow-wrap:anywhere}
+          .section-title{margin:0 0 12px;color:#68756e;font-size:10px;font-weight:700;letter-spacing:.8px;text-transform:uppercase}
+          .details{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:22px}
+          .card{min-width:0;border:1px solid #e1e8e3;border-radius:5px;background:#f8faf8;padding:16px}
+          .detail-name{margin:0 0 7px;font-size:15px;font-weight:700}
+          .detail-line{margin:4px 0;color:#66736c;font-size:11px;overflow-wrap:anywhere}
+          .detail-line strong{color:#34443c;font-weight:600}
+          .table-wrap{margin-top:24px}
+          table{width:100%;border-collapse:collapse}
+          th{background:#f1f5f2;color:#647169;padding:11px 12px;text-align:left;font-size:10px;letter-spacing:.5px}
+          th:last-child,td.amount{text-align:right}
+          td{border-bottom:1px solid #e4e9e5;padding:12px;font-size:12px}
+          td.amount{white-space:nowrap;font-weight:600}
+          td.empty{color:#7a8780}
+          .totals{display:grid;gap:9px;width:min(100%,310px);margin:18px 0 0 auto}
+          .total-row{display:flex;justify-content:space-between;gap:16px;color:#647169;font-size:12px}
+          .net{margin-top:5px;border-radius:5px;background:#203b32;color:#fff;padding:15px 16px}
+          .net .total-row{align-items:center;color:#fff;font-size:12px}
+          .net strong{font-size:19px}
+          .paid-days{margin-top:20px;border:1px solid #e1e8e3;border-radius:5px;padding:13px 15px;color:#647169;font-size:11px}
+          .paid-days strong{color:#34443c}
+          .footer{margin-top:26px;border-top:1px solid #e1e8e3;padding-top:14px;color:#7a8780;font-size:10px;line-height:1.6}
+          @media(max-width:600px){body{padding:12px}.sheet{padding:22px}.header{flex-direction:column}.doc{text-align:left}.details{grid-template-columns:1fr}.totals{width:100%}}
+          @media print{body{padding:0;background:#fff}.page{max-width:none}.actions{display:none!important}.sheet{border:0;border-radius:0;padding:0;box-shadow:none}.details,.table-wrap,.totals,.paid-days{break-inside:avoid}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+        </style>
+      </head>
+      <body>
+        <main class="page">
+          <div class="actions"><button type="button" onclick="window.print()">Print / Save PDF</button></div>
+          <article class="sheet">
+            <header class="header">
+              <div>
+                <div class="brand"><span class="brand-mark">S</span><span>StayEase</span></div>
+                <p class="subtitle">Human Resources · Salary statement</p>
+              </div>
+              <div class="doc">
+                <span class="badge">PAID</span>
+                <div class="doc-label" style="margin-top:12px">PAYSLIP REFERENCE</div>
+                <div class="doc-ref">${escapeHtml(record.id)}</div>
+              </div>
+            </header>
+            <section class="details">
+              <div class="card">
+                <h2 class="section-title">Employee details</h2>
+                <p class="detail-name">${escapeHtml(employeeName)}</p>
+                <p class="detail-line">Employee ID: <strong>${escapeHtml(employeeReference)}</strong></p>
+                ${record.employee?.email ? `<p class="detail-line">Email: <strong>${escapeHtml(record.employee.email)}</strong></p>` : ""}
+              </div>
+              <div class="card">
+                <h2 class="section-title">Pay period</h2>
+                <p class="detail-name">${escapeHtml(payPeriod)}</p>
+                <p class="detail-line">Paid on: <strong>${escapeHtml(paidDate)}</strong></p>
+                <p class="detail-line">Payroll status: <strong>${escapeHtml(record.status)}</strong></p>
+              </div>
+            </section>
+            <section class="table-wrap">
+              <h2 class="section-title">Earnings</h2>
+              <table>
+                <thead><tr><th>Description</th><th>Amount (INR)</th></tr></thead>
+                <tbody>${rows(earnings)}</tbody>
+              </table>
+            </section>
+            <section class="table-wrap">
+              <h2 class="section-title">Deductions</h2>
+              <table>
+                <thead><tr><th>Description</th><th>Amount (INR)</th></tr></thead>
+                <tbody>${rows(deductions)}</tbody>
+              </table>
+            </section>
+            <section class="paid-days"><strong>Paid days:</strong> ${escapeHtml(record.paidDays)} / ${escapeHtml(record.workingDays)} working days</section>
+            <section class="totals">
+              <div class="total-row"><span>Gross earnings</span><strong>${escapeHtml(money(gross))}</strong></div>
+              <div class="total-row"><span>Total deductions</span><strong>${escapeHtml(money(deductionsTotal))}</strong></div>
+              <div class="net"><div class="total-row"><span>Net pay</span><strong>${escapeHtml(money(record.netSalary))}</strong></div></div>
+            </section>
+            <footer class="footer">This is a computer-generated payslip issued by StayEase Human Resources. This statement is intended for the employee named above.</footer>
+          </article>
+        </main>
+      </body>
+    </html>`,
   );
   printWindow.document.close();
 }
