@@ -34,8 +34,9 @@ export class PaymentService {
 
   private async fetchAuthorizedBookingByCode(bookingCode: string, authorization: string) {
     const response = await axios.get(
-      `${env.BOOKING_SERVICE_URL}/api/v1/bookings/code/${encodeURIComponent(bookingCode)}`,
+      `${env.BOOKING_SERVICE_URL}/api/v1/bookings/code`,
       {
+        params: { code: bookingCode },
         headers: {
           Authorization: authorization,
           ...(env.INTERNAL_SERVICE_SECRET ? { "X-Internal-Service-Secret": env.INTERNAL_SERVICE_SECRET } : {}),
@@ -60,7 +61,19 @@ export class PaymentService {
     try {
       booking = await this.fetchAuthorizedBooking(dto.bookingId, authorization);
     } catch {
-      throw new BadRequestException("Booking not found or not accessible");
+      // A booking code is the stable reference carried through the guest
+      // checkout flow. Resolve it through the authorized query endpoint when
+      // an old/stale booking ID was supplied.
+      try {
+        booking = dto.bookingCode
+          ? await this.fetchAuthorizedBookingByCode(dto.bookingCode, authorization)
+          : null;
+      } catch {
+        throw new BadRequestException("Booking not found or not accessible. Check that you are signed in to the account used to create it.");
+      }
+      if (!booking) {
+        throw new BadRequestException("Booking not found or not accessible. Check that you are signed in to the account used to create it.");
+      }
     }
 
     const isStaff = isStaffRole(role);

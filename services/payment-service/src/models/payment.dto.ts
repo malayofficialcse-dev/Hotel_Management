@@ -5,6 +5,7 @@ import {
   IsPositive,
   IsOptional,
 } from 'class-validator';
+import { Type } from 'class-transformer';
 
 export class CreatePaymentIntentDto {
   @IsString()
@@ -15,7 +16,10 @@ export class CreatePaymentIntentDto {
   @IsNotEmpty()
   bookingCode: string;
 
-  @IsNumber()
+  // JSON callers can send numeric form values as strings. Normalize them at
+  // the DTO boundary so validation and the authoritative booking lookup agree.
+  @Type(() => Number)
+  @IsNumber({ allowNaN: false, allowInfinity: false })
   @IsPositive()
   amount: number;
 

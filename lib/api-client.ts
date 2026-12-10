@@ -973,13 +973,8 @@ export const api = {
   },
   confirmBooking(bookingId: string) { return bookingRequest<{ success: boolean }>(`/bookings/${bookingId}/confirm`, { method: "POST" }).then(() => { publishReservationChange(); return true; }).catch(() => false); },
   async getBookingByCode(code: string) {
-    try {
-      const res = await bookingRequest<any>(`/bookings/code?code=${encodeURIComponent(code)}`);
-      return res?.data || res;
-    } catch {
-      const res = await bookingRequest<any>(`/bookings/code/${encodeURIComponent(code)}`);
-      return res?.data || res;
-    }
+    const res = await bookingRequest<any>(`/bookings/code?code=${encodeURIComponent(code)}`);
+    return res?.data || res;
   },
   getGuestServiceRequests(bookingId: string) { return bookingRequest<GuestServiceRequest[]>(`/bookings/${encodeURIComponent(bookingId)}/service-requests`); },
   createGuestServiceRequest(bookingId: string, requestType: string, details: string) { return bookingRequest<GuestServiceRequest>(`/bookings/${encodeURIComponent(bookingId)}/service-requests`, { method: "POST", body: JSON.stringify({ requestType, details }) }); },
@@ -1019,7 +1014,7 @@ export const api = {
     return paymentRequest<any>(`/payments/lookup?code=${encodeURIComponent(code)}`);
   },
   createPaymentIntent(bookingId: string, bookingCode: string, amount: number, paymentMethod?: string) {
-    return paymentRequest<any>("/payments/intent", { method: "POST", body: JSON.stringify({ bookingId, bookingCode, amount, paymentMethod }) });
+    return paymentRequest<any>("/payments/intent", { method: "POST", body: JSON.stringify({ bookingId, bookingCode, amount: Number(amount), paymentMethod }) });
   },
   confirmPaymentIntent(data: string | { paymentId: string; paymentMethod?: string;[key: string]: unknown }) {
     const body = typeof data === "string" ? { paymentId: data } : data;
