@@ -12,3 +12,4 @@ assets
 public
 figma
 dist
+/services/operations-service/dist/generated/

@@ -8,6 +8,7 @@
     "build": "tsc -p tsconfig.json",
     "start": "node dist/main.js",
     "prisma:generate": "prisma generate --schema prisma/schema.prisma",
+    "seed:hr-holidays": "node prisma/seed-hr-holidays.mjs",
     "postinstall": "prisma generate --schema prisma/schema.prisma"
   },
   "dependencies": {

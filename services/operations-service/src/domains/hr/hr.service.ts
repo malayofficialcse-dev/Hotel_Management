@@ -44,6 +44,88 @@ async function employeesById(employeeIds: string[]) {
 }
 
 export class HrService {
+  private defaultStatutorySettings(hotelId?: string) {
+    return {
+      scopeKey: hotelId || "PORTFOLIO", hotelId: hotelId || null, jurisdiction: null,
+      pfEnabled: false, pfEmployeeRate: 12, pfEmployerRate: 12, pfWageCeiling: 15000, pfApplyAboveCeiling: false,
+      esiEnabled: false, esiEmployeeRate: 0.75, esiEmployerRate: 3.25, esiWageCeiling: 21000, esiLowWageDailyExemption: 176,
+      professionalTaxEnabled: false, professionalTaxSlabs: [], medicalInsuranceEnabled: false, medicalInsuranceEmployerRate: 0,
+    };
+  }
+
+  async getPayrollStatutorySettings(hotelId?: string) {
+    const settings = await prisma.payrollStatutorySettings.findUnique({ where: { scopeKey: hotelId || "PORTFOLIO" } });
+    return settings || this.defaultStatutorySettings(hotelId);
+  }
+
+  async savePayrollStatutorySettings(body: Record<string, unknown>, hotelId?: string) {
+    const defaults = this.defaultStatutorySettings(hotelId);
+    const percent = (key: string, fallback: number) => {
+      const value = body[key] === undefined ? fallback : Number(body[key]);
+      if (!Number.isFinite(value) || value < 0 || value > 100) throw badRequest(`${key} must be from 0 to 100`);
+      return value;
+    };
+    const nonnegative = (key: string, fallback: number) => {
+      const value = body[key] === undefined ? fallback : Number(body[key]);
+      if (!Number.isFinite(value) || value < 0) throw badRequest(`${key} must be zero or greater`);
+      return value;
+    };
+    const rawSlabs = body.professionalTaxSlabs ?? defaults.professionalTaxSlabs;
+    if (!Array.isArray(rawSlabs) || rawSlabs.some((slab) => {
+      if (!slab || typeof slab !== "object") return true;
+      const item = slab as Record<string, unknown>;
+      return !Number.isFinite(Number(item.minSalary)) || Number(item.minSalary) < 0 || (item.maxSalary !== null && item.maxSalary !== undefined && (!Number.isFinite(Number(item.maxSalary)) || Number(item.maxSalary) < Number(item.minSalary))) || !Number.isFinite(Number(item.amount)) || Number(item.amount) < 0 || (item.februaryAmount !== null && item.februaryAmount !== undefined && (!Number.isFinite(Number(item.februaryAmount)) || Number(item.februaryAmount) < 0));
+    })) throw badRequest("Professional tax slabs must contain valid salary ranges and amounts.");
+    const data = {
+      hotelId: hotelId || null,
+      jurisdiction: typeof body.jurisdiction === "string" && body.jurisdiction.trim() ? body.jurisdiction.trim().slice(0, 80) : null,
+      pfEnabled: body.pfEnabled === true, pfEmployeeRate: percent("pfEmployeeRate", defaults.pfEmployeeRate), pfEmployerRate: percent("pfEmployerRate", defaults.pfEmployerRate), pfWageCeiling: nonnegative("pfWageCeiling", defaults.pfWageCeiling), pfApplyAboveCeiling: body.pfApplyAboveCeiling === true,
+      esiEnabled: body.esiEnabled === true, esiEmployeeRate: percent("esiEmployeeRate", defaults.esiEmployeeRate), esiEmployerRate: percent("esiEmployerRate", defaults.esiEmployerRate), esiWageCeiling: nonnegative("esiWageCeiling", defaults.esiWageCeiling), esiLowWageDailyExemption: nonnegative("esiLowWageDailyExemption", defaults.esiLowWageDailyExemption),
+      professionalTaxEnabled: body.professionalTaxEnabled === true, professionalTaxSlabs: rawSlabs as object[],
+      medicalInsuranceEnabled: body.medicalInsuranceEnabled === true, medicalInsuranceEmployerRate: percent("medicalInsuranceEmployerRate", defaults.medicalInsuranceEmployerRate),
+    };
+    return prisma.payrollStatutorySettings.upsert({ where: { scopeKey: hotelId || "PORTFOLIO" }, create: { ...data, scopeKey: hotelId || "PORTFOLIO" }, update: data });
+  }
+
+  async listPayrollStatutoryProfiles(hotelId?: string) {
+    const staff = await prisma.employee.findMany({ where: { isActive: true, ...(hotelId ? { hotelId } : {}) }, include: { statutoryProfile: true }, orderBy: { name: "asc" } });
+    return staff.map(({ statutoryProfile, ...employee }) => ({ ...(statutoryProfile || { pfEnrolled: false, esiInsured: false, esiCoverageContinues: false, esiEmployeeExempt: false, medicalInsuranceAmount: 0 }), employeeId: employee.id, employee }));
+  }
+
+  async savePayrollStatutoryProfile(employeeIdValue: string, body: Record<string, unknown>, hotelId?: string) {
+    const id = employeeId(employeeIdValue);
+    const employee = await requireEmployee(id, hotelId);
+    const amount = Number(body.medicalInsuranceAmount ?? 0);
+    const pfWageOverride = body.pfWageOverride === null || body.pfWageOverride === "" || body.pfWageOverride === undefined ? null : Number(body.pfWageOverride);
+    const esiWageOverride = body.esiWageOverride === null || body.esiWageOverride === "" || body.esiWageOverride === undefined ? null : Number(body.esiWageOverride);
+    if (!Number.isFinite(amount) || amount < 0 || (pfWageOverride !== null && (!Number.isFinite(pfWageOverride) || pfWageOverride < 0)) || (esiWageOverride !== null && (!Number.isFinite(esiWageOverride) || esiWageOverride < 0))) throw badRequest("Payroll profile amounts must be zero or greater.");
+    const data = { pfEnrolled: body.pfEnrolled === true, pfWageOverride, providentFundNumber: typeof body.providentFundNumber === "string" ? body.providentFundNumber.trim().slice(0, 32) || null : null, esiInsured: body.esiInsured === true, esiCoverageContinues: body.esiCoverageContinues === true, esiWageOverride, esiInsuranceNumber: typeof body.esiInsuranceNumber === "string" ? body.esiInsuranceNumber.trim().slice(0, 32) || null : null, esiEmployeeExempt: body.esiEmployeeExempt === true, medicalInsuranceAmount: amount };
+    return prisma.payrollStatutoryProfile.upsert({ where: { employeeId: employee.id }, create: { employeeId: employee.id, ...data }, update: data });
+  }
+
+  async listPayrollRuns(hotelId?: string, month?: string) {
+    const runs = await prisma.payrollRun.findMany({
+      where: { ...(hotelId ? { hotelId } : {}), ...(month ? { payrollMonth: month } : {}) },
+      include: { records: true, events: { orderBy: { createdAt: "asc" } } },
+      orderBy: [{ payrollMonth: "desc" }, { createdAt: "desc" }],
+    });
+    const employees = await employeesById(runs.flatMap((run) => run.records.map((record) => record.employeeId)));
+    return runs.map((run) => ({
+      ...run,
+      records: run.records.map((record) => ({ ...record, employee: employees.get(record.employeeId) || null })),
+    }));
+  }
+
+  async getPayrollRun(id: string) {
+    const run = await prisma.payrollRun.findUnique({
+      where: { id },
+      include: { records: true, events: { orderBy: { createdAt: "asc" } } },
+    });
+    if (!run) throw notFound("Payroll run not found");
+    const employees = await employeesById(run.records.map((record) => record.employeeId));
+    return { ...run, records: run.records.map((record) => ({ ...record, employee: employees.get(record.employeeId) || null })) };
+  }
+
   async listPayroll(hotelId?: string, month?: string) {
     const rows = await prisma.payrollRecord.findMany({
       where: { ...(hotelId ? { hotelId } : {}), ...(month ? { payrollMonth: month } : {}) },
@@ -53,42 +135,229 @@ export class HrService {
     return rows.map((row) => ({ ...row, employee: employees.get(row.employeeId) || null }));
   }
 
-  async generatePayroll(month: unknown, hotelId?: string) {
+  async generatePayroll(month: unknown, hotelId?: string, actorId?: string, employeeScopeIds?: string[]): Promise<unknown> {
     if (typeof month !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
       throw badRequest("month must be YYYY-MM");
     }
+    if (!hotelId && !employeeScopeIds) {
+      const active = await prisma.employee.findMany({ where: { isActive: true }, select: { id: true, hotelId: true } });
+      const groups = new Map<string, { hotelId?: string; employeeIds: string[] }>();
+      for (const employee of active) {
+        const key = employee.hotelId || "PORTFOLIO";
+        const group = groups.get(key) || { hotelId: employee.hotelId || undefined, employeeIds: [] };
+        group.employeeIds.push(employee.id);
+        groups.set(key, group);
+      }
+      if (!groups.size) throw badRequest("No active employees are assigned to this payroll scope.");
+      return Promise.all([...groups.values()].map((group) => this.generatePayroll(month, group.hotelId, actorId, group.employeeIds)));
+    }
+    const scopeKey = hotelId || "PORTFOLIO";
+    const existingRun = await prisma.payrollRun.findUnique({ where: { scopeKey_payrollMonth: { scopeKey, payrollMonth: month } } });
+    if (existingRun) return this.getPayrollRun(existingRun.id);
+
+    const [year, monthNumber] = month.split("-").map(Number);
+    const monthStart = new Date(Date.UTC(year, monthNumber - 1, 1));
+    const nextMonth = new Date(Date.UTC(year, monthNumber, 1));
+    const monthEnd = new Date(nextMonth.getTime() - 86_400_000);
+    const daysInMonth = monthEnd.getUTCDate();
     const staff = await prisma.employee.findMany({
-      where: { isActive: true, ...(hotelId ? { hotelId } : {}) },
+      where: { isActive: true, ...(hotelId ? { hotelId } : {}), ...(employeeScopeIds ? { id: { in: employeeScopeIds } } : {}) },
     });
-    await Promise.all(staff.map((employee) => {
-      const salary = Math.max(0, Number(employee.salary || 0));
-      return prisma.payrollRecord.upsert({
-        where: { employeeId_payrollMonth: { employeeId: employee.id, payrollMonth: month } },
-        create: {
-          employeeId: employee.id,
-          hotelId: employee.hotelId,
-          payrollMonth: month,
-          baseSalary: salary,
-          allowances: 0,
-          deductions: 0,
-          netSalary: salary,
-          status: "DRAFT",
-        },
-        update: {},
+    if (!staff.length) throw badRequest("No active employees are assigned to this payroll scope.");
+    const missingSalary = staff.filter((employee) => !Number.isFinite(Number(employee.salary)) || Number(employee.salary) <= 0);
+    if (missingSalary.length) {
+      throw badRequest(`Set a positive monthly salary for ${missingSalary.map((employee) => employee.name).join(", ")} before generating payroll.`);
+    }
+
+    const employeeIds = staff.map((employee) => employee.id);
+    const [components, attendance, approvedLeave, statutorySettings, statutoryProfiles] = await Promise.all([
+      prisma.employeePayrollComponent.findMany({
+        where: { employeeId: { in: employeeIds }, isActive: true, isRecurring: true, effectiveFrom: { lt: nextMonth }, OR: [{ effectiveTo: null }, { effectiveTo: { gte: monthStart } }] },
+      }),
+      prisma.attendanceRecord.findMany({ where: { employeeId: { in: employeeIds }, date: { gte: monthStart, lt: nextMonth }, status: "ABSENT" } }),
+      prisma.leaveRequest.findMany({ where: { employeeId: { in: employeeIds }, status: "APPROVED", leaveType: "UNPAID", startDate: { lte: monthEnd }, endDate: { gte: monthStart } } }),
+      this.getPayrollStatutorySettings(hotelId),
+      prisma.payrollStatutoryProfile.findMany({ where: { employeeId: { in: employeeIds } } }),
+    ]);
+    const profileByEmployee = new Map(statutoryProfiles.map((profile) => [profile.employeeId, profile]));
+    const unpaidDateKeys = new Map<string, Set<string>>();
+    const keyFor = (date: Date) => date.toISOString().slice(0, 10);
+    for (const leave of approvedLeave) {
+      const days = unpaidDateKeys.get(leave.employeeId) || new Set<string>();
+      const cursor = new Date(Math.max(leave.startDate.getTime(), monthStart.getTime()));
+      const through = new Date(Math.min(leave.endDate.getTime(), monthEnd.getTime()));
+      for (let day = cursor; day <= through; day = new Date(day.getTime() + 86_400_000)) days.add(keyFor(day));
+      unpaidDateKeys.set(leave.employeeId, days);
+    }
+    for (const record of attendance) {
+      const days = unpaidDateKeys.get(record.employeeId) || new Set<string>();
+      days.add(keyFor(record.date));
+      unpaidDateKeys.set(record.employeeId, days);
+    }
+
+    const computed = staff.map((employee) => {
+      const unpaidDays = Math.min(daysInMonth, unpaidDateKeys.get(employee.id)?.size || 0);
+      const paidDays = daysInMonth - unpaidDays;
+      const payRatio = paidDays / daysInMonth;
+      const baseSalary = Number(employee.salary);
+      const earningsBreakdown = [{ name: "Base salary", amount: Math.round(baseSalary * payRatio * 100) / 100, taxable: true }];
+      const deductionsBreakdown: { name: string; amount: number; taxable: boolean }[] = [];
+      const employerContributionsBreakdown: { name: string; amount: number; taxable: boolean }[] = [];
+      for (const component of components.filter((item) => item.employeeId === employee.id)) {
+        const rawAmount = component.calculation === "PERCENTAGE" ? baseSalary * component.amount / 100 : component.amount;
+        const amount = Math.round(rawAmount * payRatio * 100) / 100;
+        if (amount <= 0) continue;
+        const target = component.kind === "EARNING" ? earningsBreakdown : deductionsBreakdown;
+        target.push({ name: component.name, amount, taxable: component.isTaxable });
+      }
+      const profile = profileByEmployee.get(employee.id);
+      const monthlyGross = earningsBreakdown.reduce((sum, item) => sum + item.amount, 0);
+      const statutory = (name: string, amount: number, target: typeof deductionsBreakdown) => {
+        const rounded = Math.round(amount);
+        if (rounded > 0) target.push({ name, amount: rounded, taxable: false });
+      };
+      if (statutorySettings.pfEnabled && profile?.pfEnrolled) {
+        const pfWages = Math.max(0, (profile.pfWageOverride ?? baseSalary) * payRatio);
+        const contributionWages = statutorySettings.pfApplyAboveCeiling ? pfWages : Math.min(pfWages, statutorySettings.pfWageCeiling);
+        statutory("Employee provident fund (PF)", contributionWages * statutorySettings.pfEmployeeRate / 100, deductionsBreakdown);
+        statutory("Employer provident fund (PF)", contributionWages * statutorySettings.pfEmployerRate / 100, employerContributionsBreakdown);
+      }
+      if (statutorySettings.esiEnabled && profile?.esiInsured) {
+        const esiWages = Math.max(0, (profile.esiWageOverride ?? monthlyGross) * payRatio);
+        if (esiWages <= statutorySettings.esiWageCeiling || profile.esiCoverageContinues) {
+          const esiEmployee = Math.round(esiWages * statutorySettings.esiEmployeeRate / 100);
+          const lowWageExemptionApplies = paidDays > 0 && esiWages / paidDays <= statutorySettings.esiLowWageDailyExemption;
+          if (!profile.esiEmployeeExempt && !lowWageExemptionApplies) statutory("Employee state insurance (ESI)", esiEmployee, deductionsBreakdown);
+          statutory("Employer state insurance (ESI)", esiWages * statutorySettings.esiEmployerRate / 100, employerContributionsBreakdown);
+        }
+      }
+      if (statutorySettings.professionalTaxEnabled) {
+        const slabs = Array.isArray(statutorySettings.professionalTaxSlabs) ? statutorySettings.professionalTaxSlabs as { minSalary: number; maxSalary: number | null; amount: number; februaryAmount?: number | null }[] : [];
+        const slab = slabs.find((item) => monthlyGross >= Number(item.minSalary) && (item.maxSalary == null || monthlyGross <= Number(item.maxSalary)));
+        const amount = slab ? (month.endsWith("-02") ? slab.februaryAmount ?? slab.amount : slab.amount) : 0;
+        statutory("Professional tax (PT)", Number(amount || 0), deductionsBreakdown);
+      }
+      if (statutorySettings.medicalInsuranceEnabled) {
+        statutory("Medical insurance premium", (profile?.medicalInsuranceAmount || 0) * payRatio, deductionsBreakdown);
+        if (statutorySettings.medicalInsuranceEmployerRate > 0) statutory("Employer medical insurance contribution", monthlyGross * statutorySettings.medicalInsuranceEmployerRate / 100, employerContributionsBreakdown);
+      }
+      const allowances = earningsBreakdown.slice(1).reduce((sum, item) => sum + item.amount, 0);
+      const deductions = deductionsBreakdown.reduce((sum, item) => sum + item.amount, 0);
+      const gross = earningsBreakdown.reduce((sum, item) => sum + item.amount, 0);
+      return {
+        employeeId: employee.id,
+        hotelId: employee.hotelId,
+        payrollMonth: month,
+        baseSalary,
+        allowances,
+        deductions,
+        netSalary: Math.round((gross - deductions) * 100) / 100,
+        workingDays: daysInMonth,
+        paidDays,
+        unpaidDays,
+        earningsBreakdown,
+        deductionsBreakdown,
+        employerContributionsBreakdown,
+        status: "DRAFT",
+      };
+    });
+    const grossTotal = Math.round(computed.reduce((sum, row) => sum + row.baseSalary * row.paidDays / row.workingDays + row.allowances, 0) * 100) / 100;
+    const deductionsTotal = Math.round(computed.reduce((sum, row) => sum + row.deductions, 0) * 100) / 100;
+    const netTotal = Math.round(computed.reduce((sum, row) => sum + row.netSalary, 0) * 100) / 100;
+    const employerCostTotal = Math.round(computed.reduce((sum, row) => sum + row.baseSalary * row.paidDays / row.workingDays + row.allowances + row.employerContributionsBreakdown.reduce((total, item) => total + item.amount, 0), 0) * 100) / 100;
+
+    try {
+      await prisma.$transaction(async (tx) => {
+        const run = await tx.payrollRun.create({
+          data: { scopeKey, hotelId: hotelId || null, payrollMonth: month, status: "DRAFT", employeeCount: computed.length, grossTotal, deductionsTotal, netTotal, employerCostTotal, createdBy: actorId && UUID.test(actorId) ? actorId : null },
+        });
+        await tx.payrollRecord.createMany({ data: computed.map((row) => ({ ...row, payrollRunId: run.id })) });
+        await tx.payrollRunEvent.create({ data: { payrollRunId: run.id, actorId: actorId && UUID.test(actorId) ? actorId : null, toStatus: "DRAFT", note: "Payroll run generated." } });
       });
-    }));
-    return this.listPayroll(hotelId, month);
+    } catch (error) {
+      if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") {
+        const concurrentRun = await prisma.payrollRun.findUnique({ where: { scopeKey_payrollMonth: { scopeKey, payrollMonth: month } } });
+        if (concurrentRun) return this.getPayrollRun(concurrentRun.id);
+      }
+      throw error;
+    }
+    const createdRun = await prisma.payrollRun.findUnique({ where: { scopeKey_payrollMonth: { scopeKey, payrollMonth: month } } });
+    if (!createdRun) throw notFound("Generated payroll run could not be loaded");
+    return this.getPayrollRun(createdRun.id);
   }
 
-  async setPayrollStatus(id: string, status: unknown, hotelId?: string) {
-    if (!UUID.test(id)) throw badRequest("Invalid payroll record ID");
-    if (status !== "DRAFT" && status !== "PAID") throw badRequest("status must be DRAFT or PAID");
-    const result = await prisma.payrollRecord.updateMany({
-      where: { id, ...(hotelId ? { hotelId } : {}) },
-      data: { status, paidAt: status === "PAID" ? new Date() : null },
+  async transitionPayrollRun(id: string, nextStatus: unknown, actorId?: string, paymentReference?: unknown, note?: unknown, hotelId?: string) {
+    if (!UUID.test(id)) throw badRequest("Invalid payroll run ID");
+    const run = await prisma.payrollRun.findFirst({ where: { id, ...(hotelId ? { hotelId } : {}) } });
+    if (!run) throw notFound("Payroll run not found");
+    const allowed: Record<string, string[]> = {
+      DRAFT: ["SUBMITTED"],
+      SUBMITTED: ["APPROVED", "REJECTED"],
+      REJECTED: ["SUBMITTED"],
+      APPROVED: ["PAID"],
+      PAID: [],
+    };
+    if (typeof nextStatus !== "string" || !allowed[run.status]?.includes(nextStatus)) {
+      throw badRequest(`Cannot move payroll run from ${run.status} to ${String(nextStatus)}.`);
+    }
+    if (nextStatus === "APPROVED" && actorId && run.submittedBy === actorId) {
+      throw badRequest("The person who submitted payroll cannot approve the same run.");
+    }
+    const reference = nextStatus === "PAID" ? requiredText(paymentReference, "paymentReference", 128) : undefined;
+    if (nextStatus === "APPROVED" && run.employeeCount === 0) throw badRequest("An empty payroll run cannot be approved.");
+    const now = new Date();
+    const data = {
+      status: nextStatus,
+      ...(nextStatus === "SUBMITTED" ? { submittedBy: actorId && UUID.test(actorId) ? actorId : null, submittedAt: now } : {}),
+      ...(nextStatus === "APPROVED" ? { approvedBy: actorId && UUID.test(actorId) ? actorId : null, approvedAt: now } : {}),
+      ...(nextStatus === "PAID" ? { paidBy: actorId && UUID.test(actorId) ? actorId : null, paidAt: now, paymentReference: reference } : {}),
+      ...(nextStatus === "REJECTED" ? { approvedBy: null, approvedAt: null } : {}),
+    };
+    await prisma.$transaction(async (tx) => {
+      const updated = await tx.payrollRun.updateMany({ where: { id, status: run.status }, data });
+      if (!updated.count) throw badRequest("This payroll run changed while you were processing it. Refresh and try again.");
+      await tx.payrollRecord.updateMany({ where: { payrollRunId: id }, data: { status: nextStatus === "REJECTED" ? "DRAFT" : nextStatus, ...(nextStatus === "PAID" ? { paidAt: now } : {}) } });
+      await tx.payrollRunEvent.create({
+        data: { payrollRunId: id, actorId: actorId && UUID.test(actorId) ? actorId : null, fromStatus: run.status, toStatus: nextStatus, note: typeof note === "string" && note.trim() ? note.trim().slice(0, 1000) : reference ? `Payment reference: ${reference}` : null },
+      });
     });
-    if (!result.count) throw notFound("Payroll record not found");
-    return prisma.payrollRecord.findUnique({ where: { id } });
+    return this.getPayrollRun(id);
+  }
+
+  async listPayrollComponents(hotelId?: string, employeeIdValue?: string) {
+    const whereEmployee = employeeIdValue ? { id: employeeId(employeeIdValue), ...(hotelId ? { hotelId } : {}) } : { ...(hotelId ? { hotelId } : {}) };
+    const employees = await prisma.employee.findMany({ where: whereEmployee, select: { id: true } });
+    const rows = await prisma.employeePayrollComponent.findMany({
+      where: { employeeId: { in: employees.map((employee) => employee.id) }, isActive: true },
+      include: { employee: true },
+      orderBy: [{ employeeId: "asc" }, { name: "asc" }],
+    });
+    return rows;
+  }
+
+  async createPayrollComponent(body: Record<string, unknown>, hotelId?: string) {
+    const id = employeeId(body.employeeId);
+    const employee = await requireEmployee(id, hotelId);
+    const name = requiredText(body.name, "name", 120);
+    const kind = requiredText(body.kind, "kind", 16).toUpperCase();
+    const calculation = typeof body.calculation === "string" ? body.calculation.toUpperCase() : "FIXED";
+    const amount = Number(body.amount);
+    if (!new Set(["EARNING", "DEDUCTION"]).has(kind)) throw badRequest("kind must be EARNING or DEDUCTION");
+    if (!new Set(["FIXED", "PERCENTAGE"]).has(calculation)) throw badRequest("calculation must be FIXED or PERCENTAGE");
+    if (!Number.isFinite(amount) || amount < 0 || (calculation === "PERCENTAGE" && amount > 100)) throw badRequest("amount must be valid for the selected calculation");
+    const effectiveFrom = body.effectiveFrom ? dateValue(body.effectiveFrom, "effectiveFrom") : new Date(new Date().toISOString().slice(0, 10));
+    const effectiveTo = body.effectiveTo ? dateValue(body.effectiveTo, "effectiveTo") : null;
+    if (effectiveTo && effectiveTo < effectiveFrom) throw badRequest("effectiveTo must be on or after effectiveFrom");
+    return prisma.employeePayrollComponent.create({
+      data: { employeeId: employee.id, name, kind, calculation, amount, isTaxable: body.isTaxable !== false, isRecurring: body.isRecurring !== false, effectiveFrom, effectiveTo },
+    });
+  }
+
+  async deactivatePayrollComponent(id: string, hotelId?: string) {
+    if (!UUID.test(id)) throw badRequest("Invalid payroll component ID");
+    const component = await prisma.employeePayrollComponent.findFirst({ where: { id, ...(hotelId ? { employee: { hotelId } } : {}) } });
+    if (!component) throw notFound("Payroll component not found");
+    return prisma.employeePayrollComponent.update({ where: { id }, data: { isActive: false } });
   }
 
   listHolidays(hotelId?: string) {

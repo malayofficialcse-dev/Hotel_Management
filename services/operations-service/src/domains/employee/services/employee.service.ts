@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { Prisma } from "@prisma/client";
+import type { Prisma } from "../../../../dist/generated/prisma/index.js";
 import { DepartmentClientService } from "./department-client.service.js";
 import { EmployeeRepository } from "../repositories/employee.repository.js";
 import { employeeFields } from "../models/employee.model.js";

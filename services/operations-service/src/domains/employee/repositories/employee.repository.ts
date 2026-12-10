@@ -1,5 +1,5 @@
 import { prisma } from "../config/database.js";
-import type { Prisma } from "@prisma/client";
+import type { Prisma } from "../../../../dist/generated/prisma/index.js";
 
 export class EmployeeRepository {
   list(departmentId?: string, hotelId?: string) {

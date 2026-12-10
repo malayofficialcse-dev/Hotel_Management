@@ -114,6 +114,7 @@ export interface AdminEmployee {
 
 export interface AdminPayrollRecord {
   id: string;
+  payrollRunId?: string | null;
   employeeId: string;
   hotelId?: string | null;
   payrollMonth: string;
@@ -121,10 +122,97 @@ export interface AdminPayrollRecord {
   allowances: number;
   deductions: number;
   netSalary: number;
-  status: "DRAFT" | "PAID";
+  status: "DRAFT" | "SUBMITTED" | "APPROVED" | "REJECTED" | "PAID";
+  workingDays: number;
+  paidDays: number;
+  unpaidDays: number;
+  earningsBreakdown?: { name: string; amount: number; taxable: boolean }[] | null;
+  deductionsBreakdown?: { name: string; amount: number; taxable: boolean }[] | null;
+  employerContributionsBreakdown?: { name: string; amount: number; taxable: boolean }[] | null;
   paidAt?: string | null;
   notes?: string | null;
   employee?: AdminEmployee | null;
+}
+
+export type PayrollRunStatus = "DRAFT" | "SUBMITTED" | "APPROVED" | "REJECTED" | "PAID";
+export interface AdminPayrollRun {
+  id: string;
+  scopeKey: string;
+  hotelId?: string | null;
+  payrollMonth: string;
+  status: PayrollRunStatus;
+  employeeCount: number;
+  grossTotal: number;
+  deductionsTotal: number;
+  netTotal: number;
+  employerCostTotal: number;
+  createdBy?: string | null;
+  submittedBy?: string | null;
+  submittedAt?: string | null;
+  approvedBy?: string | null;
+  approvedAt?: string | null;
+  paidBy?: string | null;
+  paidAt?: string | null;
+  paymentReference?: string | null;
+  notes?: string | null;
+  records: AdminPayrollRecord[];
+  events: { id: string; actorId?: string | null; fromStatus?: string | null; toStatus: string; note?: string | null; createdAt: string }[];
+}
+
+export interface AdminPayrollComponent {
+  id: string;
+  employeeId: string;
+  name: string;
+  kind: "EARNING" | "DEDUCTION";
+  calculation: "FIXED" | "PERCENTAGE";
+  amount: number;
+  isTaxable: boolean;
+  isRecurring: boolean;
+  effectiveFrom: string;
+  effectiveTo?: string | null;
+  isActive: boolean;
+  employee?: AdminEmployee;
+}
+
+export interface PayrollTaxSlab {
+  minSalary: number;
+  maxSalary: number | null;
+  amount: number;
+  februaryAmount?: number | null;
+}
+
+export interface PayrollStatutorySettings {
+  hotelId?: string | null;
+  jurisdiction?: string | null;
+  pfEnabled: boolean;
+  pfEmployeeRate: number;
+  pfEmployerRate: number;
+  pfWageCeiling: number;
+  pfApplyAboveCeiling: boolean;
+  esiEnabled: boolean;
+  esiEmployeeRate: number;
+  esiEmployerRate: number;
+  esiWageCeiling: number;
+  esiLowWageDailyExemption: number;
+  professionalTaxEnabled: boolean;
+  professionalTaxSlabs?: PayrollTaxSlab[] | null;
+  medicalInsuranceEnabled: boolean;
+  medicalInsuranceEmployerRate: number;
+}
+
+export interface PayrollStatutoryProfile {
+  id?: string;
+  employeeId: string;
+  pfEnrolled: boolean;
+  pfWageOverride?: number | null;
+  providentFundNumber?: string | null;
+  esiInsured: boolean;
+  esiCoverageContinues: boolean;
+  esiWageOverride?: number | null;
+  esiInsuranceNumber?: string | null;
+  esiEmployeeExempt: boolean;
+  medicalInsuranceAmount: number;
+  employee?: AdminEmployee;
 }
 
 export interface HrHoliday {
@@ -769,17 +857,45 @@ export const api = {
     if (month) params.set("month", month);
     return request<AdminPayrollRecord[]>(`/hr/payroll${params.size ? `?${params}` : ""}`);
   },
-  generateHrPayroll(month: string, hotelId?: string) {
-    return request<AdminPayrollRecord[]>("/hr/payroll/generate", {
+  getHrPayrollRuns(month?: string, hotelId?: string) {
+    const params = new URLSearchParams();
+    if (month) params.set("month", month);
+    if (hotelId) params.set("hotelId", hotelId);
+    return request<AdminPayrollRun[]>(`/hr/payroll/runs${params.size ? `?${params}` : ""}`);
+  },
+  generateHrPayrollRun(month: string, hotelId?: string) {
+    return request<AdminPayrollRun | AdminPayrollRun[]>("/hr/payroll/runs/generate", {
       method: "POST",
       body: JSON.stringify({ month, ...(hotelId ? { hotelId } : {}) }),
     });
   },
-  updateHrPayrollStatus(id: string, status: AdminPayrollRecord["status"]) {
-    return request<AdminPayrollRecord>(`/hr/payroll/${encodeURIComponent(id)}`, {
+  transitionHrPayrollRun(id: string, status: PayrollRunStatus, options?: { paymentReference?: string; note?: string }) {
+    return request<AdminPayrollRun>(`/hr/payroll/runs/${encodeURIComponent(id)}/status`, {
       method: "PATCH",
-      body: JSON.stringify({ status }),
+      body: JSON.stringify({ status, ...options }),
     });
+  },
+  getHrPayrollComponents(employeeId?: string) {
+    const query = employeeId ? `?employeeId=${encodeURIComponent(employeeId)}` : "";
+    return request<AdminPayrollComponent[]>(`/hr/payroll/components${query}`);
+  },
+  getPayrollStatutorySettings(hotelId?: string) {
+    return request<PayrollStatutorySettings>(`/hr/payroll/settings${hotelId ? `?hotelId=${encodeURIComponent(hotelId)}` : ""}`);
+  },
+  savePayrollStatutorySettings(data: PayrollStatutorySettings, hotelId?: string) {
+    return request<PayrollStatutorySettings>(`/hr/payroll/settings${hotelId ? `?hotelId=${encodeURIComponent(hotelId)}` : ""}`, { method: "PUT", body: JSON.stringify(data) });
+  },
+  getPayrollStatutoryProfiles(hotelId?: string) {
+    return request<(PayrollStatutoryProfile & { employee: AdminEmployee })[]>(`/hr/payroll/profiles${hotelId ? `?hotelId=${encodeURIComponent(hotelId)}` : ""}`);
+  },
+  savePayrollStatutoryProfile(employeeId: string, data: Omit<PayrollStatutoryProfile, "id" | "employeeId">) {
+    return request<PayrollStatutoryProfile>(`/hr/payroll/profiles/${encodeURIComponent(employeeId)}`, { method: "PUT", body: JSON.stringify(data) });
+  },
+  createHrPayrollComponent(data: { employeeId: string; name: string; kind: AdminPayrollComponent["kind"]; calculation: AdminPayrollComponent["calculation"]; amount: number; isTaxable: boolean; isRecurring: boolean; effectiveFrom: string; effectiveTo?: string }) {
+    return request<AdminPayrollComponent>("/hr/payroll/components", { method: "POST", body: JSON.stringify(data) });
+  },
+  deleteHrPayrollComponent(id: string) {
+    return request<AdminPayrollComponent>(`/hr/payroll/components/${encodeURIComponent(id)}`, { method: "DELETE" });
   },
   getHrHolidays() { return request<HrHoliday[]>('/hr/holidays'); },
   createHrHoliday(data: { name: string; date: string; type: string; description?: string; hotelId?: string }) {
