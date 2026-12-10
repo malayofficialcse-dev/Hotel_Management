@@ -23,6 +23,11 @@ const icons: Record<AdminSection, string> = {
   holidays: "☀",
   leave: "▤",
   attendance: "✓",
+  letters: "✉",
+  "my-attendance": "✓",
+  "my-leave": "▤",
+  "my-letters": "✉",
+  "my-payslips": "₹",
   housekeeping: "♧",
   "guest-requests": "✉",
   roles: "⛨",
@@ -43,7 +48,8 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const current = pathname.split("/")[2] || "dashboard";
   const [adminUser, setAdminUser] = useState<UserSession | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [hrExpanded, setHrExpanded] = useState(["employees", "payroll", "holidays", "leave", "attendance"].includes(current));
+  const [hrExpanded, setHrExpanded] = useState(["employees", "payroll", "holidays", "leave", "attendance", "letters"].includes(current));
+  const [employeeExpanded, setEmployeeExpanded] = useState(["my-attendance", "my-leave", "my-letters", "my-payslips"].includes(current));
 
   const [rbacVersion, setRbacVersion] = useState(0);
 
@@ -71,23 +77,31 @@ export function AdminShell({ children }: { children: ReactNode }) {
   }, [adminUser, rbacVersion]);
 
   const isSuperAdmin = adminUser?.role === "ADMIN" || adminUser?.email?.toLowerCase() === "mala@gmail.com";
+  const isHrManager = ["ADMIN", "SUPER_ADMIN", "HOTEL_ADMIN", "HOTEL_MANAGER", "HOTEL_HEAD", "MANAGER", "HR", "HR_ADMIN"].includes(String(adminUser?.role || "").toUpperCase());
 
   const visibleNavItems = useMemo(() => {
     function canViewSection(secId: AdminSection): boolean {
       if (isSuperAdmin) return true;
       if (secId === "profile") return true;
+      if (secId.startsWith("my-")) return Boolean(adminUser?.employeeCode);
       if (secId === "settings") return false;
       if (secId === "roles") return Boolean(effectivePermissions.roles?.view);
       if (secId === "audit") return false;
       if (secId === "notifications") {
         return Object.values(effectivePermissions).some((p) => p && p.view);
       }
+      if (["payroll", "holidays", "leave", "attendance", "letters"].includes(secId)) {
+        return isHrManager || Boolean(
+          effectivePermissions.employees?.view &&
+          (effectivePermissions.employees.create || effectivePermissions.employees.edit),
+        );
+      }
       const moduleId = (["payroll", "holidays", "leave", "attendance"].includes(secId) ? "employees" : secId === "guest-requests" ? "housekeeping" : secId) as AdminModule;
       const modPerm = effectivePermissions[moduleId];
       return Boolean(modPerm && modPerm.view);
     }
     return adminNavigation.filter((item) => canViewSection(item.id));
-  }, [effectivePermissions, isSuperAdmin]);
+  }, [adminUser, effectivePermissions, isHrManager, isSuperAdmin]);
 
   function handleLogout() {
     api.logout();
@@ -229,17 +243,17 @@ export function AdminShell({ children }: { children: ReactNode }) {
               }
               return (
                 <div key={item.id}>
-                  {showGroupHeader && currentGroup === "HR" && (
-                    <button type="button" className="admin-nav-group w-full cursor-pointer border-0 bg-transparent text-left" aria-expanded={hrExpanded} onClick={() => setHrExpanded((expanded) => !expanded)}>
-                      <span className="flex items-center justify-between"><span>HUMAN RESOURCES</span><span aria-hidden="true">{hrExpanded ? "⌄" : "›"}</span></span>
+                  {showGroupHeader && ["HR", "EMPLOYEE"].includes(currentGroup) && (
+                    <button type="button" className="admin-nav-group w-full cursor-pointer border-0 bg-transparent text-left" aria-expanded={currentGroup === "HR" ? hrExpanded : employeeExpanded} onClick={() => currentGroup === "HR" ? setHrExpanded((expanded) => !expanded) : setEmployeeExpanded((expanded) => !expanded)}>
+                      <span className="flex items-center justify-between"><span>{currentGroup === "HR" ? "HUMAN RESOURCES" : "EMPLOYEE"}</span><span aria-hidden="true">{(currentGroup === "HR" ? hrExpanded : employeeExpanded) ? "⌄" : "›"}</span></span>
                     </button>
                   )}
-                  {showGroupHeader && currentGroup !== "HR" && <div className="admin-nav-group">{currentGroup}</div>}
-                  {(currentGroup !== "HR" || hrExpanded) && <>
+                  {showGroupHeader && !["HR", "EMPLOYEE"].includes(currentGroup) && <div className="admin-nav-group">{currentGroup}</div>}
+                  {(!["HR", "EMPLOYEE"].includes(currentGroup) || (currentGroup === "HR" ? hrExpanded : employeeExpanded)) && <>
                   <Link
                     href={item.id === "dashboard" ? "/admin" : `/admin/${item.id}`}
                     className={`admin-nav-link ${current === item.id ? "is-active" : ""}`}
-                    style={currentGroup === "HR" ? { paddingLeft: "1.75rem" } : undefined}
+                    style={["HR", "EMPLOYEE"].includes(currentGroup) ? { paddingLeft: "1.75rem" } : undefined}
                     aria-current={current === item.id ? "page" : undefined}
                   >
                     <span className="admin-nav-icon" aria-hidden="true">{icons[item.id]}</span>

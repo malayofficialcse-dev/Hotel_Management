@@ -7,6 +7,7 @@ class HrHttpError extends Error {
 }
 const badRequest = (message: string) => new HrHttpError(message, 400);
 const notFound = (message: string) => new HrHttpError(message, 404);
+const conflict = (message: string) => new HrHttpError(message, 409);
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -36,6 +37,21 @@ async function requireEmployee(id: string, hotelId?: string) {
   });
   if (!employee) throw notFound("Employee not found");
   return employee;
+}
+
+async function requireEmployeeByEmail(email: unknown) {
+  if (typeof email !== "string" || !email.trim()) {
+    throw new HrHttpError("Authenticated employee email is required", 401);
+  }
+  const employees = await prisma.employee.findMany({
+    where: { email: { equals: email.trim(), mode: "insensitive" }, isActive: true },
+    take: 2,
+  });
+  if (employees.length > 1) {
+    throw conflict("Multiple active employee records use this email. Contact HR to correct the records.");
+  }
+  if (!employees[0]) throw notFound("No active employee record is linked to this account");
+  return employees[0];
 }
 
 async function employeesById(employeeIds: string[]) {
@@ -133,6 +149,15 @@ export class HrService {
     });
     const employees = await employeesById(rows.map((row) => row.employeeId));
     return rows.map((row) => ({ ...row, employee: employees.get(row.employeeId) || null }));
+  }
+
+  async listOwnPayslips(email: unknown) {
+    const employee = await requireEmployeeByEmail(email);
+    return prisma.payrollRecord.findMany({
+      where: { employeeId: employee.id, status: "PAID" },
+      include: { employee: { select: { name: true, employeeCode: true, email: true } } },
+      orderBy: { payrollMonth: "desc" },
+    });
   }
 
   async generatePayroll(month: unknown, hotelId?: string, actorId?: string, employeeScopeIds?: string[]): Promise<unknown> {
@@ -412,6 +437,19 @@ export class HrService {
     return rows.map((row) => ({ ...row, employee: employees.get(row.employeeId) || null }));
   }
 
+  async listOwnLeaveRequests(email: unknown) {
+    const employee = await requireEmployeeByEmail(email);
+    return prisma.leaveRequest.findMany({
+      where: { employeeId: employee.id },
+      orderBy: [{ createdAt: "desc" }],
+    });
+  }
+
+  async createOwnLeaveRequest(email: unknown, body: Record<string, unknown>) {
+    const employee = await requireEmployeeByEmail(email);
+    return this.createLeaveRequest({ ...body, employeeId: employee.id }, employee.hotelId || undefined);
+  }
+
   async createLeaveRequest(body: Record<string, unknown>, hotelId?: string) {
     const id = employeeId(body.employeeId);
     const employee = await requireEmployee(id, hotelId);
@@ -463,6 +501,55 @@ export class HrService {
     return rows.map((row) => ({ ...row, employee: employees.get(row.employeeId) || null }));
   }
 
+  async listOwnAttendance(email: unknown, monthValue: unknown) {
+    const employee = await requireEmployeeByEmail(email);
+    if (typeof monthValue !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(monthValue)) {
+      throw badRequest("month must be YYYY-MM");
+    }
+    const [year, month] = monthValue.split("-").map(Number);
+    const startDate = new Date(Date.UTC(year, month - 1, 1));
+    const nextMonth = new Date(Date.UTC(year, month, 1));
+    return prisma.attendanceRecord.findMany({
+      where: { employeeId: employee.id, date: { gte: startDate, lt: nextMonth } },
+      orderBy: { date: "desc" },
+    });
+  }
+
+  async markOwnAttendance(email: unknown, actionValue: unknown) {
+    const employee = await requireEmployeeByEmail(email);
+    if (actionValue !== "CHECK_IN" && actionValue !== "CHECK_OUT") {
+      throw badRequest("action must be CHECK_IN or CHECK_OUT");
+    }
+    const date = dateValue(new Date().toISOString().slice(0, 10), "date");
+    const now = new Date();
+
+    return prisma.$transaction(async (tx) => {
+      const current = await tx.attendanceRecord.findUnique({
+        where: { employeeId_date: { employeeId: employee.id, date } },
+      });
+
+      if (actionValue === "CHECK_IN") {
+        if (current?.checkInAt) throw conflict("You have already checked in today");
+        if (current) {
+          return tx.attendanceRecord.update({
+            where: { id: current.id },
+            data: { status: "PRESENT", checkInAt: now },
+          });
+        }
+        return tx.attendanceRecord.create({
+          data: { employeeId: employee.id, hotelId: employee.hotelId, date, status: "PRESENT", checkInAt: now },
+        });
+      }
+
+      if (!current?.checkInAt) throw badRequest("Check in before checking out");
+      if (current.checkOutAt) throw conflict("You have already checked out today");
+      return tx.attendanceRecord.update({
+        where: { id: current.id },
+        data: { checkOutAt: now },
+      });
+    });
+  }
+
   async saveAttendance(body: Record<string, unknown>, hotelId?: string) {
     const id = employeeId(body.employeeId);
     const employee = await requireEmployee(id, hotelId);
@@ -497,5 +584,56 @@ export class HrService {
         notes: typeof body.notes === "string" ? body.notes.trim().slice(0, 1000) : null,
       },
     });
+  }
+
+  async listEmployeeLetters(hotelId?: string, employeeIdValue?: string) {
+    return prisma.employeeLetter.findMany({
+      where: {
+        ...(employeeIdValue ? { employeeId: employeeId(employeeIdValue) } : {}),
+        ...(hotelId ? { employee: { hotelId } } : {}),
+      },
+      include: { employee: true },
+      orderBy: [{ issueDate: "desc" }, { createdAt: "desc" }],
+    });
+  }
+
+  async listOwnLetters(email: unknown) {
+    const employee = await requireEmployeeByEmail(email);
+    return prisma.employeeLetter.findMany({
+      where: { employeeId: employee.id, isPublished: true },
+      orderBy: [{ issueDate: "desc" }, { createdAt: "desc" }],
+    });
+  }
+
+  async createEmployeeLetter(body: Record<string, unknown>, hotelId?: string, actorId?: string) {
+    const id = employeeId(body.employeeId);
+    const employee = await requireEmployee(id, hotelId);
+    const type = requiredText(body.type, "type", 32).toUpperCase();
+    if (!new Set(["OFFER", "APPOINTMENT", "RELIEVING", "EXPERIENCE", "PROMOTION", "OTHER"]).has(type)) {
+      throw badRequest("type must be OFFER, APPOINTMENT, RELIEVING, EXPERIENCE, PROMOTION, or OTHER");
+    }
+    return prisma.employeeLetter.create({
+      data: {
+        employeeId: employee.id,
+        type,
+        title: requiredText(body.title, "title", 160),
+        issueDate: dateValue(body.issueDate, "issueDate"),
+        content: requiredText(body.content, "content", 30000),
+        isPublished: body.isPublished !== false,
+        createdBy: actorId && UUID.test(actorId) ? actorId : null,
+      },
+      include: { employee: true },
+    });
+  }
+
+  async setEmployeeLetterPublished(id: string, isPublished: unknown, hotelId?: string) {
+    if (!UUID.test(id)) throw badRequest("Invalid employee letter ID");
+    if (typeof isPublished !== "boolean") throw badRequest("isPublished must be true or false");
+    const result = await prisma.employeeLetter.updateMany({
+      where: { id, ...(hotelId ? { employee: { hotelId } } : {}) },
+      data: { isPublished },
+    });
+    if (!result.count) throw notFound("Employee letter not found");
+    return prisma.employeeLetter.findUnique({ where: { id }, include: { employee: true } });
   }
 }

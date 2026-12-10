@@ -12,6 +12,11 @@ export type AdminSection =
   | "holidays"
   | "leave"
   | "attendance"
+  | "letters"
+  | "my-attendance"
+  | "my-leave"
+  | "my-letters"
+  | "my-payslips"
   | "housekeeping"
   | "guest-requests"
   | "roles"
@@ -50,6 +55,11 @@ export const adminNavigation: { id: AdminSection; label: string; group?: string 
   { id: "holidays", label: "Holiday list", group: "HR" },
   { id: "leave", label: "Leave management", group: "HR" },
   { id: "attendance", label: "Attendance management", group: "HR" },
+  { id: "letters", label: "Employee letters", group: "HR" },
+  { id: "my-attendance", label: "Mark attendance", group: "EMPLOYEE" },
+  { id: "my-leave", label: "Leave requests", group: "EMPLOYEE" },
+  { id: "my-letters", label: "My letters", group: "EMPLOYEE" },
+  { id: "my-payslips", label: "My payslips", group: "EMPLOYEE" },
   { id: "housekeeping", label: "Housekeeping" },
   { id: "guest-requests", label: "Guest requests" },
   { id: "roles", label: "Roles & Permissions (RBAC)" },
@@ -76,6 +86,11 @@ export const sectionTitles: Record<AdminSection, { title: string; subtitle: stri
   holidays: { title: "Holiday list", subtitle: "Manage property and portfolio-wide holidays.", action: "Add holiday" },
   leave: { title: "Leave management", subtitle: "Review leave requests and track approval decisions.", action: "Review requests" },
   attendance: { title: "Attendance management", subtitle: "Record daily attendance and working hours for employees.", action: "Mark attendance" },
+  letters: { title: "Employee letters", subtitle: "Issue and publish employee offer, appointment, relieving, and experience letters.", action: "Issue letter" },
+  "my-attendance": { title: "My attendance", subtitle: "Check in and out, and review your attendance history.", action: "Mark attendance" },
+  "my-leave": { title: "My leave requests", subtitle: "Apply for leave and track your HR approval.", action: "Request leave" },
+  "my-letters": { title: "My letters", subtitle: "View and print letters published by Human Resources.", action: "View letters" },
+  "my-payslips": { title: "My payslips", subtitle: "View and print payslips for completed payrolls.", action: "View payslips" },
   housekeeping: { title: "Housekeeping", subtitle: "Tasks stored by the housekeeping service.", action: "Create task" },
   "guest-requests": { title: "Guest service requests", subtitle: "Requests submitted by guests for their active stays.", action: "Review requests" },
   roles: { title: "Roles & permissions", subtitle: "Role records require a persistent RBAC service.", action: "Create role" },

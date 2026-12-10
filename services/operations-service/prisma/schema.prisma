@@ -35,6 +35,7 @@ model Employee {
   statutoryProfile PayrollStatutoryProfile?
   leaveRequests LeaveRequest[]
   attendanceRecords AttendanceRecord[]
+  letters      EmployeeLetter[]
 
   @@index([departmentId])
   @@index([hotelId])
@@ -261,4 +262,21 @@ model AttendanceRecord {
   @@unique([employeeId, date])
   @@index([hotelId, date, status])
   @@map("attendance_records")
+}
+
+model EmployeeLetter {
+  id          String   @id @default(uuid()) @db.Uuid
+  employeeId  String   @map("employee_id") @db.Uuid
+  type        String   @db.VarChar(32)
+  title       String   @db.VarChar(160)
+  issueDate   DateTime @map("issue_date") @db.Date
+  content     String
+  isPublished Boolean  @default(true) @map("is_published")
+  createdBy   String?  @map("created_by") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  employee    Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([employeeId, isPublished, issueDate])
+  @@map("employee_letters")
 }

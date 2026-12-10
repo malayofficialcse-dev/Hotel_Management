@@ -4,6 +4,7 @@ type PropertyModule = "hotels" | "rooms" | "housekeeping" | "employees" | "depar
 type PermissionAction = "view" | "create" | "edit" | "delete";
 type AuthUser = {
   id?: string;
+  email?: string;
   role?: string;
   hotelId?: string;
   permissions?: Record<string, unknown> | null;
@@ -19,8 +20,11 @@ const PUBLIC_GET_PATHS = [
 ];
 
 const MANAGER_ROLES = new Set(["ADMIN", "SUPER_ADMIN", "HOTEL_ADMIN", "HOTEL_MANAGER", "HOTEL_HEAD", "MANAGER"]);
+const HR_MANAGER_ROLES = new Set([...MANAGER_ROLES, "HR", "HR_ADMIN"]);
 const STAFF_ROLES = new Set([
   ...MANAGER_ROLES,
+  "HR",
+  "HR_ADMIN",
   "HOTEL_STAFF",
   "STAFF",
   "HOUSEKEEPING",
@@ -39,6 +43,7 @@ const PROPERTY_LIST_MODULES: Record<string, PropertyModule> = {
   "/api/v1/hr/holidays": "employees",
   "/api/v1/hr/leave": "employees",
   "/api/v1/hr/attendance": "employees",
+  "/api/v1/hr/letters": "employees",
   "/api/v1/departments": "departments",
   "/api/v1/offers": "offers",
   "/api/v1/reviews/admin": "reviews",
@@ -163,6 +168,26 @@ export async function operationsAccessControl(req: Request, res: Response, next:
       return next();
     }
 
+    const isHrSelfService = /^\/api\/v1\/hr\/self(?:\/|$)/.test(req.path);
+    if (isHrSelfService) {
+      if (role === "CUSTOMER") {
+        return res.status(403).json({ message: "Employee access required" });
+      }
+      res.locals.authUser = result.user;
+      return next();
+    }
+
+    const isHrManagement = /^\/api\/v1\/hr(?:\/|$)/.test(req.path);
+    if (isHrManagement) {
+      const hasHrModulePermission = modulePermission === true &&
+        getModulePermission(result.user, "employees", "view") === true &&
+        (getModulePermission(result.user, "employees", "create") === true ||
+          getModulePermission(result.user, "employees", "edit") === true);
+      if (!HR_MANAGER_ROLES.has(role) && !hasHrModulePermission) {
+        return res.status(403).json({ message: "HR module access required" });
+      }
+    }
+
     if (!isAdmin && req.method === "GET" && listModule &&
       getModulePermission(result.user, listModule, "view") === false) {
       return res.status(403).json({ message: "View access required for this resource" });
@@ -192,7 +217,8 @@ export async function operationsAccessControl(req: Request, res: Response, next:
         (req.method === "DELETE" && /^\/api\/v1\/hotels\/[^/]+\/?$/.test(req.path)))) {
       return res.status(403).json({ message: "Hotel heads cannot create or delete hotel properties" });
     }
-    if (isPortfolioMutation && !MANAGER_ROLES.has(role) && !hasModuleAccess) {
+    const hrManagerMutation = isHrManagement && HR_MANAGER_ROLES.has(role);
+    if (isPortfolioMutation && !MANAGER_ROLES.has(role) && !hrManagerMutation && !hasModuleAccess) {
       return res.status(403).json({ message: "Manager or administrator access required for this resource" });
     }
 

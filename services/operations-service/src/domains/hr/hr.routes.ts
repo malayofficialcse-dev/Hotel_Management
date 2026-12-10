@@ -27,3 +27,13 @@ hrRoutes.patch("/leave/:id", (req, res, next) => void controller.updateLeaveRequ
 
 hrRoutes.get("/attendance", (req, res, next) => void controller.attendance(req, res).catch(next));
 hrRoutes.post("/attendance", (req, res, next) => void controller.saveAttendance(req, res).catch(next));
+hrRoutes.get("/letters", (req, res, next) => void controller.employeeLetters(req, res).catch(next));
+hrRoutes.post("/letters", (req, res, next) => void controller.createEmployeeLetter(req, res).catch(next));
+hrRoutes.patch("/letters/:id", (req, res, next) => void controller.setEmployeeLetterPublished(req, res).catch(next));
+
+hrRoutes.get("/self/attendance", (req, res, next) => void controller.ownAttendance(req, res).catch(next));
+hrRoutes.post("/self/attendance", (req, res, next) => void controller.markOwnAttendance(req, res).catch(next));
+hrRoutes.get("/self/leave", (req, res, next) => void controller.ownLeaveRequests(req, res).catch(next));
+hrRoutes.post("/self/leave", (req, res, next) => void controller.createOwnLeaveRequest(req, res).catch(next));
+hrRoutes.get("/self/letters", (req, res, next) => void controller.ownLetters(req, res).catch(next));
+hrRoutes.get("/self/payslips", (req, res, next) => void controller.ownPayslips(req, res).catch(next));

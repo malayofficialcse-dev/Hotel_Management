@@ -134,6 +134,10 @@ export interface AdminPayrollRecord {
   employee?: AdminEmployee | null;
 }
 
+export type EmployeePayslip = Omit<AdminPayrollRecord, "employee"> & {
+  employee?: Pick<AdminEmployee, "name" | "employeeCode" | "email"> | null;
+};
+
 export type PayrollRunStatus = "DRAFT" | "SUBMITTED" | "APPROVED" | "REJECTED" | "PAID";
 export interface AdminPayrollRun {
   id: string;
@@ -247,6 +251,20 @@ export interface AttendanceRecord {
   checkInAt?: string | null;
   checkOutAt?: string | null;
   notes?: string | null;
+  employee?: AdminEmployee | null;
+}
+
+export type EmployeeLetterType = "OFFER" | "APPOINTMENT" | "RELIEVING" | "EXPERIENCE" | "PROMOTION" | "OTHER";
+
+export interface EmployeeLetter {
+  id: string;
+  employeeId: string;
+  type: EmployeeLetterType;
+  title: string;
+  issueDate: string;
+  content: string;
+  isPublished: boolean;
+  createdAt: string;
   employee?: AdminEmployee | null;
 }
 
@@ -919,6 +937,34 @@ export const api = {
   },
   saveHrAttendance(data: { employeeId: string; date: string; status: AttendanceRecord["status"]; checkInAt?: string; checkOutAt?: string; notes?: string }) {
     return request<AttendanceRecord>('/hr/attendance', { method: "POST", body: JSON.stringify(data) });
+  },
+  getHrEmployeeLetters(employeeId?: string) {
+    const query = employeeId ? `?employeeId=${encodeURIComponent(employeeId)}` : "";
+    return request<EmployeeLetter[]>(`/hr/letters${query}`);
+  },
+  createHrEmployeeLetter(data: { employeeId: string; type: EmployeeLetterType; title: string; issueDate: string; content: string; isPublished: boolean }) {
+    return request<EmployeeLetter>("/hr/letters", { method: "POST", body: JSON.stringify(data) });
+  },
+  setHrEmployeeLetterPublished(id: string, isPublished: boolean) {
+    return request<EmployeeLetter>(`/hr/letters/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ isPublished }) });
+  },
+  getMyAttendance(month: string) {
+    return request<AttendanceRecord[]>(`/hr/self/attendance?month=${encodeURIComponent(month)}`);
+  },
+  markMyAttendance(action: "CHECK_IN" | "CHECK_OUT") {
+    return request<AttendanceRecord>("/hr/self/attendance", { method: "POST", body: JSON.stringify({ action }) });
+  },
+  getMyLeaveRequests() {
+    return request<LeaveRequest[]>("/hr/self/leave");
+  },
+  createMyLeaveRequest(data: { leaveType: string; startDate: string; endDate: string; reason?: string }) {
+    return request<LeaveRequest>("/hr/self/leave", { method: "POST", body: JSON.stringify(data) });
+  },
+  getMyLetters() {
+    return request<EmployeeLetter[]>("/hr/self/letters");
+  },
+  getMyPayslips() {
+    return request<EmployeePayslip[]>("/hr/self/payslips");
   },
   async getAdminHousekeepingTasks() {
     const rows = await request<HousekeepingTask[]>("/housekeeping");

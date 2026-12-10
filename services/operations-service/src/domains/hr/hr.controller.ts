@@ -3,7 +3,7 @@ import { HrService } from "./hr.service.js";
 
 const service = new HrService();
 
-type AuthUser = { id?: string; role?: string; hotelId?: string };
+type AuthUser = { id?: string; email?: string; role?: string; hotelId?: string; permissions?: Record<string, unknown> | null };
 type HrRequest = Request & { body: Record<string, unknown>; query: Record<string, unknown> };
 
 function userFrom(res: Response): AuthUser {
@@ -23,6 +23,14 @@ function requestedHotel(req: HrRequest, res: Response) {
 
 function canManagePayroll(res: Response) {
   return ["ADMIN", "SUPER_ADMIN", "HOTEL_ADMIN", "HOTEL_MANAGER", "HOTEL_HEAD", "MANAGER", "HR", "HR_ADMIN"].includes(String(userFrom(res).role || "").toUpperCase());
+}
+
+function canManageHr(res: Response, action: "create" | "edit") {
+  if (canManagePayroll(res)) return true;
+  const permissions = userFrom(res).permissions;
+  if (!permissions || typeof permissions !== "object") return false;
+  const employees = permissions.employees;
+  return Boolean(employees && typeof employees === "object" && (employees as Record<string, unknown>)[action] === true);
 }
 
 export class HrController {
@@ -120,5 +128,50 @@ export class HrController {
 
   async saveAttendance(req: HrRequest, res: Response) {
     res.status(201).json(await service.saveAttendance(req.body, requestedHotel(req, res)));
+  }
+
+  async ownAttendance(req: HrRequest, res: Response) {
+    res.json(await service.listOwnAttendance(userFrom(res).email, req.query.month));
+  }
+
+  async markOwnAttendance(req: HrRequest, res: Response) {
+    res.status(201).json(await service.markOwnAttendance(userFrom(res).email, req.body.action));
+  }
+
+  async ownLeaveRequests(_req: HrRequest, res: Response) {
+    res.json(await service.listOwnLeaveRequests(userFrom(res).email));
+  }
+
+  async createOwnLeaveRequest(req: HrRequest, res: Response) {
+    res.status(201).json(await service.createOwnLeaveRequest(userFrom(res).email, req.body));
+  }
+
+  async ownPayslips(_req: HrRequest, res: Response) {
+    res.json(await service.listOwnPayslips(userFrom(res).email));
+  }
+
+  async ownLetters(_req: HrRequest, res: Response) {
+    res.json(await service.listOwnLetters(userFrom(res).email));
+  }
+
+  async employeeLetters(req: HrRequest, res: Response) {
+    res.json(await service.listEmployeeLetters(
+      requestedHotel(req, res),
+      typeof req.query.employeeId === "string" ? req.query.employeeId : undefined,
+    ));
+  }
+
+  async createEmployeeLetter(req: HrRequest, res: Response) {
+    if (!canManageHr(res, "create")) {
+      return res.status(403).json({ message: "HR create permission is required to issue employee letters." });
+    }
+    res.status(201).json(await service.createEmployeeLetter(req.body, requestedHotel(req, res), userFrom(res).id));
+  }
+
+  async setEmployeeLetterPublished(req: HrRequest, res: Response) {
+    if (!canManageHr(res, "edit")) {
+      return res.status(403).json({ message: "HR edit permission is required to change employee letter visibility." });
+    }
+    res.json(await service.setEmployeeLetterPublished(req.params.id, req.body.isPublished, requestedHotel(req, res)));
   }
 }

@@ -11,6 +11,7 @@ import { ReservationsWorkspace } from "./reservations-workspace";
 import { HousekeepingWorkspace } from "./housekeeping-workspace";
 import { EmployeesWorkspace } from "./employees-workspace";
 import { HrWorkspace } from "./hr-workspace";
+import { EmployeeSelfServiceWorkspace } from "./employee-self-service-workspace";
 import { ProfileWorkspace } from "./profile-workspace";
 import { RolesWorkspace } from "./roles-workspace";
 import { GuestRequestsWorkspace } from "./guest-requests-workspace";
@@ -734,7 +735,8 @@ export function AdminWorkspace({ section }: { section: AdminSection }) {
   const user = api.getUser();
   const effectiveMatrix = getEffectivePermissions(user);
   const isSuperAdmin = user?.role === "ADMIN" || user?.role === "SUPER_ADMIN";
-  const modPerm = effectiveMatrix[(section === "guest-requests" ? "housekeeping" : section) as AdminModule] || {
+  const isHrSection = ["payroll", "holidays", "leave", "attendance", "letters"].includes(section);
+  const modPerm = effectiveMatrix[(section === "guest-requests" ? "housekeeping" : isHrSection ? "employees" : section) as AdminModule] || {
     view: false,
     create: false,
     edit: false,
@@ -746,9 +748,17 @@ export function AdminWorkspace({ section }: { section: AdminSection }) {
     return <ProfileWorkspace />;
   }
 
+  if (["my-attendance", "my-leave", "my-letters", "my-payslips"].includes(section)) {
+    return <EmployeeSelfServiceWorkspace section={section as "my-attendance" | "my-leave" | "my-letters" | "my-payslips"} />;
+  }
+
+  const userRole = String(user?.role || "").toUpperCase();
+  const hasHrManagementRole = ["ADMIN", "SUPER_ADMIN", "HOTEL_ADMIN", "HOTEL_MANAGER", "HOTEL_HEAD", "MANAGER", "HR", "HR_ADMIN"].includes(userRole);
+
   // Check section view access
   const hasViewAccess = isSuperAdmin || (
     section === "settings" ? isSuperAdmin :
+      isHrSection ? hasHrManagementRole || Boolean(modPerm.view && (modPerm.create || modPerm.edit)) :
       section === "audit" ? isSuperAdmin || Boolean(effectiveMatrix.reports?.view) :
         section === "notifications" ? Object.values(effectiveMatrix).some((p) => p && p.view) :
           Boolean(modPerm.view)
@@ -824,8 +834,8 @@ export function AdminWorkspace({ section }: { section: AdminSection }) {
   if (section === "housekeeping") return <HousekeepingWorkspace />;
 
   if (section === "employees") return <EmployeesWorkspace />;
-  if (["payroll", "holidays", "leave", "attendance"].includes(section)) {
-    return <HrWorkspace section={section as "payroll" | "holidays" | "leave" | "attendance"} />;
+  if (["payroll", "holidays", "leave", "attendance", "letters"].includes(section)) {
+    return <HrWorkspace section={section as "payroll" | "holidays" | "leave" | "attendance" | "letters"} />;
   }
 
   if (section === "roles") return <RolesWorkspace />;

@@ -395,3 +395,93 @@ test("restaurant transaction queues are scoped to a staff member's assigned hote
     assert.equal(req.query.hotelId, "assigned-hotel");
   }
 });
+
+test("employees can only use authenticated self-service HR routes", async () => {
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    valid: true,
+    user: {
+      id: "staff-user",
+      email: "staff@example.com",
+      role: "STAFF",
+      hotelId: "assigned-hotel",
+      permissions: { employees: { view: false, create: false, edit: false, delete: false } },
+    },
+  }), { status: 200 });
+
+  for (const [method, path] of [
+    ["GET", "/api/v1/hr/self/leave"],
+    ["POST", "/api/v1/hr/self/leave"],
+    ["GET", "/api/v1/hr/self/payslips"],
+  ] as const) {
+    const req = createRequest(method, path);
+    const res = createResponse();
+    let nextCalled = false;
+    await operationsAccessControl(req, res, () => { nextCalled = true; });
+    assert.equal(nextCalled, true, `${method} ${path} should be available for the signed-in employee`);
+    assert.equal((res.locals.authUser as { email?: string }).email, "staff@example.com");
+  }
+});
+
+test("employees without HR management access cannot read the whole payroll register", async () => {
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    valid: true,
+    user: {
+      id: "staff-user",
+      role: "STAFF",
+      hotelId: "assigned-hotel",
+    },
+  }), { status: 200 });
+
+  const req = createRequest("GET", "/api/v1/hr/payroll");
+  const res = createResponse();
+  let nextCalled = false;
+  await operationsAccessControl(req, res, () => { nextCalled = true; });
+  assert.equal(nextCalled, false);
+  assert.equal(res.statusCode, 403);
+});
+
+test("employee directory read permission alone does not grant access to HR records", async () => {
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    valid: true,
+    user: {
+      id: "staff-user",
+      role: "STAFF",
+      hotelId: "assigned-hotel",
+      permissions: { employees: { view: true, create: false, edit: false, delete: false } },
+    },
+  }), { status: 200 });
+
+  const req = createRequest("GET", "/api/v1/hr/leave");
+  const res = createResponse();
+  let nextCalled = false;
+  await operationsAccessControl(req, res, () => { nextCalled = true; });
+  assert.equal(nextCalled, false);
+  assert.equal(res.statusCode, 403);
+});
+
+test("HR role can manage HR routes without unrelated property-module permissions", async () => {
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    valid: true,
+    user: { id: "hr-user", role: "HR", hotelId: "assigned-hotel" },
+  }), { status: 200 });
+
+  const req = createRequest("POST", "/api/v1/hr/letters");
+  const res = createResponse();
+  let nextCalled = false;
+  await operationsAccessControl(req, res, () => { nextCalled = true; });
+  assert.equal(nextCalled, true);
+});
+
+test("customers cannot use employee self-service HR routes", async () => {
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    valid: true,
+    user: { id: "customer-user", role: "CUSTOMER", email: "guest@example.com" },
+  }), { status: 200 });
+
+  const req = createRequest("GET", "/api/v1/hr/self/payslips");
+  const res = createResponse();
+  let nextCalled = false;
+  await operationsAccessControl(req, res, () => { nextCalled = true; });
+  assert.equal(nextCalled, false);
+  assert.equal(res.statusCode, 403);
+});

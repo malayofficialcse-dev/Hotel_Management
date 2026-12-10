@@ -1,12 +1,12 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
-import { api, type AdminEmployee, type AdminHotel, type AdminPayrollRecord, type AdminPayrollRun, type AdminPayrollComponent, type AttendanceRecord, type HrHoliday, type LeaveRequest, type PayrollRunStatus, type PayrollStatutorySettings, type PayrollStatutoryProfile } from "@/lib/api-client";
+import { api, type AdminEmployee, type AdminHotel, type AdminPayrollRecord, type AdminPayrollRun, type AdminPayrollComponent, type AttendanceRecord, type EmployeeLetter, type EmployeeLetterType, type HrHoliday, type LeaveRequest, type PayrollRunStatus, type PayrollStatutorySettings, type PayrollStatutoryProfile } from "@/lib/api-client";
 import { exportToExcel } from "@/lib/export-excel";
 import { canPerform, getEffectivePermissions } from "@/lib/rbac";
 import type { AdminSection } from "./admin-data";
 
-type HrSection = Extract<AdminSection, "payroll" | "holidays" | "leave" | "attendance">;
+type HrSection = Extract<AdminSection, "payroll" | "holidays" | "leave" | "attendance" | "letters">;
 type AttendanceDraft = { status: AttendanceRecord["status"]; checkIn: string; checkOut: string; notes: string };
 
 function todayKey() {
@@ -41,6 +41,7 @@ const titles: Record<HrSection, { title: string; description: string }> = {
   holidays: { title: "Holiday list", description: "Maintain property holidays and portfolio-wide holidays." },
   leave: { title: "Leave management", description: "Review employee leave requests and record approvals." },
   attendance: { title: "Attendance management", description: "Record daily attendance, check-in, and check-out for your team." },
+  letters: { title: "Employee letters", description: "Issue and publish official employee letters for self-service access." },
 };
 
 export function HrWorkspace({ section }: { section: HrSection }) {
@@ -57,6 +58,7 @@ export function HrWorkspace({ section }: { section: HrSection }) {
   const [holidays, setHolidays] = useState<HrHoliday[]>([]);
   const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>([]);
   const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
+  const [letters, setLetters] = useState<EmployeeLetter[]>([]);
   const [attendanceDate, setAttendanceDate] = useState(todayKey());
   const [payrollMonth, setPayrollMonth] = useState(currentMonth());
   const [notice, setNotice] = useState("");
@@ -65,14 +67,16 @@ export function HrWorkspace({ section }: { section: HrSection }) {
   const [busy, setBusy] = useState("");
   const [holidayForm, setHolidayForm] = useState({ name: "", date: todayKey(), type: "PUBLIC", description: "", hotelId: "" });
   const [leaveForm, setLeaveForm] = useState({ employeeId: "", leaveType: "ANNUAL", startDate: todayKey(), endDate: todayKey(), reason: "" });
+  const [letterForm, setLetterForm] = useState({ employeeId: "", type: "OFFER" as EmployeeLetterType, title: "", issueDate: todayKey(), content: "", isPublished: true });
   const [attendanceDrafts, setAttendanceDrafts] = useState<Record<string, AttendanceDraft>>({});
   const [paymentReference, setPaymentReference] = useState("");
   const [componentForm, setComponentForm] = useState({ employeeId: "", name: "", kind: "EARNING" as AdminPayrollComponent["kind"], calculation: "FIXED" as AdminPayrollComponent["calculation"], amount: "", effectiveFrom: todayKey(), isTaxable: true });
 
   const user = api.getUser();
-  const canCreate = canPerform(user, "employees", "create");
-  const canEdit = canPerform(user, "employees", "edit");
-  const canDelete = canPerform(user, "employees", "delete");
+  const isHrManager = ["ADMIN", "SUPER_ADMIN", "HOTEL_ADMIN", "HOTEL_MANAGER", "HOTEL_HEAD", "MANAGER", "HR", "HR_ADMIN"].includes(String(user?.role || "").toUpperCase());
+  const canCreate = isHrManager || canPerform(user, "employees", "create");
+  const canEdit = isHrManager || canPerform(user, "employees", "edit");
+  const canDelete = isHrManager || canPerform(user, "employees", "delete");
   const hotelNames = useMemo(() => new Map(hotels.map((hotel) => [hotel.slug || hotel._id, hotel.name])), [hotels]);
   const employeeNames = useMemo(() => new Map(employees.map((employee) => [employee.id, employee.name])), [employees]);
 
@@ -98,6 +102,7 @@ export function HrWorkspace({ section }: { section: HrSection }) {
       if (section === "holidays") setHolidays(await api.getHrHolidays());
       if (section === "leave") setLeaveRequests(await api.getHrLeaveRequests());
       if (section === "attendance") setAttendance(await api.getHrAttendance(attendanceDate));
+      if (section === "letters") setLetters(await api.getHrEmployeeLetters());
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not load HR records.");
     } finally {
@@ -106,6 +111,12 @@ export function HrWorkspace({ section }: { section: HrSection }) {
   }, [section, payrollMonth, attendanceDate, statutoryHotelId]);
 
   useEffect(() => { void load(); }, [load]);
+
+  useEffect(() => {
+    if (section !== "leave" && section !== "attendance") return;
+    const timer = window.setInterval(() => void load(), 15000);
+    return () => window.clearInterval(timer);
+  }, [load, section]);
 
   useEffect(() => {
     if (section !== "attendance") return;
@@ -149,6 +160,24 @@ export function HrWorkspace({ section }: { section: HrSection }) {
     event.preventDefault();
     if (!canCreate) return setError("You do not have permission to create leave requests.");
     await runAction("leave-create", () => api.createHrLeaveRequest(leaveForm), "Leave request submitted.");
+  }
+
+  async function submitLetter(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!canCreate) return setError("You do not have permission to issue employee letters.");
+    await runAction("letter-create", async () => {
+      await api.createHrEmployeeLetter(letterForm);
+      setLetterForm({ ...letterForm, title: "", content: "" });
+    }, "Employee letter issued.");
+  }
+
+  async function updateLetterVisibility(letter: EmployeeLetter) {
+    if (!canEdit) return setError("You do not have permission to change letter visibility.");
+    await runAction(
+      letter.id,
+      () => api.setHrEmployeeLetterPublished(letter.id, !letter.isPublished),
+      letter.isPublished ? "Letter unpublished from employee self-service." : "Letter published to employee self-service.",
+    );
   }
 
   async function generatePayroll() {
@@ -234,6 +263,12 @@ export function HrWorkspace({ section }: { section: HrSection }) {
             { label: "Marked today", value: attendance.length },
             { label: "Absent", value: attendance.filter((row) => row.status === "ABSENT").length },
           ]
+        : section === "letters"
+          ? [
+              { label: "Issued letters", value: letters.length },
+              { label: "Published", value: letters.filter((letter) => letter.isPublished).length },
+              { label: "Draft / hidden", value: letters.filter((letter) => !letter.isPublished).length },
+            ]
         : [
             { label: "Upcoming holidays", value: holidays.filter((row) => row.date.slice(0, 10) >= todayKey()).length },
             { label: "Portfolio-wide", value: holidays.filter((row) => !row.hotelId).length },
@@ -344,6 +379,39 @@ export function HrWorkspace({ section }: { section: HrSection }) {
           {!loading && employees.filter((employee) => employee.isActive).length === 0 && <tr><td colSpan={7} className="admin-empty">No active employees found.</td></tr>}
         </tbody></table></div>
       </section>}
+
+      {section === "letters" && <>
+        <section className="admin-panel p-4">
+          <h2 className="text-sm font-semibold">Issue an employee letter</h2>
+          <p className="mt-1 text-xs text-muted">Published letters appear in the employee’s self-service menu, where they can print or save them as PDF.</p>
+          <form className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4" onSubmit={(event) => void submitLetter(event)}>
+            <select className="admin-input xl:col-span-2" required value={letterForm.employeeId} onChange={(event) => setLetterForm({ ...letterForm, employeeId: event.target.value })}>
+              <option value="">Select employee</option>
+              {employees.filter((employee) => employee.isActive).map((employee) => <option key={employee.id} value={employee.id}>{employee.name} · {employee.employeeCode || employee.email}</option>)}
+            </select>
+            <select className="admin-input" value={letterForm.type} onChange={(event) => setLetterForm({ ...letterForm, type: event.target.value as EmployeeLetterType })}>
+              <option value="OFFER">Offer letter</option><option value="APPOINTMENT">Appointment letter</option><option value="RELIEVING">Relieving letter</option><option value="EXPERIENCE">Experience letter</option><option value="PROMOTION">Promotion letter</option><option value="OTHER">Other</option>
+            </select>
+            <input className="admin-input" type="date" required aria-label="Issue date" value={letterForm.issueDate} onChange={(event) => setLetterForm({ ...letterForm, issueDate: event.target.value })} />
+            <input className="admin-input sm:col-span-2 xl:col-span-4" required maxLength={160} placeholder="Letter title" value={letterForm.title} onChange={(event) => setLetterForm({ ...letterForm, title: event.target.value })} />
+            <textarea className="admin-input min-h-40 sm:col-span-2 xl:col-span-4" required maxLength={30000} placeholder="Write the official letter content…" value={letterForm.content} onChange={(event) => setLetterForm({ ...letterForm, content: event.target.value })} />
+            <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={letterForm.isPublished} onChange={(event) => setLetterForm({ ...letterForm, isPublished: event.target.checked })} /> Publish to employee now</label>
+            <button className="admin-primary-button" disabled={!canCreate || !!busy}>{busy === "letter-create" ? "Issuing…" : "Issue letter"}</button>
+          </form>
+        </section>
+        <section className="admin-panel admin-table-panel">
+          <div className="admin-panel-heading"><div><h2>Issued letters</h2><p>Manage which letters are visible in each employee’s self-service account.</p></div></div>
+          <div className="overflow-x-auto"><table className="admin-table"><thead><tr><th>Employee</th><th>Type</th><th>Title</th><th>Issue date</th><th>Visibility</th><th /></tr></thead><tbody>
+            {letters.map((letter) => <tr key={letter.id}>
+              <td>{letter.employee?.name || employeeNames.get(letter.employeeId) || "Employee"}<small className="block text-muted">{letter.employee?.employeeCode}</small></td>
+              <td>{letter.type}</td><td>{letter.title}</td><td>{dateLabel(letter.issueDate)}</td>
+              <td>{letter.isPublished ? "Published" : "Hidden"}</td>
+              <td><button type="button" className={letter.isPublished ? "admin-danger-button" : "admin-secondary-button"} disabled={!canEdit || !!busy} onClick={() => void updateLetterVisibility(letter)}>{letter.isPublished ? "Unpublish" : "Publish"}</button></td>
+            </tr>)}
+            {!loading && letters.length === 0 && <tr><td colSpan={6} className="admin-empty">No employee letters have been issued.</td></tr>}
+          </tbody></table></div>
+        </section>
+      </>}
     </div>
   );
 }

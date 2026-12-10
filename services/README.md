@@ -101,6 +101,23 @@ rejected when `NODE_ENV=production`.
 `npm run services:up` and `npm run services:down` are aliases for these
 PowerShell scripts.
 
+## Employee Self-Service
+
+Employees sign in through `/admin/login` with the email or employee code linked
+to their employee record. The Employee menu provides daily check-in/check-out,
+leave requests, published HR letters, and payslips after payroll is marked paid.
+Submitted leave requests appear in HR Leave Management. HR issues and publishes
+offer, appointment, relieving, experience, promotion, or other letters from the
+Employee Letters page; employees can print or save published letters and paid
+payslips as PDFs.
+
+Apply the Operations Service migration after updating the schema:
+
+```powershell
+cd services/operations-service
+npx prisma migrate deploy --schema prisma/schema.prisma
+```
+
 ## Booking and Payment: Docker Compose
 
 The booking and payment services have separate Docker images. To run them
