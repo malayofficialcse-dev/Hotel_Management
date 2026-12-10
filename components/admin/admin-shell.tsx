@@ -19,6 +19,10 @@ const icons: Record<AdminSection, string> = {
   customers: "♙",
   departments: "♧",
   employees: "♙",
+  payroll: "₹",
+  holidays: "☀",
+  leave: "▤",
+  attendance: "✓",
   housekeeping: "♧",
   "guest-requests": "✉",
   roles: "⛨",
@@ -39,6 +43,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const current = pathname.split("/")[2] || "dashboard";
   const [adminUser, setAdminUser] = useState<UserSession | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [hrExpanded, setHrExpanded] = useState(["employees", "payroll", "holidays", "leave", "attendance"].includes(current));
 
   const [rbacVersion, setRbacVersion] = useState(0);
 
@@ -77,7 +82,8 @@ export function AdminShell({ children }: { children: ReactNode }) {
       if (secId === "notifications") {
         return Object.values(effectivePermissions).some((p) => p && p.view);
       }
-      const modPerm = effectivePermissions[(secId === "guest-requests" ? "housekeeping" : secId) as AdminModule];
+      const moduleId = (["payroll", "holidays", "leave", "attendance"].includes(secId) ? "employees" : secId === "guest-requests" ? "housekeeping" : secId) as AdminModule;
+      const modPerm = effectivePermissions[moduleId];
       return Boolean(modPerm && modPerm.view);
     }
     return adminNavigation.filter((item) => canViewSection(item.id));
@@ -223,15 +229,23 @@ export function AdminShell({ children }: { children: ReactNode }) {
               }
               return (
                 <div key={item.id}>
-                  {showGroupHeader && <div className="admin-nav-group">{currentGroup}</div>}
+                  {showGroupHeader && currentGroup === "HR" && (
+                    <button type="button" className="admin-nav-group w-full cursor-pointer border-0 bg-transparent text-left" aria-expanded={hrExpanded} onClick={() => setHrExpanded((expanded) => !expanded)}>
+                      <span className="flex items-center justify-between"><span>HUMAN RESOURCES</span><span aria-hidden="true">{hrExpanded ? "⌄" : "›"}</span></span>
+                    </button>
+                  )}
+                  {showGroupHeader && currentGroup !== "HR" && <div className="admin-nav-group">{currentGroup}</div>}
+                  {(currentGroup !== "HR" || hrExpanded) && <>
                   <Link
                     href={item.id === "dashboard" ? "/admin" : `/admin/${item.id}`}
                     className={`admin-nav-link ${current === item.id ? "is-active" : ""}`}
+                    style={currentGroup === "HR" ? { paddingLeft: "1.75rem" } : undefined}
                     aria-current={current === item.id ? "page" : undefined}
                   >
                     <span className="admin-nav-icon" aria-hidden="true">{icons[item.id]}</span>
                     <span>{item.label}</span>
                   </Link>
+                  </>}
                   {item.id === "reservations" && (
                     <Link
                       href="/admin/check-in"

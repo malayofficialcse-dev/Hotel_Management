@@ -112,6 +112,56 @@ export interface AdminEmployee {
   department?: { id?: string; _id?: string; name: string; hotelId?: string } | null;
 }
 
+export interface AdminPayrollRecord {
+  id: string;
+  employeeId: string;
+  hotelId?: string | null;
+  payrollMonth: string;
+  baseSalary: number;
+  allowances: number;
+  deductions: number;
+  netSalary: number;
+  status: "DRAFT" | "PAID";
+  paidAt?: string | null;
+  notes?: string | null;
+  employee?: AdminEmployee | null;
+}
+
+export interface HrHoliday {
+  id: string;
+  hotelId?: string | null;
+  name: string;
+  date: string;
+  type: string;
+  description?: string | null;
+  isActive: boolean;
+}
+
+export interface LeaveRequest {
+  id: string;
+  employeeId: string;
+  hotelId?: string | null;
+  leaveType: string;
+  startDate: string;
+  endDate: string;
+  days: number;
+  reason?: string | null;
+  status: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
+  employee?: AdminEmployee | null;
+}
+
+export interface AttendanceRecord {
+  id: string;
+  employeeId: string;
+  hotelId?: string | null;
+  date: string;
+  status: "PRESENT" | "ABSENT" | "LATE" | "REMOTE" | "ON_LEAVE";
+  checkInAt?: string | null;
+  checkOutAt?: string | null;
+  notes?: string | null;
+  employee?: AdminEmployee | null;
+}
+
 export interface HousekeepingTask {
   _id: string;
   hotelId: string;
@@ -714,6 +764,46 @@ export const api = {
   createEmployee(data: Record<string, unknown>) { return request<AdminEmployee>("/employees", { method: "POST", body: JSON.stringify(data) }); },
   updateEmployee(id: string, data: Record<string, unknown>) { return request<AdminEmployee>(`/employees/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(data) }); },
   deleteEmployee(id: string) { return request<void>(`/employees/${encodeURIComponent(id)}`, { method: "DELETE" }); },
+  getHrPayroll(month?: string) {
+    const params = new URLSearchParams();
+    if (month) params.set("month", month);
+    return request<AdminPayrollRecord[]>(`/hr/payroll${params.size ? `?${params}` : ""}`);
+  },
+  generateHrPayroll(month: string, hotelId?: string) {
+    return request<AdminPayrollRecord[]>("/hr/payroll/generate", {
+      method: "POST",
+      body: JSON.stringify({ month, ...(hotelId ? { hotelId } : {}) }),
+    });
+  },
+  updateHrPayrollStatus(id: string, status: AdminPayrollRecord["status"]) {
+    return request<AdminPayrollRecord>(`/hr/payroll/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify({ status }),
+    });
+  },
+  getHrHolidays() { return request<HrHoliday[]>('/hr/holidays'); },
+  createHrHoliday(data: { name: string; date: string; type: string; description?: string; hotelId?: string }) {
+    return request<HrHoliday>('/hr/holidays', { method: "POST", body: JSON.stringify(data) });
+  },
+  updateHrHoliday(id: string, data: Partial<Pick<HrHoliday, "name" | "date" | "type" | "description">>) {
+    return request<HrHoliday>(`/hr/holidays/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(data) });
+  },
+  deleteHrHoliday(id: string) { return request<void>(`/hr/holidays/${encodeURIComponent(id)}`, { method: "DELETE" }); },
+  getHrLeaveRequests(status?: string) {
+    return request<LeaveRequest[]>(`/hr/leave${status ? `?status=${encodeURIComponent(status)}` : ""}`);
+  },
+  createHrLeaveRequest(data: { employeeId: string; leaveType: string; startDate: string; endDate: string; reason?: string }) {
+    return request<LeaveRequest>('/hr/leave', { method: "POST", body: JSON.stringify(data) });
+  },
+  updateHrLeaveRequest(id: string, status: LeaveRequest["status"]) {
+    return request<LeaveRequest>(`/hr/leave/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ status }) });
+  },
+  getHrAttendance(date: string) {
+    return request<AttendanceRecord[]>(`/hr/attendance?date=${encodeURIComponent(date)}`);
+  },
+  saveHrAttendance(data: { employeeId: string; date: string; status: AttendanceRecord["status"]; checkInAt?: string; checkOutAt?: string; notes?: string }) {
+    return request<AttendanceRecord>('/hr/attendance', { method: "POST", body: JSON.stringify(data) });
+  },
   async getAdminHousekeepingTasks() {
     const rows = await request<HousekeepingTask[]>("/housekeeping");
     return scopeByDepartmentOrHotel(rows, (task) => task.departmentId, (task) => task.hotelId);

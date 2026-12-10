@@ -10,6 +10,7 @@ import { PaymentsWorkspace } from "./payments-workspace";
 import { ReservationsWorkspace } from "./reservations-workspace";
 import { HousekeepingWorkspace } from "./housekeeping-workspace";
 import { EmployeesWorkspace } from "./employees-workspace";
+import { HrWorkspace } from "./hr-workspace";
 import { ProfileWorkspace } from "./profile-workspace";
 import { RolesWorkspace } from "./roles-workspace";
 import { GuestRequestsWorkspace } from "./guest-requests-workspace";
@@ -823,6 +824,9 @@ export function AdminWorkspace({ section }: { section: AdminSection }) {
   if (section === "housekeeping") return <HousekeepingWorkspace />;
 
   if (section === "employees") return <EmployeesWorkspace />;
+  if (["payroll", "holidays", "leave", "attendance"].includes(section)) {
+    return <HrWorkspace section={section as "payroll" | "holidays" | "leave" | "attendance"} />;
+  }
 
   if (section === "roles") return <RolesWorkspace />;
 

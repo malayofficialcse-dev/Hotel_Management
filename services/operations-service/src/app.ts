@@ -6,6 +6,7 @@ import { offerRoutes } from "./domains/hotel/routes/offer.routes.js";
 import { roomRoutes } from "./domains/room/routes/room.routes.js";
 import { departmentRoutes } from "./domains/department/routes/department.routes.js";
 import { employeeRoutes } from "./domains/employee/routes/employee.routes.js";
+import { hrRoutes } from "./domains/hr/hr.routes.js";
 import { housekeepingRoutes } from "./domains/housekeeping/routes/housekeeping.routes.js";
 import { reviewRoutes } from "./domains/review/routes/review.routes.js";
 import { prisma } from "./domains/employee/config/database.js";
@@ -68,12 +69,18 @@ export async function createApp() {
   });
   app.use("/api/v1/departments", departmentRoutes);
   app.use("/api/v1/employees", employeeRoutes);
+  app.use("/api/v1/hr", hrRoutes);
   app.use("/api/v1/housekeeping", housekeepingRoutes);
   app.use("/api/v1/reviews", reviewRoutes);
   app.use("/api/v1/restaurants", restaurantRoutes);
   app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
     console.error("[Operations Service] request failed", error);
-    res.status(500).json({ message: "Internal server error" });
+    const statusCode = typeof error === "object" && error !== null && "statusCode" in error &&
+      typeof error.statusCode === "number" && error.statusCode >= 400 && error.statusCode < 600
+      ? error.statusCode
+      : 500;
+    const message = statusCode < 500 && error instanceof Error ? error.message : "Internal server error";
+    res.status(statusCode).json({ message });
   });
   const server = new Server(app);
   await attachWebSocketGateway(server);

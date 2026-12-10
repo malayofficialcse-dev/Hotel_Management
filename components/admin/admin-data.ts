@@ -8,6 +8,10 @@ export type AdminSection =
   | "customers"
   | "departments"
   | "employees"
+  | "payroll"
+  | "holidays"
+  | "leave"
+  | "attendance"
   | "housekeeping"
   | "guest-requests"
   | "roles"
@@ -41,7 +45,11 @@ export const adminNavigation: { id: AdminSection; label: string; group?: string 
   { id: "reservations", label: "Reservations" },
   { id: "customers", label: "Customers" },
   { id: "departments", label: "Departments" },
-  { id: "employees", label: "Employees" },
+  { id: "employees", label: "Employees", group: "HR" },
+  { id: "payroll", label: "Employee payroll", group: "HR" },
+  { id: "holidays", label: "Holiday list", group: "HR" },
+  { id: "leave", label: "Leave management", group: "HR" },
+  { id: "attendance", label: "Attendance management", group: "HR" },
   { id: "housekeeping", label: "Housekeeping" },
   { id: "guest-requests", label: "Guest requests" },
   { id: "roles", label: "Roles & Permissions (RBAC)" },
@@ -64,6 +72,10 @@ export const sectionTitles: Record<AdminSection, { title: string; subtitle: stri
   customers: { title: "Customers", subtitle: "Customer records from the user service.", action: "Add customer" },
   departments: { title: "Departments", subtitle: "Portfolio-wide department master data shared by every property.", action: "Add department" },
   employees: { title: "Employees", subtitle: "Employee records stored in the employee service.", action: "Add employee" },
+  payroll: { title: "Employee payroll", subtitle: "Monthly payroll generated from employee salary records.", action: "Generate payroll" },
+  holidays: { title: "Holiday list", subtitle: "Manage property and portfolio-wide holidays.", action: "Add holiday" },
+  leave: { title: "Leave management", subtitle: "Review leave requests and track approval decisions.", action: "Review requests" },
+  attendance: { title: "Attendance management", subtitle: "Record daily attendance and working hours for employees.", action: "Mark attendance" },
   housekeeping: { title: "Housekeeping", subtitle: "Tasks stored by the housekeeping service.", action: "Create task" },
   "guest-requests": { title: "Guest service requests", subtitle: "Requests submitted by guests for their active stays.", action: "Review requests" },
   roles: { title: "Roles & permissions", subtitle: "Role records require a persistent RBAC service.", action: "Create role" },

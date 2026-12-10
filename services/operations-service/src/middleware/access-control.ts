@@ -35,6 +35,10 @@ const PROPERTY_LIST_MODULES: Record<string, PropertyModule> = {
   "/api/v1/rooms": "rooms",
   "/api/v1/housekeeping": "housekeeping",
   "/api/v1/employees": "employees",
+  "/api/v1/hr/payroll": "employees",
+  "/api/v1/hr/holidays": "employees",
+  "/api/v1/hr/leave": "employees",
+  "/api/v1/hr/attendance": "employees",
   "/api/v1/departments": "departments",
   "/api/v1/offers": "offers",
   "/api/v1/reviews/admin": "reviews",
@@ -49,6 +53,7 @@ const RESOURCE_MODULES: { path: RegExp; module: PropertyModule }[] = [
   { path: /^\/api\/v1\/rooms(?:\/|$)/, module: "rooms" },
   { path: /^\/api\/v1\/housekeeping(?:\/|$)/, module: "housekeeping" },
   { path: /^\/api\/v1\/employees(?:\/|$)/, module: "employees" },
+  { path: /^\/api\/v1\/hr(?:\/|$)/, module: "employees" },
   { path: /^\/api\/v1\/departments(?:\/|$)/, module: "departments" },
   { path: /^\/api\/v1\/offers(?:\/|$)/, module: "offers" },
   { path: /^\/api\/v1\/reviews(?:\/|$)/, module: "reviews" },
@@ -181,7 +186,7 @@ export async function operationsAccessControl(req: Request, res: Response, next:
     // Portfolio mutations require a manager role or the matching module action.
     const isPortfolioMutation =
       req.method !== "GET" &&
-      /^\/api\/v1\/(hotels|rooms|departments|employees|offers|restaurants)(\/|$)/.test(req.path);
+      /^\/api\/v1\/(hotels|rooms|departments|employees|hr|offers|restaurants)(\/|$)/.test(req.path);
     if (role === "HOTEL_HEAD" &&
       ((req.method === "POST" && req.path === "/api/v1/hotels") ||
         (req.method === "DELETE" && /^\/api\/v1\/hotels\/[^/]+\/?$/.test(req.path)))) {

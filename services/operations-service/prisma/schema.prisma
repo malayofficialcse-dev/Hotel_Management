@@ -29,6 +29,9 @@ model Employee {
   updatedAt    DateTime   @updatedAt @db.Timestamptz(6) @map("updated_at")
   tasks        Task[]
   schedules    Schedule[]
+  payrollRecords PayrollRecord[]
+  leaveRequests LeaveRequest[]
+  attendanceRecords AttendanceRecord[]
 
   @@index([departmentId])
   @@index([hotelId])
@@ -63,4 +66,79 @@ model Schedule {
   employee   Employee @relation(fields: [employeeId], references: [id])
 
   @@map("schedules")
+}
+
+model PayrollRecord {
+  id           String   @id @default(uuid()) @db.Uuid
+  employeeId   String   @map("employee_id") @db.Uuid
+  hotelId      String?  @map("hotel_id") @db.VarChar(64)
+  payrollMonth String   @map("payroll_month") @db.VarChar(7)
+  baseSalary   Float    @map("base_salary")
+  allowances   Float    @default(0)
+  deductions   Float    @default(0)
+  netSalary    Float    @map("net_salary")
+  status       String   @default("DRAFT") @db.VarChar(16)
+  paidAt       DateTime? @map("paid_at") @db.Timestamptz(6)
+  notes        String?
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  employee     Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([employeeId, payrollMonth])
+  @@index([hotelId, payrollMonth])
+  @@map("payroll_records")
+}
+
+model Holiday {
+  id          String   @id @default(uuid()) @db.Uuid
+  hotelId     String?  @map("hotel_id") @db.VarChar(64)
+  name        String   @db.VarChar(160)
+  date        DateTime @db.Date
+  type        String   @default("PUBLIC") @db.VarChar(32)
+  description String?
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([hotelId, date])
+  @@map("hr_holidays")
+}
+
+model LeaveRequest {
+  id         String   @id @default(uuid()) @db.Uuid
+  employeeId String   @map("employee_id") @db.Uuid
+  hotelId    String?  @map("hotel_id") @db.VarChar(64)
+  leaveType  String   @map("leave_type") @db.VarChar(32)
+  startDate  DateTime @map("start_date") @db.Date
+  endDate    DateTime @map("end_date") @db.Date
+  days       Int
+  reason     String?
+  status     String   @default("PENDING") @db.VarChar(16)
+  reviewedBy String?  @map("reviewed_by") @db.Uuid
+  reviewedAt DateTime? @map("reviewed_at") @db.Timestamptz(6)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([hotelId, status, startDate])
+  @@index([employeeId, startDate])
+  @@map("leave_requests")
+}
+
+model AttendanceRecord {
+  id         String   @id @default(uuid()) @db.Uuid
+  employeeId String   @map("employee_id") @db.Uuid
+  hotelId    String?  @map("hotel_id") @db.VarChar(64)
+  date       DateTime @db.Date
+  status     String   @default("PRESENT") @db.VarChar(16)
+  checkInAt  DateTime? @map("check_in_at") @db.Timestamptz(6)
+  checkOutAt DateTime? @map("check_out_at") @db.Timestamptz(6)
+  notes      String?
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([employeeId, date])
+  @@index([hotelId, date, status])
+  @@map("attendance_records")
 }
