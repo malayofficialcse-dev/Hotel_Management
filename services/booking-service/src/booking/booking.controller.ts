@@ -493,7 +493,20 @@ export class BookingController {
 
   private async bookingByCode(code: string, user?: AuthenticatedUser) {
     if (!code) throw new BadRequestException("Booking code is required");
-    const booking = await this.bookingService.getBookingByCode(code);
+    let booking = await this.bookingService.getBookingByCode(code);
+    if (
+      user &&
+      user.role.trim().toUpperCase() === "CUSTOMER" &&
+      !booking.user_id &&
+      user.email.trim()
+    ) {
+      booking =
+        (await this.bookingService.claimUnlinkedBookingByEmail(
+          code,
+          user.id,
+          user.email,
+        )) ?? booking;
+    }
     if (!mayAccess(user, booking)) throw new NotFoundException("Booking not found");
     return booking;
   }

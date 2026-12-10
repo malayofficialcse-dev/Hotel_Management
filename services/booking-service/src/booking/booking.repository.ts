@@ -243,6 +243,23 @@ export class BookingRepository {
     return result.rows[0] ? mapBooking(result.rows[0]) : null;
   }
 
+  async claimUnlinkedBookingByEmail(
+    code: string,
+    userId: string,
+    email: string,
+  ): Promise<Booking | null> {
+    const result = await this.database.query(
+      `UPDATE bookings
+       SET user_id = $2, updated_at = NOW()
+       WHERE booking_code = $1
+         AND user_id IS NULL
+         AND lower(trim(guest_email)) = lower(trim($3))
+       RETURNING ${BOOKING_COLUMNS}`,
+      [code, userId, email],
+    );
+    return result.rows[0] ? mapBooking(result.rows[0]) : null;
+  }
+
   async getBookingsByUser(userId: string): Promise<Booking[]> {
     const result = await this.database.query(
       `SELECT ${BOOKING_COLUMNS} FROM bookings WHERE user_id = $1 ORDER BY created_at DESC`,

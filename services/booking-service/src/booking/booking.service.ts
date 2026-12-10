@@ -469,6 +469,15 @@ export class BookingService implements OnModuleInit, OnModuleDestroy {
     return booking;
   }
 
+  async claimUnlinkedBookingByEmail(
+    code: string,
+    userId: string,
+    email: string,
+  ): Promise<Booking | null> {
+    if (!email.trim()) return null;
+    return this.repository.claimUnlinkedBookingByEmail(code, userId, email);
+  }
+
   async confirmBooking(id: string): Promise<Booking> {
     const booking = await this.getBookingById(id);
     if (booking.status === "CONFIRMED") return booking;

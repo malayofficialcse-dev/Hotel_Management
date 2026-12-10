@@ -18,6 +18,7 @@ interface BillData {
   roomTypeName: string;
   guestName: string;
   guestEmail: string;
+  bookingUserId?: string;
   guestPhone: string;
   checkInDate: string;
   checkOutDate: string;
@@ -65,7 +66,7 @@ export default function BillPage() {
     isSuperAdmin ||
     canViewReservations ||
     canViewPayments ||
-    (user && bill && user.email && bill.guestEmail && user.email.toLowerCase() === bill.guestEmail.toLowerCase())
+    (user && bill && bill.bookingUserId === user.id)
   );
 
   useEffect(() => {
@@ -132,6 +133,7 @@ export default function BillPage() {
           roomTypeName: bookingData?.room_type_name || meta.roomTypeName || "Deluxe Suite",
           guestName: bookingData ? `${bookingData.guest_first_name} ${bookingData.guest_last_name}`.trim() : meta.guestName || "Valued Guest",
           guestEmail: bookingData?.guest_email || meta.guestEmail || "guest@stayease.com",
+          bookingUserId: bookingData?.user_id,
           guestPhone: bookingData?.guest_phone || meta.guestPhone || "+91 9876543210",
           checkInDate: bookingData?.check_in_date ? new Date(bookingData.check_in_date).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : meta.checkInDate || "—",
           checkOutDate: bookingData?.check_out_date ? new Date(bookingData.check_out_date).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : meta.checkOutDate || "—",
