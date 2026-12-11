@@ -196,17 +196,19 @@ export function HotelRestaurants({
       )}
 
       <div className="mt-5 grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
-        {visibleRestaurants.map(({ restaurant, menuItems }) => {
+        {visibleRestaurants.map(({ restaurant, menuItems }, index) => {
           const restaurantFeedback = feedback[restaurant._id];
           const featuredDishes = menuItems.slice(0, 3);
+          const isFeatured = index === 0;
+          const isWide = index > 0 && index % 3 === 2;
           return (
             <Link
               key={restaurant._id}
               href={`/restaurants/reserve?restaurantId=${encodeURIComponent(restaurant._id)}`}
               aria-label={`Explore ${restaurant.name}, view its dishes and book a table`}
-              className="group overflow-hidden rounded-2xl border border-line bg-white shadow-sm transition duration-200 hover:-translate-y-1 hover:border-forest/30 hover:shadow-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest"
+              className={`group overflow-hidden rounded-2xl border border-line bg-white shadow-[0_6px_24px_rgba(24,43,36,0.045)] transition duration-300 hover:-translate-y-1 hover:border-forest/30 hover:shadow-[0_18px_42px_rgba(24,43,36,0.12)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest ${isFeatured ? "xl:col-span-2 xl:grid xl:grid-cols-[1.05fr_.95fr]" : isWide ? "sm:col-span-2 sm:grid sm:grid-cols-[.8fr_1.2fr] xl:col-span-2" : ""}`}
             >
-              <div className="relative h-52 overflow-hidden bg-mist">
+              <div className={`relative overflow-hidden bg-mist ${isFeatured ? "h-60 sm:h-[300px] xl:h-full xl:min-h-[430px]" : isWide ? "h-56 sm:h-full sm:min-h-[310px]" : "h-52"}`}>
                 <DiningImage
                   key={`${restaurant._id}-${restaurant.image || "fallback"}`}
                   src={restaurant.image}
@@ -218,6 +220,7 @@ export function HotelRestaurants({
                 <span className="absolute left-3 top-3 rounded-full bg-white/95 px-3 py-1.5 text-[9px] font-bold uppercase tracking-wide text-forest shadow-sm">
                   {restaurant.cuisine[0] || "Hotel dining"}
                 </span>
+                {isFeatured && <span className="absolute bottom-[92px] left-4 rounded-full border border-white/50 bg-black/20 px-3 py-1 text-[9px] font-semibold uppercase tracking-[1.2px] text-white backdrop-blur-sm">Featured dining</span>}
                 {restaurantFeedback && (
                   <span className="absolute right-3 top-3 rounded-full bg-white/95 px-3 py-1.5 text-[10px] font-bold text-ink shadow-sm">
                     {restaurantFeedback.stats.totalReviews > 0
@@ -232,22 +235,22 @@ export function HotelRestaurants({
                 </div>
               </div>
 
-              <div className="p-4">
+              <div className={`flex min-w-0 flex-col p-4 sm:p-5 ${isFeatured ? "xl:justify-center xl:p-7" : ""}`}>
                 <div className="flex items-center justify-between gap-3 text-[10px] text-muted">
                   <span className="truncate">{restaurant.openingHours || "Open daily"}</span>
                   <span className="shrink-0">{restaurant.priceRange || `${menuItems.length} dishes`}</span>
                 </div>
-                {restaurant.description && <p className="mt-2 h-10 overflow-hidden text-[10px] leading-5 text-muted">{restaurant.description}</p>}
+                {restaurant.description && <p className={`mt-2 overflow-hidden text-[10px] leading-5 text-muted ${isFeatured ? "line-clamp-3 xl:text-xs" : "line-clamp-2 min-h-10"}`}>{restaurant.description}</p>}
 
                 <div className="mt-4 flex items-center justify-between">
                   <h4 className="text-[11px] font-semibold">Popular from the menu</h4>
                   <span className="text-[9px] text-muted">{menuItems.length} dishes</span>
                 </div>
                 {featuredDishes.length ? (
-                  <div className="mt-2 grid grid-cols-3 gap-2">
+                  <div className={`mt-2 grid gap-2 ${isFeatured ? "grid-cols-1 xl:mt-3" : "grid-cols-3"}`}>
                     {featuredDishes.map((item) => (
-                      <div key={item._id || `${item.name}-${item.category}`} className="min-w-0">
-                        <div className="h-[76px] overflow-hidden rounded-lg bg-mist">
+                      <div key={item._id || `${item.name}-${item.category}`} className={`min-w-0 ${isFeatured ? "grid grid-cols-[76px_minmax(0,1fr)] items-center gap-3 rounded-lg bg-mist/70 p-2 xl:grid-cols-[84px_minmax(0,1fr)]" : ""}`}>
+                        <div className={`overflow-hidden rounded-lg bg-mist ${isFeatured ? "h-[64px] xl:h-[70px]" : "h-[76px]"}`}>
                           <DiningImage
                             key={`${item._id || item.name}-${item.image || "fallback"}`}
                             src={item.image}
@@ -256,8 +259,10 @@ export function HotelRestaurants({
                             className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]"
                           />
                         </div>
-                        <p className="mt-1.5 h-7 overflow-hidden text-[9px] font-medium leading-3.5 text-ink">{item.name}</p>
-                        <p className="text-[9px] font-semibold text-forest">{formatPrice(item.price)}</p>
+                        <div className={isFeatured ? "min-w-0" : ""}>
+                          <p className={`overflow-hidden text-[9px] font-medium leading-3.5 text-ink ${isFeatured ? "line-clamp-2" : "mt-1.5 h-7"}`}>{item.name}</p>
+                          <p className="mt-1 text-[9px] font-semibold text-forest">{formatPrice(item.price)}</p>
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -271,7 +276,7 @@ export function HotelRestaurants({
                 )}
 
                 <div className="mt-4 flex min-h-10 items-center justify-between rounded-lg bg-forest px-3.5 text-[10px] font-semibold text-white transition group-hover:bg-[#344d40]">
-                  <span>Explore dining room &amp; book</span><span aria-hidden="true">→</span>
+                  <span>View restaurant &amp; choose a table</span><span aria-hidden="true">→</span>
                 </div>
               </div>
             </Link>
