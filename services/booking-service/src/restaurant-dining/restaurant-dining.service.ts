@@ -352,7 +352,9 @@ export class RestaurantDiningService {
   ) {
     if (!isRecord(input)) throw new BadRequestException("Invalid reservation payload");
     const tableId = requiredUuid(input.tableId, "Table ID");
-    const table = await this.getTable(tableId);
+    let table = await this.getTable(tableId);
+    const tableRestaurantId = table.restaurant_id;
+    const tableHotelId = table.hotel_id;
     if (staffCreated && user) this.assertStaffHotel(user, table.hotel_id);
     const restaurant = await this.fetchRestaurant(table.restaurant_id, table.hotel_id, authorization);
     const partySize = boundedInteger(input.partySize, "Party size", 1, Number(table.capacity));
@@ -393,6 +395,18 @@ export class RestaurantDiningService {
     try {
       await client.query("BEGIN");
       await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [tableId]);
+      const lockedTable = await client.query(
+        "SELECT * FROM restaurant_dining_tables WHERE id = $1 AND active = TRUE FOR UPDATE",
+        [tableId],
+      );
+      if (!lockedTable.rows[0]) throw new NotFoundException("Restaurant table is no longer active");
+      table = lockedTable.rows[0];
+      if (table.restaurant_id !== tableRestaurantId || table.hotel_id !== tableHotelId) {
+        throw new ConflictException("Restaurant table details changed. Refresh and try again.");
+      }
+      if (partySize > Number(table.capacity)) {
+        throw new ConflictException("This table no longer has enough seats for your party");
+      }
       const conflict = await client.query(
         `SELECT id FROM restaurant_dining_reservations
          WHERE table_id = $1 AND status = ANY($4::text[])

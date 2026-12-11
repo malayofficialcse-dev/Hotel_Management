@@ -238,7 +238,7 @@ export default function ReserveRestaurantTablePage() {
                   plan={floorPlan}
                   tables={tables}
                   selectedTableId={selectedTableId}
-                  onSelectTable={setSelectedTableId}
+                  onSelectTable={(tableId) => { setSelectedTableId(tableId); setError(""); setNotice(""); }}
                 />
               ) : (
                 <div role={floorPlanError ? "alert" : undefined} className={`mt-3 grid h-[360px] place-items-center rounded-xl border p-5 text-center text-xs ${floorPlanError ? "border-red-200 bg-red-50 text-red-800" : "border-line bg-mist text-muted"}`}>

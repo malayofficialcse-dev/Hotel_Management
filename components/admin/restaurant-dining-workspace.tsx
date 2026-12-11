@@ -233,10 +233,12 @@ export function RestaurantDiningWorkspace() {
     void refreshLiveDining();
     const interval = window.setInterval(() => void refreshLiveDining(), 3000);
     window.addEventListener("focus", refreshLiveDining);
+    document.addEventListener("visibilitychange", refreshLiveDining);
     return () => {
       active = false;
       window.clearInterval(interval);
       window.removeEventListener("focus", refreshLiveDining);
+      document.removeEventListener("visibilitychange", refreshLiveDining);
     };
   }, [restaurant, walkInDate, walkInTimeText, walkInParty]);
 
@@ -520,7 +522,7 @@ export function RestaurantDiningWorkspace() {
           <div className="grid gap-5 xl:grid-cols-[minmax(0,1.3fr)_minmax(320px,0.7fr)]">
             <Surface className="p-5">
               <div className="flex flex-wrap items-start justify-between gap-3">
-                <div><h2 className="text-sm font-semibold">{restaurant.name} · Floor plan</h2><p className="mt-1 text-[10px] text-muted">{activeTables.length} active tables · Seat counts match each table&apos;s capacity.</p></div>
+                <div><h2 className="text-sm font-semibold">{restaurant.name} · Floor plan</h2><p className="mt-1 text-[10px] text-muted">{activeTables.length} active tables · Live availability follows the walk-in date and time.</p></div>
                 <div className="flex gap-3 text-[9px] text-muted"><span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-forest" />Available</span><span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-gray-300" />Occupied/held</span></div>
               </div>
               {floorPlan ? (

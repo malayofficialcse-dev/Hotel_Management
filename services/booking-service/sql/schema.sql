@@ -148,6 +148,7 @@ CREATE INDEX IF NOT EXISTS idx_restaurant_dining_reservations_table_time
 CREATE EXTENSION IF NOT EXISTS btree_gist;
 DO $$
 BEGIN
+    PERFORM pg_advisory_xact_lock(hashtext('restaurant_dining_reservations_no_active_overlap'));
     IF NOT EXISTS (
         SELECT 1
         FROM pg_constraint
