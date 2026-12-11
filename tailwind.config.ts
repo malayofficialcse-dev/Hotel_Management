@@ -5,16 +5,16 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        ink: "#263238",
-        muted: "#65747a",
-        forest: "#486958",
-        mint: "#e4f5ec",
-        line: "#e5eaec",
-        mist: "#f7f9f8",
-        sky: "#e3f2fd",
-        butter: "#fff7db",
-        blush: "#fce7f0",
-        lilac: "#f0eafe",
+        ink: "rgb(var(--color-ink) / <alpha-value>)",
+        muted: "rgb(var(--color-muted) / <alpha-value>)",
+        forest: "rgb(var(--color-forest) / <alpha-value>)",
+        mint: "rgb(var(--color-mint) / <alpha-value>)",
+        line: "rgb(var(--color-line) / <alpha-value>)",
+        mist: "rgb(var(--color-mist) / <alpha-value>)",
+        sky: "rgb(var(--color-sky) / <alpha-value>)",
+        butter: "rgb(var(--color-butter) / <alpha-value>)",
+        blush: "rgb(var(--color-blush) / <alpha-value>)",
+        lilac: "rgb(var(--color-lilac) / <alpha-value>)",
       },
       fontFamily: {
         sans: ["Inter", "Arial", "sans-serif"],
