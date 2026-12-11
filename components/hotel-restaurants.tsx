@@ -31,7 +31,13 @@ function DiningImage({ src, fallback, alt, className }: { src?: string; fallback
   );
 }
 
-export function HotelRestaurants({ hotelId }: { hotelId: string }) {
+export function HotelRestaurants({
+  hotelId,
+  preferredFulfillment = "DINE_IN",
+}: {
+  hotelId: string;
+  preferredFulfillment?: "DINE_IN" | "TAKEAWAY";
+}) {
   const [restaurants, setRestaurants] = useState<Restaurant[]>([]);
   const [feedback, setFeedback] = useState<Record<string, RestaurantFeedback>>({});
   const [loading, setLoading] = useState(true);
@@ -51,6 +57,8 @@ export function HotelRestaurants({ hotelId }: { hotelId: string }) {
   const [reservationDate, setReservationDate] = useState("");
   const [reservationTime, setReservationTime] = useState("");
   const [partySize, setPartySize] = useState(2);
+  const [menuQuery, setMenuQuery] = useState("");
+  const [activeCategory, setActiveCategory] = useState("All dishes");
   const [transactionError, setTransactionError] = useState("");
   const [transactionNotice, setTransactionNotice] = useState("");
   const [activeTransaction, setActiveTransaction] = useState("");
@@ -69,6 +77,15 @@ export function HotelRestaurants({ hotelId }: { hotelId: string }) {
     window.addEventListener("stayease-user-updated", syncUser);
     return () => window.removeEventListener("stayease-user-updated", syncUser);
   }, []);
+
+  useEffect(() => {
+    setFulfillment(preferredFulfillment);
+  }, [preferredFulfillment]);
+
+  useEffect(() => {
+    setActiveCategory("All dishes");
+    setMenuQuery("");
+  }, [hotelId]);
 
   useEffect(() => {
     let active = true;
@@ -173,79 +190,170 @@ export function HotelRestaurants({ hotelId }: { hotelId: string }) {
     }
   }
 
+  const categories = Array.from(new Set(
+    restaurants.flatMap((restaurant) => restaurant.menuItems
+      .filter((item) => item.isAvailable)
+      .map((item) => item.category.trim())
+      .filter(Boolean)),
+  )).sort((a, b) => a.localeCompare(b));
+  const normalizedQuery = menuQuery.trim().toLowerCase();
+  const visibleRestaurants = restaurants.map((restaurant) => {
+    const restaurantMatches = !normalizedQuery || [
+      restaurant.name,
+      restaurant.description || "",
+      ...restaurant.cuisine,
+    ].join(" ").toLowerCase().includes(normalizedQuery);
+    const menuItems = restaurant.menuItems.filter((item) => {
+      if (!item.isAvailable || (activeCategory !== "All dishes" && item.category.trim() !== activeCategory)) return false;
+      return restaurantMatches || !normalizedQuery ||
+        `${item.name} ${item.description || ""} ${item.category}`.toLowerCase().includes(normalizedQuery);
+    });
+    return { restaurant, menuItems, restaurantMatches };
+  }).filter(({ restaurantMatches, menuItems }) => restaurantMatches || menuItems.length > 0);
+
   return (
     <section id="restaurants" className="scroll-mt-24 border-t border-line pt-7">
       <div>
         <p className="mb-2 text-[10px] font-bold tracking-[1.4px] text-forest">DINE AT THE HOTEL</p>
-        <h2 className="text-xl font-semibold">Restaurants and dining</h2>
+        <h2 className="text-xl font-semibold">A taste of the good life</h2>
         <p className="mt-2 text-xs text-muted">Explore the restaurants, menus, prices, and guest feedback at this property.</p>
       </div>
       {loading && <Surface className="mt-4 p-4 text-xs text-muted">Loading restaurant menus…</Surface>}
       {!loading && error && <p role="alert" className="mt-4 rounded-[4px] bg-blush p-4 text-xs text-red-800">{error}</p>}
       {!loading && !error && !restaurants.length && <Surface className="mt-4 p-4 text-xs text-muted">This property has not listed a restaurant yet.</Surface>}
 
-      <div className="mt-4 space-y-5">
-        {restaurants.map((restaurant) => {
+      {!!restaurants.length && (
+        <div className="mt-5 rounded-xl border border-line bg-white p-4 shadow-sm sm:flex sm:items-center sm:gap-5">
+          <label className="block min-w-0 flex-1 text-[10px] font-semibold text-muted">
+            SEARCH DISHES OR RESTAURANTS
+            <input
+              type="search"
+              value={menuQuery}
+              onChange={(event) => setMenuQuery(event.target.value)}
+              placeholder="Try biryani, seafood, or a restaurant name"
+              className="mt-1.5 h-10 w-full rounded-lg border border-line bg-mist/50 px-3 text-xs text-ink placeholder:text-muted focus:border-forest focus:bg-white focus:outline-none"
+            />
+          </label>
+          <span className="mt-3 shrink-0 text-[10px] font-medium text-muted sm:mt-5">
+            {visibleRestaurants.reduce((sum, item) => sum + item.menuItems.length, 0)} dishes available
+          </span>
+        </div>
+      )}
+      {!!categories.length && (
+        <div className="mt-4 flex gap-2 overflow-x-auto pb-2" role="group" aria-label="Filter dishes by category">
+          {["All dishes", ...categories].map((category) => (
+            <button
+              key={category}
+              type="button"
+              aria-pressed={activeCategory === category}
+              onClick={() => setActiveCategory(category)}
+              className={`shrink-0 rounded-full border px-4 py-2 text-[10px] font-semibold transition-colors ${activeCategory === category
+                ? "border-forest bg-forest text-white"
+                : "border-line bg-white text-muted hover:border-forest hover:text-forest"
+                }`}
+            >
+              {category}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {!loading && !error && restaurants.length > 0 && visibleRestaurants.length === 0 && (
+        <Surface className="mt-4 p-5 text-sm text-muted">No dishes or restaurants matched your search. Try another name or category.</Surface>
+      )}
+
+      <div className="mt-5 space-y-6">
+        {visibleRestaurants.map(({ restaurant, menuItems }, restaurantIndex) => {
           const restaurantFeedback = feedback[restaurant._id];
           return (
-            <Surface key={restaurant._id} className="overflow-hidden">
-              <DiningImage
-                key={`${restaurant._id}-${restaurant.image || "fallback"}`}
-                src={restaurant.image}
-                fallback={RESTAURANT_IMAGE_FALLBACK}
-                alt={restaurant.name}
-                className="h-52 w-full object-cover"
-              />
-              <div className="p-5">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <h3 className="text-lg font-semibold">{restaurant.name}</h3>
-                    {restaurant.cuisine.length > 0 && <p className="mt-1 text-[11px] text-forest">{restaurant.cuisine.join(" · ")}</p>}
-                  </div>
-                  {restaurantFeedback && (
-                    <div className="rounded-[4px] bg-mint px-3 py-2 text-right">
-                      <strong className="text-sm">{restaurantFeedback.stats.averageRating.toFixed(1)}</strong>
-                      <p className="text-[9px] text-muted">{restaurantFeedback.stats.totalReviews} reviews</p>
+            <Surface key={restaurant._id} className="overflow-hidden rounded-xl">
+              <div className="grid md:grid-cols-[260px_minmax(0,1fr)]">
+                <div className="relative min-h-[190px] overflow-hidden bg-mist md:min-h-full">
+                  <DiningImage
+                    key={`${restaurant._id}-${restaurant.image || "fallback"}`}
+                    src={restaurant.image}
+                    fallback={RESTAURANT_IMAGE_FALLBACK}
+                    alt={restaurant.name}
+                    className="absolute inset-0 h-full w-full object-cover"
+                  />
+                </div>
+                <div className="p-5">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <span className="inline-flex rounded-full bg-mint px-2.5 py-1 text-[9px] font-semibold uppercase tracking-wide text-forest">Hotel restaurant</span>
+                      <h3 className="mt-2 text-lg font-semibold">{restaurant.name}</h3>
+                      {restaurant.cuisine.length > 0 && <p className="mt-1 text-[11px] text-forest">{restaurant.cuisine.join(" · ")}</p>}
                     </div>
-                  )}
+                    {restaurantFeedback && (
+                      <div className="rounded-lg bg-mint px-3 py-2 text-right">
+                        {restaurantFeedback.stats.totalReviews > 0 ? (
+                          <>
+                            <strong className="text-sm">{restaurantFeedback.stats.averageRating.toFixed(1)}</strong>
+                            <p className="text-[9px] text-muted">{restaurantFeedback.stats.totalReviews} reviews</p>
+                          </>
+                        ) : <strong className="text-[10px] text-forest">NEW</strong>}
+                      </div>
+                    )}
+                  </div>
+                  {restaurant.description && <p className="mt-3 max-w-3xl text-xs leading-5 text-muted">{restaurant.description}</p>}
+                  <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-[10px] text-muted">
+                    {restaurant.openingHours && <span>◷ {restaurant.openingHours}</span>}
+                    {restaurant.priceRange && <span>{restaurant.priceRange}</span>}
+                    {restaurant.phone && <a className="hover:text-forest" href={`tel:${restaurant.phone}`}>☎ {restaurant.phone}</a>}
+                    {restaurant.address && <span>{restaurant.address}</span>}
+                  </div>
                 </div>
-                {restaurant.description && <p className="mt-3 max-w-3xl text-xs leading-5 text-muted">{restaurant.description}</p>}
-                <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-[10px] text-muted">
-                  {restaurant.openingHours && <span>◷ {restaurant.openingHours}</span>}
-                  {restaurant.priceRange && <span>{restaurant.priceRange}</span>}
-                  {restaurant.phone && <a className="hover:text-forest" href={`tel:${restaurant.phone}`}>☎ {restaurant.phone}</a>}
-                  {restaurant.address && <span>{restaurant.address}</span>}
-                </div>
+              </div>
 
-                <div className="mt-5">
-                  <h4 className="text-sm font-semibold">Menu</h4>
-                  {restaurant.menuItems.filter((item) => item.isAvailable).length ? (
-                    <div className="mt-3 grid gap-3 md:grid-cols-2">
-                      {restaurant.menuItems.filter((item) => item.isAvailable).map((item) => (
-                        <article key={item._id || `${item.name}-${item.category}`} className="flex gap-3 rounded-[4px] border border-line p-3">
-                          <DiningImage
-                            key={`${item._id || item.name}-${item.image || "fallback"}`}
-                            src={item.image}
-                            fallback={DISH_IMAGE_FALLBACK}
-                            alt={item.name}
-                            className="h-20 w-20 shrink-0 rounded-[4px] object-cover"
-                          />
-                          <div className="min-w-0 flex-1">
+              <div className="border-t border-line p-5">
+                <div className="flex items-end justify-between gap-3">
+                  <div><h4 className="text-sm font-semibold">On the menu</h4><p className="mt-1 text-[10px] text-muted">Explore dishes from {restaurant.name}.</p></div>
+                  <span className="text-[10px] font-medium text-muted">{menuItems.length} items</span>
+                </div>
+                {menuItems.length ? (
+                  <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                      {menuItems.map((item) => (
+                        <article key={item._id || `${item.name}-${item.category}`} className="group overflow-hidden rounded-xl border border-line bg-white shadow-sm transition hover:-translate-y-0.5 hover:shadow-md">
+                          <div className="relative h-40 overflow-hidden bg-mist">
+                            <DiningImage
+                              key={`${item._id || item.name}-${item.image || "fallback"}`}
+                              src={item.image}
+                              fallback={DISH_IMAGE_FALLBACK}
+                              alt={item.name}
+                              className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                            />
+                            {!!item.dietaryTags?.length && (
+                              <span className="absolute left-3 top-3 rounded-full bg-white/95 px-2.5 py-1 text-[9px] font-semibold text-forest shadow-sm">
+                                {item.dietaryTags[0]}
+                              </span>
+                            )}
+                          </div>
+                          <div className="p-3.5">
                             <div className="flex items-start justify-between gap-3">
-                              <div><h5 className="text-xs font-semibold">{item.name}</h5><p className="mt-1 text-[9px] text-forest">{item.category}</p></div>
-                              <div className="text-right">
-                                <strong className="whitespace-nowrap text-xs">{formatPrice(item.price)}</strong>
-                                {user?.role === "CUSTOMER" && <button type="button" onClick={() => changeCart(restaurant, item._id || "", 1)} disabled={!item._id} className="mt-2 block rounded-[4px] bg-forest px-2.5 py-1.5 text-[9px] font-semibold text-white disabled:opacity-50">Add to order</button>}
-                              </div>
+                              <div className="min-w-0">
+                                <h5 className="text-xs font-semibold">{item.name}</h5>
+                                <p className="mt-1 text-[9px] font-medium text-forest">{item.category}</p>
                             </div>
-                            {item.description && <p className="mt-2 text-[10px] leading-4 text-muted">{item.description}</p>}
-                            {!!item.dietaryTags?.length && <p className="mt-2 text-[9px] text-muted">{item.dietaryTags.join(" · ")}</p>}
+                              <strong className="whitespace-nowrap text-xs">{formatPrice(item.price)}</strong>
+                          </div>
+                            {item.description && <p className="mt-2 h-8 overflow-hidden text-[10px] leading-4 text-muted">{item.description}</p>}
+                            {user?.role === "CUSTOMER" && (
+                              <button
+                                type="button"
+                                onClick={() => changeCart(restaurant, item._id || "", 1)}
+                                disabled={!item._id}
+                                className="mt-3 min-h-8 w-full rounded-lg border border-forest/30 bg-mint px-3 text-[10px] font-bold text-forest transition hover:bg-forest hover:text-white disabled:opacity-50"
+                              >
+                                {item._id && cart[restaurant._id]?.[item._id]
+                                  ? `ADD MORE · ${cart[restaurant._id][item._id]} IN ORDER`
+                                  : "ADD TO ORDER +"}
+                              </button>
+                            )}
                           </div>
                         </article>
                       ))}
                     </div>
-                  ) : <p className="mt-2 text-xs text-muted">The menu is being updated. Please check back soon.</p>}
-                </div>
+                ) : <p className="mt-3 text-xs text-muted">No dishes match this filter. Try another category or search.</p>}
 
                 <div className="mt-6 border-t border-line pt-5">
                   <div className="flex items-center justify-between gap-3">
@@ -268,7 +376,7 @@ export function HotelRestaurants({ hotelId }: { hotelId: string }) {
 
                 {user?.role === "CUSTOMER" && (
                   <div className="mt-6 grid gap-5 border-t border-line pt-5 lg:grid-cols-2">
-                    <form onSubmit={(event) => void submitOrder(event, restaurant)} className="space-y-3 rounded-[4px] bg-mist p-4">
+                    <form id={restaurantIndex === 0 ? "order-options" : undefined} onSubmit={(event) => void submitOrder(event, restaurant)} className="space-y-3 rounded-[4px] bg-mist p-4">
                       <div><h4 className="text-sm font-semibold">Your order</h4><p className="mt-1 text-[10px] text-muted">Dine in or takeaway · payment due at the restaurant.</p></div>
                       {Object.entries(cart[restaurant._id] || {}).map(([menuItemId, quantity]) => {
                         const menuItem = restaurant.menuItems.find((item) => item._id === menuItemId);
@@ -284,7 +392,7 @@ export function HotelRestaurants({ hotelId }: { hotelId: string }) {
                       <Button type="submit" className="min-h-9 w-full" loading={activeTransaction === restaurant._id}>Place order · {formatPrice(restaurant.menuItems.filter((item) => item.isAvailable && item._id && cart[restaurant._id]?.[item._id]).reduce((sum, item) => sum + item.price * (cart[restaurant._id]?.[item._id || ""] || 0), 0))}</Button>
                     </form>
 
-                    <form onSubmit={(event) => void submitTableReservation(event, restaurant)} className="space-y-3 rounded-[4px] bg-mist p-4">
+                    <form id={restaurantIndex === 0 ? "table-reservations" : undefined} onSubmit={(event) => void submitTableReservation(event, restaurant)} className="space-y-3 rounded-[4px] bg-mist p-4">
                       <div><h4 className="text-sm font-semibold">Request a table</h4><p className="mt-1 text-[10px] text-muted">The restaurant will confirm your request.</p></div>
                       <div className="grid grid-cols-2 gap-2">
                         <label className="text-[10px] font-medium">Date<input type="date" required min={today} value={reservationDate} onChange={(event) => setReservationDate(event.target.value)} className="mt-1 h-9 w-full rounded-[4px] border border-line bg-white px-2 text-xs" /></label>
