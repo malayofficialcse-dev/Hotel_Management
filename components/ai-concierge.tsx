@@ -219,7 +219,8 @@ export function AiConcierge() {
               <button
                 type="button"
                 onClick={() => setIsOpen(false)}
-                className="rounded-full p-1.5 text-white/80 hover:bg-white/20 hover:text-white transition-colors"
+                className="rounded-full p-1.5 text-white/80 transition-colors hover:bg-white/20 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                aria-label="Close AI Concierge popup"
                 title="Close Concierge"
               >
                 ✕
