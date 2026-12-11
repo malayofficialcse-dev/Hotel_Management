@@ -1,11 +1,15 @@
 import { Controller, Post, Body, Get, Param, Req, ForbiddenException, UnauthorizedException, Inject } from "@nestjs/common";
 import { PaymentService } from "../services/payment.service.js";
+import { RestaurantPaymentService } from "../services/restaurant-payment.service.js";
 import { CreatePaymentIntentDto, ConfirmPaymentDto, RefundDto } from "../models/payment.dto.js";
 import type { AuthenticatedRequest } from "../middleware/auth.middleware.js";
 
 @Controller("api/v1/payments")
 export class PaymentController {
-  constructor(@Inject(PaymentService) private readonly paymentService: PaymentService) { }
+  constructor(
+    @Inject(PaymentService) private readonly paymentService: PaymentService,
+    @Inject(RestaurantPaymentService) private readonly restaurantPaymentService: RestaurantPaymentService,
+  ) { }
 
   private getAuthContext(request: AuthenticatedRequest) {
     const userId = request.user?.id;
@@ -30,6 +34,45 @@ export class PaymentController {
   createIntent(@Body() dto: CreatePaymentIntentDto, @Req() request: AuthenticatedRequest) {
     const { userId, role, authorization } = this.getAuthContext(request);
     return this.paymentService.createIntent(dto, userId, role, authorization);
+  }
+
+  @Post("restaurant-orders/intent")
+  createRestaurantOrderIntent(
+    @Body() body: { orderId?: string; paymentMethod?: string },
+    @Req() request: AuthenticatedRequest,
+  ) {
+    const { userId, role, authorization } = this.getAuthContext(request);
+    return this.restaurantPaymentService.createIntent(
+      String(body.orderId || ""),
+      userId,
+      role,
+      authorization,
+      body.paymentMethod,
+    );
+  }
+
+  @Post("restaurant-orders/confirm")
+  confirmRestaurantOrderPayment(
+    @Body() body: { paymentId?: string; stripeIntentId?: string; paymentMethod?: string },
+    @Req() request: AuthenticatedRequest,
+  ) {
+    const { userId, role, authorization } = this.getAuthContext(request);
+    return this.restaurantPaymentService.confirmPayment(
+      String(body.paymentId || ""),
+      body.stripeIntentId,
+      body.paymentMethod,
+      userId,
+      role,
+      authorization,
+    );
+  }
+
+  @Get("restaurant-orders/admin")
+  getAdminRestaurantOrderPayments(@Req() request: AuthenticatedRequest) {
+    const { role, hotelId, authorization } = this.getAuthContext(request);
+    if (role === "CUSTOMER") throw new ForbiddenException("Staff access required");
+    if (role === "HOTEL_HEAD" && !hotelId) throw new ForbiddenException("Hotel assignment required");
+    return this.restaurantPaymentService.getAdminPayments(authorization);
   }
 
   @Post("confirm")

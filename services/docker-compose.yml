@@ -209,6 +209,8 @@ services:
       ROOM_SERVICE_URL: http://host.docker.internal:8020
       AUTH_SERVICE_URL: http://host.docker.internal:8001
       PAYMENT_SERVICE_URL: http://host.docker.internal:8006
+      OPERATIONS_SERVICE_URL: http://operations-service:8020
+      INTERNAL_SERVICE_SECRET: ${INTERNAL_SERVICE_SECRET:-}
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }

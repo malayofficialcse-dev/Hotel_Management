@@ -35,3 +35,23 @@ CREATE INDEX IF NOT EXISTS idx_payments_user_id ON payments (user_id);
 CREATE INDEX IF NOT EXISTS idx_payments_status ON payments (status);
 CREATE INDEX IF NOT EXISTS idx_refunds_payment_id ON refunds (payment_id);
 
+CREATE TABLE IF NOT EXISTS restaurant_payments (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    order_id UUID NOT NULL UNIQUE,
+    order_code VARCHAR(40) NOT NULL,
+    user_id UUID,
+    amount NUMERIC(10, 2) NOT NULL,
+    currency VARCHAR(8) NOT NULL DEFAULT 'INR',
+    status VARCHAR(32) NOT NULL DEFAULT 'PENDING',
+    provider VARCHAR(32) NOT NULL DEFAULT 'STRIPE',
+    stripe_intent_id VARCHAR(128) UNIQUE,
+    payment_method VARCHAR(64),
+    receipt_url TEXT,
+    metadata JSONB,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_restaurant_payments_user_id ON restaurant_payments (user_id);
+CREATE INDEX IF NOT EXISTS idx_restaurant_payments_status ON restaurant_payments (status);
+

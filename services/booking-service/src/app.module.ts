@@ -7,9 +7,11 @@ import { BookingService } from "./booking/booking.service";
 import { DatabaseService } from "./database/database.service";
 import { RabbitMqPublisherService } from "./infrastructure/rabbitmq-publisher.service";
 import { RedisHoldService } from "./infrastructure/redis-hold.service";
+import { RestaurantDiningController } from "./restaurant-dining/restaurant-dining.controller";
+import { RestaurantDiningService } from "./restaurant-dining/restaurant-dining.service";
 
 @Module({
-  controllers: [BookingController],
+  controllers: [BookingController, RestaurantDiningController],
   providers: [
     DatabaseService,
     BookingRepository,
@@ -20,6 +22,7 @@ import { RedisHoldService } from "./infrastructure/redis-hold.service";
     BookingPermissionGuard,
     RedisHoldService,
     RabbitMqPublisherService,
+    RestaurantDiningService,
   ],
 })
 export class AppModule {}

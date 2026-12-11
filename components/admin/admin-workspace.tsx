@@ -16,6 +16,7 @@ import { ProfileWorkspace } from "./profile-workspace";
 import { RolesWorkspace } from "./roles-workspace";
 import { GuestRequestsWorkspace } from "./guest-requests-workspace";
 import { RestaurantsWorkspace } from "./restaurants-workspace";
+import { RestaurantDiningWorkspace } from "./restaurant-dining-workspace";
 import { ADMIN_MODULES, canPerform, getEffectivePermissions, type AdminModule } from "@/lib/rbac";
 import {
   sectionTabs,
@@ -736,7 +737,13 @@ export function AdminWorkspace({ section }: { section: AdminSection }) {
   const effectiveMatrix = getEffectivePermissions(user);
   const isSuperAdmin = user?.role === "ADMIN" || user?.role === "SUPER_ADMIN";
   const isHrSection = ["payroll", "holidays", "leave", "attendance", "letters"].includes(section);
-  const modPerm = effectiveMatrix[(section === "guest-requests" ? "housekeeping" : isHrSection ? "employees" : section) as AdminModule] || {
+  const modPerm = effectiveMatrix[(section === "guest-requests"
+    ? "housekeeping"
+    : isHrSection
+      ? "employees"
+      : section === "restaurant-dining"
+        ? "restaurants"
+        : section) as AdminModule] || {
     view: false,
     create: false,
     edit: false,
@@ -841,6 +848,7 @@ export function AdminWorkspace({ section }: { section: AdminSection }) {
   if (section === "roles") return <RolesWorkspace />;
 
   if (section === "restaurants") return <RestaurantsWorkspace />;
+  if (section === "restaurant-dining") return <RestaurantDiningWorkspace />;
 
   if (section === "settings") {
     return (

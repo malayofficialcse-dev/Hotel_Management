@@ -15,6 +15,24 @@ export class PaymentRepository extends PrismaClient implements OnModuleInit, OnM
 
   async onModuleInit(): Promise<void> {
     await this.$connect();
+    await this.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS restaurant_payments (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        order_id UUID NOT NULL UNIQUE,
+        order_code VARCHAR(40) NOT NULL,
+        user_id UUID,
+        amount NUMERIC(10, 2) NOT NULL,
+        currency VARCHAR(8) NOT NULL DEFAULT 'INR',
+        status VARCHAR(32) NOT NULL DEFAULT 'PENDING',
+        provider VARCHAR(32) NOT NULL DEFAULT 'STRIPE',
+        stripe_intent_id VARCHAR(128) UNIQUE,
+        payment_method VARCHAR(64),
+        receipt_url TEXT,
+        metadata JSONB,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
     this.logger.log('Database connected');
   }
 

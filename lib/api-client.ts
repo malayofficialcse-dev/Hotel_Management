@@ -488,6 +488,98 @@ export interface RestaurantTableReservation {
   updatedAt: string;
 }
 
+export interface DiningTable {
+  id: string;
+  hotel_id: string;
+  restaurant_id: string;
+  table_number: string;
+  capacity: number;
+  shape: "ROUND" | "SQUARE";
+  layout_x: number;
+  layout_y: number;
+  active: boolean;
+  available?: boolean;
+}
+
+export type DiningFloorSetting = "INDOOR" | "ROOFTOP" | "TERRACE" | "GARDEN" | "OUTDOOR" | "BASEMENT";
+
+export type DiningFloorFeatureType =
+  | "ENTRANCE"
+  | "FRONT_DESK"
+  | "RESTROOM"
+  | "KITCHEN"
+  | "WINDOW"
+  | "WAYPOINT"
+  | "EXIT"
+  | "STAIRS"
+  | "ELEVATOR"
+  | "BAR";
+
+export interface DiningFloorFeature {
+  id: string;
+  type: DiningFloorFeatureType;
+  label: string;
+  x: number;
+  y: number;
+}
+
+export interface DiningFloorPlan {
+  restaurant_id: string;
+  hotel_id: string;
+  floor_label: string;
+  setting: DiningFloorSetting;
+  view_label: string;
+  width_m: number;
+  length_m: number;
+  walkway_start_x: number;
+  walkway_start_y: number;
+  walkway_end_x: number;
+  walkway_end_y: number;
+  features: DiningFloorFeature[];
+  updated_at?: string | null;
+}
+
+export interface DiningReservation {
+  id: string;
+  reservation_code: string;
+  restaurant_id: string;
+  restaurant_name: string;
+  hotel_id: string;
+  table_id: string;
+  user_id?: string | null;
+  room_booking_id?: string | null;
+  guest_type: "INTERNAL" | "EXTERNAL";
+  guest_name: string;
+  guest_email: string;
+  guest_phone: string;
+  party_size: number;
+  starts_at: string;
+  ends_at: string;
+  status: "CONFIRMED" | "CHECKED_IN" | "CANCELLED" | "COMPLETED";
+  checked_in_at?: string | null;
+  table_number: string;
+  capacity: number;
+  shape: "ROUND" | "SQUARE";
+  layout_x: number;
+  layout_y: number;
+  note?: string;
+}
+
+export interface DiningOrder {
+  id: string;
+  order_code: string;
+  reservation_id: string;
+  restaurant_id: string;
+  hotel_id: string;
+  user_id?: string | null;
+  items: Array<{ menuItemId: string; name: string; quantity: number; unitPrice: number; lineTotal: number }>;
+  total: number | string;
+  status: "PENDING_PAYMENT" | "NEW" | "ACCEPTED" | "PREPARING" | "READY" | "COMPLETED" | "REJECTED" | "CANCELLED";
+  paid_at?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface HotelReviewStats {
   totalReviews: number;
   averageRating: number;
@@ -1001,7 +1093,11 @@ export const api = {
     );
   },
   async getAdminPayments() {
-    const rows = await paymentRequest<AdminPayment[]>("/payments/admin");
+    const [hotelPayments, restaurantPayments] = await Promise.all([
+      paymentRequest<AdminPayment[]>("/payments/admin"),
+      paymentRequest<AdminPayment[]>("/payments/restaurant-orders/admin"),
+    ]);
+    const rows = [...hotelPayments, ...restaurantPayments];
     const scope = getAdminDataScope();
     if (!scope) return rows;
 
@@ -1233,6 +1329,145 @@ export const api = {
   getMyBookings() {
     return bookingRequest<{ bookings: UserBooking[]; total: number }>("/bookings/mine");
   },
+  getDiningTables(restaurantId: string, startsAt: string, durationMinutes: number, partySize: number) {
+    const query = new URLSearchParams({
+      restaurantId,
+      startsAt,
+      durationMinutes: String(durationMinutes),
+      partySize: String(partySize),
+    });
+    return bookingRequest<DiningTable[]>(`/bookings/restaurant-dining/tables?${query.toString()}`);
+  },
+  getDiningFloorPlan(restaurantId: string) {
+    const query = new URLSearchParams({ restaurantId });
+    return bookingRequest<DiningFloorPlan>(`/bookings/restaurant-dining/floor-plan?${query.toString()}`);
+  },
+  createDiningReservation(data: {
+    restaurantName: string;
+    tableId: string;
+    startsAt: string;
+    durationMinutes: number;
+    partySize: number;
+    guestName: string;
+    guestEmail: string;
+    guestPhone: string;
+    roomBookingId?: string;
+    note?: string;
+  }) {
+    return bookingRequest<{ reservation: DiningReservation; qrToken: string }>("/bookings/restaurant-dining/reservations", {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+  },
+  getMyDiningReservations() {
+    return bookingRequest<DiningReservation[]>("/bookings/restaurant-dining/reservations/mine");
+  },
+  getDiningReservation(id: string) {
+    return bookingRequest<DiningReservation>(`/bookings/restaurant-dining/reservations/${encodeURIComponent(id)}`);
+  },
+  getDiningReservationQr(id: string) {
+    return bookingRequest<{ reservation: DiningReservation; token: string }>(`/bookings/restaurant-dining/reservations/${encodeURIComponent(id)}/qr`);
+  },
+  createDiningOrder(reservationId: string, items: Array<{ menuItemId: string; quantity: number }>) {
+    return bookingRequest<DiningOrder>("/bookings/restaurant-dining/orders", {
+      method: "POST",
+      body: JSON.stringify({ reservationId, items }),
+    });
+  },
+  createAdminDiningOrder(reservationId: string, items: Array<{ menuItemId: string; quantity: number }>) {
+    return bookingRequest<DiningOrder>("/bookings/restaurant-dining/admin/orders", {
+      method: "POST",
+      body: JSON.stringify({ reservationId, items }),
+    });
+  },
+  getDiningOrder(id: string) {
+    return bookingRequest<DiningOrder>(`/bookings/restaurant-dining/orders/${encodeURIComponent(id)}`);
+  },
+  getMyDiningOrders() {
+    return bookingRequest<DiningOrder[]>("/bookings/restaurant-dining/orders/mine");
+  },
+  getAdminDiningOverview(restaurantId?: string) {
+    const query = restaurantId ? `?restaurantId=${encodeURIComponent(restaurantId)}` : "";
+    return bookingRequest<{ reservations: DiningReservation[]; orders: DiningOrder[] }>(`/bookings/restaurant-dining/admin${query}`);
+  },
+  getAdminDiningTables(restaurantId?: string) {
+    const query = restaurantId ? `?restaurantId=${encodeURIComponent(restaurantId)}` : "";
+    return bookingRequest<DiningTable[]>(`/bookings/restaurant-dining/admin/tables${query}`);
+  },
+  updateAdminDiningFloorPlan(data: {
+    restaurantId: string;
+    hotelId?: string;
+    floorLabel: string;
+    setting: DiningFloorSetting;
+    viewLabel: string;
+    widthM: number;
+    lengthM: number;
+    walkwayStart: { x: number; y: number };
+    walkwayEnd: { x: number; y: number };
+    features: DiningFloorFeature[];
+  }) {
+    return bookingRequest<DiningFloorPlan>("/bookings/restaurant-dining/admin/floor-plan", {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    });
+  },
+  createAdminDiningTable(data: {
+    restaurantId: string;
+    hotelId?: string;
+    tableNumber: string;
+    capacity: number;
+    shape: "ROUND" | "SQUARE";
+    layoutX: number;
+    layoutY: number;
+  }) {
+    return bookingRequest<DiningTable>("/bookings/restaurant-dining/admin/tables", {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+  },
+  updateAdminDiningTable(id: string, data: {
+    restaurantId: string;
+    hotelId?: string;
+    tableNumber: string;
+    capacity: number;
+    shape: "ROUND" | "SQUARE";
+    layoutX: number;
+    layoutY: number;
+    active?: boolean;
+  }) {
+    return bookingRequest<DiningTable>(`/bookings/restaurant-dining/admin/tables/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    });
+  },
+  createDiningWalkIn(data: {
+    restaurantName: string;
+    tableId: string;
+    startsAt: string;
+    durationMinutes: number;
+    partySize: number;
+    guestName: string;
+    guestEmail?: string;
+    guestPhone: string;
+    note?: string;
+  }) {
+    return bookingRequest<{ reservation: DiningReservation; qrToken: string }>("/bookings/restaurant-dining/admin/walk-ins", {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+  },
+  verifyDiningQr(token: string) {
+    return bookingRequest<DiningReservation>("/bookings/restaurant-dining/admin/verify-qr", {
+      method: "POST",
+      body: JSON.stringify({ token }),
+    });
+  },
+  updateDiningOrderStatus(id: string, status: DiningOrder["status"]) {
+    return bookingRequest<DiningOrder>(`/bookings/restaurant-dining/admin/orders/${encodeURIComponent(id)}/status`, {
+      method: "PATCH",
+      body: JSON.stringify({ status }),
+    });
+  },
   async updateAdminBooking(bookingId: string, data: Record<string, unknown>) {
     const payload = {
       ...data,
@@ -1265,6 +1500,18 @@ export const api = {
   },
   createPaymentIntent(bookingId: string, bookingCode: string, amount: number, paymentMethod?: string) {
     return paymentRequest<any>("/payments/intent", { method: "POST", body: JSON.stringify({ bookingId, bookingCode, amount: Number(amount), paymentMethod }) });
+  },
+  createRestaurantOrderPaymentIntent(orderId: string, paymentMethod?: string) {
+    return paymentRequest<{ success: boolean; clientSecret: string; paymentId: string; amount: number; currency: string; orderCode: string; demoMode: boolean }>(
+      "/payments/restaurant-orders/intent",
+      { method: "POST", body: JSON.stringify({ orderId, paymentMethod }) },
+    );
+  },
+  confirmRestaurantOrderPayment(data: { paymentId: string; paymentMethod?: string }) {
+    return paymentRequest<{ success: boolean; message: string; payment: any; billNumber?: string; receiptUrl?: string; demoMode?: boolean }>(
+      "/payments/restaurant-orders/confirm",
+      { method: "POST", body: JSON.stringify(data) },
+    );
   },
   confirmPaymentIntent(data: string | { paymentId: string; paymentMethod?: string;[key: string]: unknown }) {
     const body = typeof data === "string" ? { paymentId: data } : data;

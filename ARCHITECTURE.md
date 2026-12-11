@@ -135,26 +135,37 @@ sequenceDiagram
 
 ---
 
-## 3D. Restaurant Orders & Table Requests
+## 3D. Restaurant Table Reservations, QR Check-In & Orders
 
-The customer restaurant menu supports dine-in and takeaway orders, with totals
-recalculated from current MongoDB menu prices. Orders are stored in the
-`hotel_restaurants` database and move through `NEW`, `ACCEPTED`, `PREPARING`,
-`READY`, and `COMPLETED` (or `REJECTED` / `CANCELLED`). Payment is collected at
-the restaurant and can be marked paid by hotel staff; no online food payment is
-created.
+Restaurant profiles and menu prices remain in the operations service. The
+additive restaurant dining module in the booking service owns table layouts,
+table reservations, QR check-in state, and dining orders in PostgreSQL. Guest
+reservations are confirmed immediately only after a transaction locks the
+selected table and verifies that the requested time range is still available.
+Internal reservations can be linked to the guest's own confirmed hotel stay;
+outside guests use the same flow without a room booking.
 
-Customers can also request a table for a future date and time. Requests remain
-`PENDING` until hotel staff confirm or decline them. Customers can review their
-own order and reservation history and cancel eligible requests. Staff transaction
-lists and updates are restricted to their assigned hotel.
+Restaurant floor-plan metadata is stored per restaurant in
+`restaurant_dining_floor_plans`: floor/level, indoor or outdoor setting, view
+label, width/length, walkway endpoints, and positioned wayfinding features.
+Staff can arrange those markers and edit table details; guest and staff floor
+plans share the same coordinates, seat-count chairs, entrance route, and
+reduced-motion-aware visitor and station animations.
 
-These workflows use the operations service through the gateway:
-`POST /api/v1/restaurants/:id/orders`,
-`POST /api/v1/restaurants/:id/reservations`,
-`GET /api/v1/restaurants/orders/mine`,
-`GET /api/v1/restaurants/reservations/mine`, and staff endpoints under
-`/api/v1/restaurants/admin`.
+Each confirmed reservation gets a signed QR pass with no guest contact details.
+Staff check-in verifies the signature, hotel scope, time window, and nonce, then
+changes the reservation from `CONFIRMED` to `CHECKED_IN` once. Food orders are
+accepted only for checked-in reservations. Menu item IDs and prices are
+re-validated against the operations service before the order total is stored.
+Orders stay `PENDING_PAYMENT` until payment is confirmed, then enter the kitchen
+queue (`NEW`, `ACCEPTED`, `PREPARING`, `READY`, `COMPLETED` or `REJECTED`).
+
+Restaurant payments use a separate `restaurant_payments` table and Stripe
+PaymentIntent flow in the payment service; hotel-room payment records and
+confirmation endpoints are unchanged. The admin dining workspace supports
+hotel-scoped table layout setup, walk-ins, QR check-in, order entry, and kitchen
+status updates. Restaurant staff access uses the `restaurants` permission;
+payment listings use the separate `payments` permission.
 
 ## 3B. Customer Google Sign-In & Sign-Up (OAuth 2.0 + PKCE + OIDC) Architecture
 

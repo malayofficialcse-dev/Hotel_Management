@@ -189,6 +189,22 @@ export const ROLE_PRESETS: Record<string, { label: string; description: string; 
       reports: { view: true, create: false, edit: false, delete: false },
     },
   },
+  RESTAURANT_MANAGER: {
+    label: "Restaurant Manager",
+    description: "Manage the assigned hotel's restaurant floor plan, walk-ins, check-ins, and orders.",
+    permissions: {
+      ...NO_PERMISSIONS,
+      restaurants: { view: true, create: false, edit: true, delete: false },
+    },
+  },
+  RESTAURANT_STAFF: {
+    label: "Restaurant Staff",
+    description: "Check in restaurant guests and manage dining orders at the assigned hotel.",
+    permissions: {
+      ...NO_PERMISSIONS,
+      restaurants: { view: true, create: false, edit: true, delete: false },
+    },
+  },
 };
 
 const STORAGE_KEY = "stayease_rbac_permissions_v1";

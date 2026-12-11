@@ -5,10 +5,11 @@ import { StripeService } from "./services/stripe.service.js";
 import { RabbitMQService } from "./services/rabbitmq.service.js";
 import { PaymentRepository } from "./repository/payment.repository.js";
 import { AuthMiddleware } from "./middleware/auth.middleware.js";
+import { RestaurantPaymentService } from "./services/restaurant-payment.service.js";
 
 @Module({
   controllers: [PaymentController],
-  providers: [PaymentService, StripeService, RabbitMQService, PaymentRepository],
+  providers: [PaymentService, RestaurantPaymentService, StripeService, RabbitMQService, PaymentRepository],
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {

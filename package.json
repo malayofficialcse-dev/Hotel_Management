@@ -10,12 +10,15 @@
     "typecheck": "tsc --noEmit",
     "seed:departments-employees": "node scripts/seed-departments-employees.mjs",
     "seed:restaurants": "node services/infra/seed-restaurants.js",
+    "seed:restaurant-layouts": "node services/infra/seed-restaurant-layouts.js",
     "seed:reservations": "node services/infra/seed-reservations.js",
     "services:up": "powershell -NoProfile -ExecutionPolicy Bypass -File .\\start-services.ps1",
     "services:down": "powershell -NoProfile -ExecutionPolicy Bypass -File .\\stop-services.ps1"
   },
   "dependencies": {
     "@fontsource/inter": "^5.2.6",
+    "@stripe/react-stripe-js": "^3.6.0",
+    "@stripe/stripe-js": "^7.0.0",
     "next": "^15.3.0",
     "qrcode.react": "^4.2.0",
     "react": "^19.0.0",

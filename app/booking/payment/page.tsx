@@ -13,6 +13,7 @@ import { Button, PageHeading, Surface, TextField } from "@/components/ui";
 import { useBooking } from "@/components/booking-provider";
 import { api, type UserSession } from "@/lib/api-client";
 import { getEffectivePermissions } from "@/lib/rbac";
+import { RestaurantOrderCheckout } from "@/components/restaurant-order-checkout";
 
 const paymentMethods = [
   { id: "Credit / Debit card", label: "Credit / Debit Card", icon: "credit-card" as const },
@@ -44,6 +45,7 @@ export default function PaymentPage() {
   const paymentInFlight = useRef(false);
   const [userChecked, setUserChecked] = useState(false);
   const [user, setUser] = useState<UserSession | null>(null);
+  const [restaurantOrderId, setRestaurantOrderId] = useState("");
 
   useEffect(() => {
     const syncUser = () => {
@@ -90,6 +92,14 @@ export default function PaymentPage() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+    const restaurantOrderParam = params.get("restaurantOrder") || "";
+    if (restaurantOrderParam) {
+      setRestaurantOrderId(restaurantOrderParam);
+      setError("");
+      setLoadingBooking(false);
+      return;
+    }
+    setRestaurantOrderId("");
     const codeParam = params.get("code") || params.get("bookingCode") || "";
 
     if (codeParam) {
@@ -273,6 +283,10 @@ export default function PaymentPage() {
         <SiteFooter />
       </>
     );
+  }
+
+  if (restaurantOrderId) {
+    return <RestaurantOrderCheckout orderId={restaurantOrderId} />;
   }
 
   return (

@@ -33,7 +33,6 @@ function DiningImage({ src, fallback, alt, className }: { src?: string; fallback
 
 export function HotelRestaurants({
   hotelId,
-  preferredFulfillment = "DINE_IN",
 }: {
   hotelId: string;
   preferredFulfillment?: "DINE_IN" | "TAKEAWAY";
@@ -50,37 +49,18 @@ export function HotelRestaurants({
   const [comment, setComment] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [user, setUser] = useState<UserSession | null>(null);
-  const [phone, setPhone] = useState("");
-  const [cart, setCart] = useState<Record<string, Record<string, number>>>({});
-  const [fulfillment, setFulfillment] = useState<"DINE_IN" | "TAKEAWAY">("DINE_IN");
-  const [orderNote, setOrderNote] = useState("");
-  const [reservationDate, setReservationDate] = useState("");
-  const [reservationTime, setReservationTime] = useState("");
-  const [partySize, setPartySize] = useState(2);
   const [menuQuery, setMenuQuery] = useState("");
   const [activeCategory, setActiveCategory] = useState("All dishes");
-  const [transactionError, setTransactionError] = useState("");
-  const [transactionNotice, setTransactionNotice] = useState("");
-  const [activeTransaction, setActiveTransaction] = useState("");
-  const [today, setToday] = useState("");
 
   useEffect(() => {
     const syncUser = () => {
       const current = api.getUser();
       setUser(current);
-      setPhone((value) => value || current?.phone || "");
     };
-    const localDate = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-    setToday(localDate);
-    setReservationDate(localDate);
     syncUser();
     window.addEventListener("stayease-user-updated", syncUser);
     return () => window.removeEventListener("stayease-user-updated", syncUser);
   }, []);
-
-  useEffect(() => {
-    setFulfillment(preferredFulfillment);
-  }, [preferredFulfillment]);
 
   useEffect(() => {
     setActiveCategory("All dishes");
@@ -131,65 +111,6 @@ export function HotelRestaurants({
     }
   }
 
-  function changeCart(restaurant: Restaurant, menuItemId: string, delta: number) {
-    setCart((current) => {
-      const restaurantCart = { ...(current[restaurant._id] || {}) };
-      const next = (restaurantCart[menuItemId] || 0) + delta;
-      if (next <= 0) delete restaurantCart[menuItemId];
-      else restaurantCart[menuItemId] = next;
-      return { ...current, [restaurant._id]: restaurantCart };
-    });
-    setTransactionError("");
-    setTransactionNotice("");
-  }
-
-  async function submitOrder(event: FormEvent<HTMLFormElement>, restaurant: Restaurant) {
-    event.preventDefault();
-    const items = Object.entries(cart[restaurant._id] || {}).map(([menuItemId, quantity]) => ({ menuItemId, quantity }));
-    if (!items.length) {
-      setTransactionError("Add at least one available dish to your order.");
-      return;
-    }
-    setActiveTransaction(restaurant._id);
-    setTransactionError("");
-    setTransactionNotice("");
-    try {
-      const order = await api.createRestaurantOrder(restaurant._id, {
-        items,
-        fulfillment,
-        phone,
-        note: orderNote.trim() || undefined,
-      });
-      setCart((current) => ({ ...current, [restaurant._id]: {} }));
-      setOrderNote("");
-      setTransactionNotice(`${order.orderNumber} placed. Pay ${formatPrice(order.total)} at the restaurant. Order status: ${order.status}.`);
-    } catch (cause) {
-      setTransactionError(cause instanceof Error ? cause.message : "Could not place your order.");
-    } finally {
-      setActiveTransaction("");
-    }
-  }
-
-  async function submitTableReservation(event: FormEvent<HTMLFormElement>, restaurant: Restaurant) {
-    event.preventDefault();
-    setActiveTransaction(restaurant._id);
-    setTransactionError("");
-    setTransactionNotice("");
-    try {
-      const reservation = await api.createRestaurantTableReservation(restaurant._id, {
-        date: reservationDate,
-        time: reservationTime,
-        partySize,
-        phone,
-      });
-      setTransactionNotice(`Table request submitted for ${restaurant.name} on ${reservation.date} at ${reservation.time}. It is pending staff confirmation.`);
-    } catch (cause) {
-      setTransactionError(cause instanceof Error ? cause.message : "Could not request a table.");
-    } finally {
-      setActiveTransaction("");
-    }
-  }
-
   const categories = Array.from(new Set(
     restaurants.flatMap((restaurant) => restaurant.menuItems
       .filter((item) => item.isAvailable)
@@ -213,10 +134,13 @@ export function HotelRestaurants({
 
   return (
     <section id="restaurants" className="scroll-mt-24 border-t border-line pt-7">
-      <div>
-        <p className="mb-2 text-[10px] font-bold tracking-[1.4px] text-forest">DINE AT THE HOTEL</p>
-        <h2 className="text-xl font-semibold">A taste of the good life</h2>
-        <p className="mt-2 text-xs text-muted">Explore the restaurants, menus, prices, and guest feedback at this property.</p>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="mb-2 text-[10px] font-bold tracking-[1.4px] text-forest">DINE AT THE HOTEL</p>
+          <h2 className="text-xl font-semibold">A taste of the good life</h2>
+          <p className="mt-2 text-xs text-muted">Explore the restaurants, menus, prices, and guest feedback at this property.</p>
+        </div>
+        {user?.role === "CUSTOMER" && <Link href="/restaurants/reservations" className="text-[10px] font-semibold text-forest underline">My dining reservations</Link>}
       </div>
       {loading && <Surface className="mt-4 p-4 text-xs text-muted">Loading restaurant menus…</Surface>}
       {!loading && error && <p role="alert" className="mt-4 rounded-[4px] bg-blush p-4 text-xs text-red-800">{error}</p>}
@@ -263,7 +187,7 @@ export function HotelRestaurants({
       )}
 
       <div className="mt-5 space-y-6">
-        {visibleRestaurants.map(({ restaurant, menuItems }, restaurantIndex) => {
+        {visibleRestaurants.map(({ restaurant, menuItems }) => {
           const restaurantFeedback = feedback[restaurant._id];
           return (
             <Surface key={restaurant._id} className="overflow-hidden rounded-xl">
@@ -302,6 +226,15 @@ export function HotelRestaurants({
                     {restaurant.phone && <a className="hover:text-forest" href={`tel:${restaurant.phone}`}>☎ {restaurant.phone}</a>}
                     {restaurant.address && <span>{restaurant.address}</span>}
                   </div>
+                  {user?.role === "CUSTOMER" ? (
+                    <Link href={`/restaurants/reserve?restaurantId=${encodeURIComponent(restaurant._id)}`} className="mt-4 inline-flex min-h-10 items-center rounded-lg bg-forest px-4 text-[11px] font-semibold text-white transition hover:bg-[#344d40]">
+                      Reserve a table & order
+                    </Link>
+                  ) : !user ? (
+                    <Link href={`/auth/login?returnUrl=${encodeURIComponent(`/restaurants/reserve?restaurantId=${restaurant._id}`)}`} className="mt-4 inline-flex min-h-10 items-center rounded-lg border border-forest px-4 text-[11px] font-semibold text-forest">
+                      Sign in to reserve & order
+                    </Link>
+                  ) : null}
                 </div>
               </div>
 
@@ -337,18 +270,6 @@ export function HotelRestaurants({
                               <strong className="whitespace-nowrap text-xs">{formatPrice(item.price)}</strong>
                           </div>
                             {item.description && <p className="mt-2 h-8 overflow-hidden text-[10px] leading-4 text-muted">{item.description}</p>}
-                            {user?.role === "CUSTOMER" && (
-                              <button
-                                type="button"
-                                onClick={() => changeCart(restaurant, item._id || "", 1)}
-                                disabled={!item._id}
-                                className="mt-3 min-h-8 w-full rounded-lg border border-forest/30 bg-mint px-3 text-[10px] font-bold text-forest transition hover:bg-forest hover:text-white disabled:opacity-50"
-                              >
-                                {item._id && cart[restaurant._id]?.[item._id]
-                                  ? `ADD MORE · ${cart[restaurant._id][item._id]} IN ORDER`
-                                  : "ADD TO ORDER +"}
-                              </button>
-                            )}
                           </div>
                         </article>
                       ))}
@@ -374,37 +295,9 @@ export function HotelRestaurants({
                   ) : <p className="mt-3 text-xs text-muted">No published restaurant reviews yet.</p>}
                 </div>
 
-                {user?.role === "CUSTOMER" && (
-                  <div className="mt-6 grid gap-5 border-t border-line pt-5 lg:grid-cols-2">
-                    <form id={restaurantIndex === 0 ? "order-options" : undefined} onSubmit={(event) => void submitOrder(event, restaurant)} className="space-y-3 rounded-[4px] bg-mist p-4">
-                      <div><h4 className="text-sm font-semibold">Your order</h4><p className="mt-1 text-[10px] text-muted">Dine in or takeaway · payment due at the restaurant.</p></div>
-                      {Object.entries(cart[restaurant._id] || {}).map(([menuItemId, quantity]) => {
-                        const menuItem = restaurant.menuItems.find((item) => item._id === menuItemId);
-                        if (!menuItem) return null;
-                        return <div key={menuItemId} className="flex items-center justify-between gap-2 text-[10px]">
-                          <span>{menuItem.name} · {formatPrice(menuItem.price)}</span>
-                          <span className="flex items-center gap-2"><button type="button" aria-label={`Remove one ${menuItem.name}`} onClick={() => changeCart(restaurant, menuItemId, -1)} className="h-6 w-6 rounded-full border border-line">−</button>{quantity}<button type="button" aria-label={`Add one ${menuItem.name}`} onClick={() => changeCart(restaurant, menuItemId, 1)} className="h-6 w-6 rounded-full border border-line">+</button></span>
-                        </div>;
-                      })}
-                      <label className="block text-[10px] font-medium">Order type<select value={fulfillment} onChange={(event) => setFulfillment(event.target.value as "DINE_IN" | "TAKEAWAY")} className="mt-1 h-9 w-full rounded-[4px] border border-line bg-white px-2 text-xs"><option value="DINE_IN">Dine in</option><option value="TAKEAWAY">Takeaway</option></select></label>
-                      <label className="block text-[10px] font-medium">Contact phone<input type="tel" required minLength={7} maxLength={32} value={phone} onChange={(event) => setPhone(event.target.value)} className="mt-1 h-9 w-full rounded-[4px] border border-line bg-white px-2 text-xs" /></label>
-                      <label className="block text-[10px] font-medium">Special instructions (optional)<textarea maxLength={1000} rows={2} value={orderNote} onChange={(event) => setOrderNote(event.target.value)} className="mt-1 w-full rounded-[4px] border border-line bg-white p-2 text-xs" /></label>
-                      <Button type="submit" className="min-h-9 w-full" loading={activeTransaction === restaurant._id}>Place order · {formatPrice(restaurant.menuItems.filter((item) => item.isAvailable && item._id && cart[restaurant._id]?.[item._id]).reduce((sum, item) => sum + item.price * (cart[restaurant._id]?.[item._id || ""] || 0), 0))}</Button>
-                    </form>
-
-                    <form id={restaurantIndex === 0 ? "table-reservations" : undefined} onSubmit={(event) => void submitTableReservation(event, restaurant)} className="space-y-3 rounded-[4px] bg-mist p-4">
-                      <div><h4 className="text-sm font-semibold">Request a table</h4><p className="mt-1 text-[10px] text-muted">The restaurant will confirm your request.</p></div>
-                      <div className="grid grid-cols-2 gap-2">
-                        <label className="text-[10px] font-medium">Date<input type="date" required min={today} value={reservationDate} onChange={(event) => setReservationDate(event.target.value)} className="mt-1 h-9 w-full rounded-[4px] border border-line bg-white px-2 text-xs" /></label>
-                        <label className="text-[10px] font-medium">Time<input type="time" required value={reservationTime} onChange={(event) => setReservationTime(event.target.value)} className="mt-1 h-9 w-full rounded-[4px] border border-line bg-white px-2 text-xs" /></label>
-                      </div>
-                      <label className="block text-[10px] font-medium">Party size<select value={partySize} onChange={(event) => setPartySize(Number(event.target.value))} className="mt-1 h-9 w-full rounded-[4px] border border-line bg-white px-2 text-xs">{Array.from({ length: 20 }, (_, index) => index + 1).map((count) => <option key={count} value={count}>{count} {count === 1 ? "guest" : "guests"}</option>)}</select></label>
-                      <label className="block text-[10px] font-medium">Contact phone<input type="tel" required minLength={7} maxLength={32} value={phone} onChange={(event) => setPhone(event.target.value)} className="mt-1 h-9 w-full rounded-[4px] border border-line bg-white px-2 text-xs" /></label>
-                      <Button type="submit" variant="outline" className="min-h-9 w-full" loading={activeTransaction === restaurant._id}>Request table</Button>
-                    </form>
-                  </div>
-                )}
-                {!user && <p className="mt-5 border-t border-line pt-4 text-xs text-muted">Sign in with a customer account to place food orders or request a table. <Link href="/auth/login" className="font-semibold text-forest underline">Sign in</Link></p>}
+                <p className="mt-5 border-t border-line pt-4 text-[10px] leading-5 text-muted">
+                  Reserve a table first. Once restaurant staff checks in your QR pass, you can order from this menu and pay through secure checkout.
+                </p>
               </div>
             </Surface>
           );
@@ -438,12 +331,6 @@ export function HotelRestaurants({
               {notice && <p role="status" className="text-xs text-forest sm:col-span-2">{notice}</p>}
               <div className="sm:col-span-2"><Button type="submit" loading={submitting}>Submit review</Button></div>
             </form>
-          )}
-          {user?.role === "CUSTOMER" && (
-            <div aria-live="polite" className="mt-3 space-y-2">
-              {transactionError && <p role="alert" className="rounded-[4px] bg-blush p-3 text-xs text-red-800">{transactionError}</p>}
-              {transactionNotice && <p role="status" className="rounded-[4px] bg-mint p-3 text-xs text-forest">{transactionNotice} <Link href="/dining" className="ml-1 font-semibold underline">View My Dining</Link></p>}
-            </div>
           )}
         </Surface>
       )}

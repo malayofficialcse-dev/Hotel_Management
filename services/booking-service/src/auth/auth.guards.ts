@@ -15,7 +15,7 @@ export interface AuthenticatedRequest extends Request {
   user?: AuthenticatedUser;
 }
 
-export type BookingPermissionModule = "reservations" | "housekeeping" | "rooms";
+export type BookingPermissionModule = "reservations" | "housekeeping" | "rooms" | "restaurants" | "payments";
 export type BookingPermissionAction = "view" | "edit";
 
 interface RequiredBookingPermission {
@@ -32,11 +32,21 @@ const ROLE_PERMISSION_PRESETS: Record<
     reservations: { view: true, edit: true },
     housekeeping: { view: true, edit: true },
     rooms: { view: true },
+    restaurants: { view: true, edit: true },
+    payments: { view: true },
   },
   FRONT_DESK: {
     reservations: { view: true, edit: true },
     housekeeping: { view: true, edit: true },
     rooms: { view: true },
+    restaurants: { view: true, edit: true },
+    payments: { view: true },
+  },
+  RESTAURANT_MANAGER: {
+    restaurants: { view: true, edit: true },
+  },
+  RESTAURANT_STAFF: {
+    restaurants: { view: true, edit: true },
   },
   HOUSEKEEPING_SUPERVISOR: {
     housekeeping: { view: true, edit: true },
@@ -49,6 +59,8 @@ const ROLE_PERMISSION_PRESETS: Record<
   AUDITOR: {
     reservations: { view: true },
     rooms: { view: true },
+    restaurants: { view: true },
+    payments: { view: true },
   },
 };
 

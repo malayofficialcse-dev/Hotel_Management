@@ -40,3 +40,22 @@ model Refund {
 
   @@map("refunds")
 }
+
+model RestaurantPayment {
+  id             String   @id @default(uuid()) @db.Uuid
+  orderId         String   @unique @map("order_id") @db.Uuid
+  orderCode       String   @map("order_code") @db.VarChar(40)
+  userId          String?  @map("user_id") @db.Uuid
+  amount          Float
+  currency        String   @default("INR") @db.VarChar(8)
+  status          String   @default("PENDING") @db.VarChar(32)
+  provider        String   @default("STRIPE") @db.VarChar(32)
+  stripeIntentId  String?  @unique @map("stripe_intent_id") @db.VarChar(128)
+  paymentMethod   String?  @map("payment_method") @db.VarChar(64)
+  receiptUrl      String?  @map("receipt_url")
+  metadata        Json?
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("restaurant_payments")
+}

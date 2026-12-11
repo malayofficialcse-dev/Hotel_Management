@@ -1,0 +1,186 @@
+"use client";
+
+import Link from "next/link";
+import { useParams, useRouter } from "next/navigation";
+import { QRCodeSVG } from "qrcode.react";
+import { useEffect, useMemo, useState } from "react";
+import { SiteFooter } from "@/components/site-footer";
+import { SiteHeader } from "@/components/site-header";
+import { Button, Surface } from "@/components/ui";
+import { api, type DiningOrder, type DiningReservation, type Restaurant } from "@/lib/api-client";
+
+const money = (value: number) => `₹${value.toLocaleString("en-IN")}`;
+
+export default function DiningReservationDetailsPage() {
+  const params = useParams<{ id: string }>();
+  const router = useRouter();
+  const reservationId = params.id;
+  const [reservation, setReservation] = useState<DiningReservation | null>(null);
+  const [qrToken, setQrToken] = useState("");
+  const [restaurant, setRestaurant] = useState<Restaurant | null>(null);
+  const [cart, setCart] = useState<Record<string, number>>({});
+  const [orders, setOrders] = useState<DiningOrder[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [placing, setPlacing] = useState(false);
+  const [error, setError] = useState("");
+  const [paidOrder, setPaidOrder] = useState("");
+
+  async function loadReservation() {
+    const pass = await api.getDiningReservationQr(reservationId);
+    setReservation(pass.reservation);
+    setQrToken(pass.token);
+    if (!restaurant || restaurant._id !== pass.reservation.restaurant_id) {
+      setRestaurant(await api.getRestaurantById(pass.reservation.restaurant_id));
+    }
+  }
+
+  useEffect(() => {
+    setPaidOrder(new URLSearchParams(window.location.search).get("paid") || "");
+    let active = true;
+    api.getDiningReservationQr(reservationId).then(async (pass) => {
+      if (!active) return;
+      setReservation(pass.reservation);
+      setQrToken(pass.token);
+      const currentRestaurant = await api.getRestaurantById(pass.reservation.restaurant_id);
+      if (!active) return;
+      setRestaurant(currentRestaurant);
+    }).catch((cause: unknown) => {
+      if (active) setError(cause instanceof Error ? cause.message : "Could not load this restaurant reservation.");
+    }).finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [reservationId]);
+
+  useEffect(() => {
+    if (!reservation || reservation.status !== "CHECKED_IN" || !restaurant) return;
+    let active = true;
+    api.getMyDiningOrders()
+      .then((rows) => { if (active) setOrders(rows.filter((order) => order.reservation_id === reservation.id)); })
+      .catch((cause: unknown) => { if (active) setError(cause instanceof Error ? cause.message : "Could not load your restaurant orders."); });
+    return () => { active = false; };
+  }, [reservation, restaurant]);
+
+  useEffect(() => {
+    if (!reservationId || reservation?.status === "CHECKED_IN") return;
+    const timer = window.setInterval(() => {
+      void loadReservation().catch(() => undefined);
+    }, 15_000);
+    return () => window.clearInterval(timer);
+  }, [reservationId, reservation?.status]);
+
+  const total = useMemo(() => {
+    if (!restaurant) return 0;
+    return restaurant.menuItems.reduce((sum, item) => {
+      const quantity = cart[item._id || ""] || 0;
+      return sum + (item.isAvailable ? item.price * quantity : 0);
+    }, 0);
+  }, [cart, restaurant]);
+
+  async function submitOrder() {
+    if (!reservation || !Object.keys(cart).length) return;
+    setPlacing(true);
+    setError("");
+    try {
+      const order = await api.createDiningOrder(
+        reservation.id,
+        Object.entries(cart).filter(([, quantity]) => quantity > 0).map(([menuItemId, quantity]) => ({ menuItemId, quantity })),
+      );
+      router.push(`/booking/payment?restaurantOrder=${encodeURIComponent(order.id)}`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not place your order.");
+    } finally {
+      setPlacing(false);
+    }
+  }
+
+  return (
+    <>
+      <SiteHeader />
+      <main className="mx-auto min-h-[65vh] max-w-[1080px] px-5 py-9">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-[10px] font-bold tracking-[1.4px] text-forest">RESTAURANT RESERVATION</p>
+            <h1 className="mt-2 text-2xl font-semibold">Your table booking</h1>
+          </div>
+          <Link href="/restaurants/reservations" className="text-xs font-semibold text-forest underline">My dining reservations</Link>
+        </div>
+
+        {loading && <Surface className="mt-5 p-5 text-sm text-muted">Loading reservation…</Surface>}
+        {!loading && error && !reservation && <p role="alert" className="mt-5 rounded-lg bg-blush p-4 text-sm text-red-800">{error}</p>}
+        {reservation && (
+          <div className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,1fr)_300px]">
+            <div className="space-y-5">
+              <Surface className="p-5">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <span className="rounded-full bg-mint px-2.5 py-1 text-[9px] font-bold text-forest">{reservation.guest_type === "INTERNAL" ? "HOTEL GUEST" : "OUTSIDE GUEST"}</span>
+                    <h2 className="mt-3 text-lg font-semibold">{reservation.restaurant_name}</h2>
+                    <p className="mt-1 text-xs text-muted">Reservation {reservation.reservation_code}</p>
+                  </div>
+                  <span className={`rounded-full px-3 py-1 text-[10px] font-bold ${reservation.status === "CHECKED_IN" ? "bg-mint text-forest" : "bg-butter text-charcoal"}`}>{reservation.status.replaceAll("_", " ")}</span>
+                </div>
+                <div className="mt-5 grid gap-3 border-t border-line pt-4 sm:grid-cols-3">
+                  <div><p className="text-[9px] font-bold tracking-wider text-muted">TABLE</p><p className="mt-1 text-sm font-semibold">{reservation.table_number} · up to {reservation.capacity}</p></div>
+                  <div><p className="text-[9px] font-bold tracking-wider text-muted">DATE & TIME</p><p className="mt-1 text-sm font-semibold">{new Date(reservation.starts_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</p></div>
+                  <div><p className="text-[9px] font-bold tracking-wider text-muted">PARTY</p><p className="mt-1 text-sm font-semibold">{reservation.party_size} guests</p></div>
+                </div>
+                {paidOrder && <p role="status" className="mt-4 rounded-lg bg-mint p-3 text-xs font-semibold text-forest">Payment complete for order {paidOrder}.</p>}
+              </Surface>
+
+              {reservation.status === "CHECKED_IN" ? (
+                <Surface className="p-5">
+                  <div className="flex flex-wrap items-end justify-between gap-3">
+                    <div><h2 className="text-base font-semibold">Order from the menu</h2><p className="mt-1 text-xs text-muted">Your order is checked against the live restaurant menu and paid through StayEase checkout.</p></div>
+                    <span className="text-xs font-semibold text-forest">{money(total)}</span>
+                  </div>
+                  {restaurant?.menuItems?.length ? (
+                    <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                      {restaurant.menuItems.filter((item): item is typeof item & { _id: string } => item.isAvailable && Boolean(item._id)).map((item) => (
+                        <article key={item._id} className="flex items-center justify-between gap-3 rounded-lg border border-line p-3">
+                          <div className="min-w-0"><h3 className="text-xs font-semibold">{item.name}</h3><p className="mt-1 text-[10px] text-muted">{item.category} · {money(item.price)}</p></div>
+                          <div className="flex items-center gap-2">
+                            <button type="button" aria-label={`Remove one ${item.name}`} onClick={() => setCart((current) => ({ ...current, [item._id!]: Math.max(0, (current[item._id!] || 0) - 1) }))} className="h-7 w-7 rounded-full border border-line text-sm">−</button>
+                            <span className="w-4 text-center text-xs">{cart[item._id] || 0}</span>
+                            <button type="button" aria-label={`Add one ${item.name}`} onClick={() => setCart((current) => ({ ...current, [item._id!]: (current[item._id!] || 0) + 1 }))} className="h-7 w-7 rounded-full border border-forest text-sm text-forest">+</button>
+                          </div>
+                        </article>
+                      ))}
+                    </div>
+                  ) : <p className="mt-4 text-xs text-muted">This restaurant has no available menu items.</p>}
+                  {orders.length > 0 && (
+                    <div className="mt-5 border-t border-line pt-4">
+                      <h3 className="text-xs font-semibold">Recent order status</h3>
+                      <div className="mt-2 space-y-2">{orders.map((order) => <p key={order.id} className="flex justify-between gap-2 text-[10px]"><span>{order.order_code}</span><strong>{order.status.replaceAll("_", " ")}</strong></p>)}</div>
+                    </div>
+                  )}
+                  {error && <p role="alert" className="mt-3 text-xs text-red-700">{error}</p>}
+                  <Button type="button" onClick={() => void submitOrder()} disabled={!Object.values(cart).some(Boolean)} loading={placing} className="mt-4 w-full">Continue to payment · {money(total)}</Button>
+                </Surface>
+              ) : (
+                <Surface className="p-5">
+                  <h2 className="text-sm font-semibold">What happens next?</h2>
+                  <p className="mt-2 text-xs leading-5 text-muted">Show your QR pass to restaurant staff when you arrive. Once staff checks you in, the menu and order checkout will unlock here.</p>
+                </Surface>
+              )}
+            </div>
+
+            <Surface className="h-fit p-5 text-center">
+              <h2 className="text-sm font-semibold">Your check-in QR pass</h2>
+              {reservation.status === "CONFIRMED" ? (
+                <>
+                  <div className="mx-auto mt-4 inline-flex rounded-xl border border-line bg-white p-3">
+                    <QRCodeSVG value={qrToken} size={210} level="Q" includeMargin />
+                  </div>
+                  <p className="mt-3 text-[10px] leading-4 text-muted">Present this pass at the restaurant entrance. Staff will scan or enter it to check you in. The QR does not contain your contact details.</p>
+                </>
+              ) : (
+                <div className="mt-5 rounded-xl bg-mint p-5 text-sm font-semibold text-forest">✓ Checked in{reservation.checked_in_at ? ` at ${new Date(reservation.checked_in_at).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}` : ""}</div>
+              )}
+              <Link href="/restaurants" className="mt-4 inline-block text-[10px] font-semibold text-forest underline">Explore more restaurants</Link>
+            </Surface>
+          </div>
+        )}
+      </main>
+      <SiteFooter />
+    </>
+  );
+}
