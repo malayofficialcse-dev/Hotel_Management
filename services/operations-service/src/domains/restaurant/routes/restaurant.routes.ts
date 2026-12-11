@@ -22,6 +22,7 @@ restaurantRoutes.post("/images", (req, res, next) => {
   });
 });
 restaurantRoutes.get("/hotel/:hotelId", handle("listPublicForHotel"));
+restaurantRoutes.get("/public", handle("listPublic"));
 restaurantRoutes.get("/admin/reviews", handle("listAdminReviews"));
 restaurantRoutes.get("/admin/orders", handle("listAdminOrders"));
 restaurantRoutes.get("/admin/reservations", handle("listAdminTableReservations"));

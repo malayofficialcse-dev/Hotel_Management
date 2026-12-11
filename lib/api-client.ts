@@ -1131,6 +1131,9 @@ export const api = {
   async getRestaurantsForHotel(hotelId: string) {
     return request<Restaurant[]>(`/restaurants/hotel/${encodeURIComponent(hotelId)}`);
   },
+  async getAllRestaurants() {
+    return request<Restaurant[]>("/restaurants/public");
+  },
   getRestaurantById(restaurantId: string) {
     return request<Restaurant>(`/restaurants/${encodeURIComponent(restaurantId)}`);
   },

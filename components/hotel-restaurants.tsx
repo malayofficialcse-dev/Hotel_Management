@@ -33,8 +33,10 @@ function DiningImage({ src, fallback, alt, className }: { src?: string; fallback
 
 export function HotelRestaurants({
   hotelId,
+  hotelNames = {},
 }: {
   hotelId: string;
+  hotelNames?: Record<string, string>;
   preferredFulfillment?: "DINE_IN" | "TAKEAWAY";
 }) {
   const [restaurants, setRestaurants] = useState<Restaurant[]>([]);
@@ -71,14 +73,19 @@ export function HotelRestaurants({
     let active = true;
     setLoading(true);
     setError("");
-    api.getRestaurantsForHotel(hotelId)
+    (hotelId === "all" ? api.getAllRestaurants() : api.getRestaurantsForHotel(hotelId))
       .then(async (rows) => {
         const feedbackEntries = await Promise.all(rows.map(async (restaurant) => {
-          const [reviews, stats] = await Promise.all([
+          const [reviewsResult, statsResult] = await Promise.allSettled([
             api.getRestaurantReviews(restaurant._id),
             api.getRestaurantReviewStats(restaurant._id),
           ]);
-          return [restaurant._id, { reviews, stats }] as const;
+          return [restaurant._id, {
+            reviews: reviewsResult.status === "fulfilled" ? reviewsResult.value : [],
+            stats: statsResult.status === "fulfilled"
+              ? statsResult.value
+              : { totalReviews: 0, averageRating: 0, ratingDistribution: {} },
+          }] as const;
         }));
         if (active) {
           setRestaurants(rows);
@@ -122,6 +129,8 @@ export function HotelRestaurants({
     const restaurantMatches = !normalizedQuery || [
       restaurant.name,
       restaurant.description || "",
+      restaurant.address || "",
+      hotelNames[restaurant.hotelId] || restaurant.hotelId,
       ...restaurant.cuisine,
     ].join(" ").toLowerCase().includes(normalizedQuery);
     const menuItems = restaurant.menuItems.filter((item) => {
@@ -136,25 +145,25 @@ export function HotelRestaurants({
     <section id="restaurants" className="scroll-mt-24 border-t border-line pt-7">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="mb-2 text-[10px] font-bold tracking-[1.4px] text-forest">DINE AT THE HOTEL</p>
-          <h2 className="text-xl font-semibold">A taste of the good life</h2>
-          <p className="mt-2 text-xs text-muted">Explore the restaurants, menus, prices, and guest feedback at this property.</p>
+        <p className="mb-2 text-[10px] font-bold tracking-[1.4px] text-forest">STAYEASE RESTAURANTS</p>
+          <h2 className="text-xl font-semibold">Choose your restaurant</h2>
+          <p className="mt-2 text-xs text-muted">Preview the dining room and dishes, then open the animated table plan to book.</p>
         </div>
         {user?.role === "CUSTOMER" && <Link href="/restaurants/reservations" className="text-[10px] font-semibold text-forest underline">My dining reservations</Link>}
       </div>
       {loading && <Surface className="mt-4 p-4 text-xs text-muted">Loading restaurant menus…</Surface>}
       {!loading && error && <p role="alert" className="mt-4 rounded-[4px] bg-blush p-4 text-xs text-red-800">{error}</p>}
-      {!loading && !error && !restaurants.length && <Surface className="mt-4 p-4 text-xs text-muted">This property has not listed a restaurant yet.</Surface>}
+      {!loading && !error && !restaurants.length && <Surface className="mt-4 p-4 text-xs text-muted">No active restaurants are listed for this selection yet.</Surface>}
 
       {!!restaurants.length && (
         <div className="mt-5 rounded-xl border border-line bg-white p-4 shadow-sm sm:flex sm:items-center sm:gap-5">
           <label className="block min-w-0 flex-1 text-[10px] font-semibold text-muted">
-            SEARCH DISHES OR RESTAURANTS
+            SEARCH RESTAURANTS, HOTELS OR DISHES
             <input
               type="search"
               value={menuQuery}
               onChange={(event) => setMenuQuery(event.target.value)}
-              placeholder="Try biryani, seafood, or a restaurant name"
+              placeholder="Try a city, hotel, restaurant, or dish"
               className="mt-1.5 h-10 w-full rounded-lg border border-line bg-mist/50 px-3 text-xs text-ink placeholder:text-muted focus:border-forest focus:bg-white focus:outline-none"
             />
           </label>
@@ -186,120 +195,86 @@ export function HotelRestaurants({
         <Surface className="mt-4 p-5 text-sm text-muted">No dishes or restaurants matched your search. Try another name or category.</Surface>
       )}
 
-      <div className="mt-5 space-y-6">
+      <div className="mt-5 grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
         {visibleRestaurants.map(({ restaurant, menuItems }) => {
           const restaurantFeedback = feedback[restaurant._id];
+          const featuredDishes = menuItems.slice(0, 3);
           return (
-            <Surface key={restaurant._id} className="overflow-hidden rounded-xl">
-              <div className="grid md:grid-cols-[260px_minmax(0,1fr)]">
-                <div className="relative min-h-[190px] overflow-hidden bg-mist md:min-h-full">
-                  <DiningImage
-                    key={`${restaurant._id}-${restaurant.image || "fallback"}`}
-                    src={restaurant.image}
-                    fallback={RESTAURANT_IMAGE_FALLBACK}
-                    alt={restaurant.name}
-                    className="absolute inset-0 h-full w-full object-cover"
-                  />
+            <Link
+              key={restaurant._id}
+              href={`/restaurants/reserve?restaurantId=${encodeURIComponent(restaurant._id)}`}
+              aria-label={`Explore ${restaurant.name}, view its dishes and book a table`}
+              className="group overflow-hidden rounded-2xl border border-line bg-white shadow-sm transition duration-200 hover:-translate-y-1 hover:border-forest/30 hover:shadow-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest"
+            >
+              <div className="relative h-52 overflow-hidden bg-mist">
+                <DiningImage
+                  key={`${restaurant._id}-${restaurant.image || "fallback"}`}
+                  src={restaurant.image}
+                  fallback={RESTAURANT_IMAGE_FALLBACK}
+                  alt={restaurant.name}
+                  className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-black/5 to-transparent" />
+                <span className="absolute left-3 top-3 rounded-full bg-white/95 px-3 py-1.5 text-[9px] font-bold uppercase tracking-wide text-forest shadow-sm">
+                  {restaurant.cuisine[0] || "Hotel dining"}
+                </span>
+                {restaurantFeedback && (
+                  <span className="absolute right-3 top-3 rounded-full bg-white/95 px-3 py-1.5 text-[10px] font-bold text-ink shadow-sm">
+                    {restaurantFeedback.stats.totalReviews > 0
+                      ? `${restaurantFeedback.stats.averageRating.toFixed(1)} ★ · ${restaurantFeedback.stats.totalReviews}`
+                      : "New"}
+                  </span>
+                )}
+                <div className="absolute inset-x-4 bottom-4 text-white">
+                  <h3 className="text-xl font-semibold drop-shadow">{restaurant.name}</h3>
+                  <p className="mt-1 text-[10px] text-white/90">{restaurant.cuisine.join(" · ") || restaurant.address}</p>
+                  <p className="mt-1 text-[9px] text-white/80">{hotelNames[restaurant.hotelId] || restaurant.hotelId.replaceAll("-", " ")}</p>
                 </div>
-                <div className="p-5">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <span className="inline-flex rounded-full bg-mint px-2.5 py-1 text-[9px] font-semibold uppercase tracking-wide text-forest">Hotel restaurant</span>
-                      <h3 className="mt-2 text-lg font-semibold">{restaurant.name}</h3>
-                      {restaurant.cuisine.length > 0 && <p className="mt-1 text-[11px] text-forest">{restaurant.cuisine.join(" · ")}</p>}
-                    </div>
-                    {restaurantFeedback && (
-                      <div className="rounded-lg bg-mint px-3 py-2 text-right">
-                        {restaurantFeedback.stats.totalReviews > 0 ? (
-                          <>
-                            <strong className="text-sm">{restaurantFeedback.stats.averageRating.toFixed(1)}</strong>
-                            <p className="text-[9px] text-muted">{restaurantFeedback.stats.totalReviews} reviews</p>
-                          </>
-                        ) : <strong className="text-[10px] text-forest">NEW</strong>}
+              </div>
+
+              <div className="p-4">
+                <div className="flex items-center justify-between gap-3 text-[10px] text-muted">
+                  <span className="truncate">{restaurant.openingHours || "Open daily"}</span>
+                  <span className="shrink-0">{restaurant.priceRange || `${menuItems.length} dishes`}</span>
+                </div>
+                {restaurant.description && <p className="mt-2 h-10 overflow-hidden text-[10px] leading-5 text-muted">{restaurant.description}</p>}
+
+                <div className="mt-4 flex items-center justify-between">
+                  <h4 className="text-[11px] font-semibold">Popular from the menu</h4>
+                  <span className="text-[9px] text-muted">{menuItems.length} dishes</span>
+                </div>
+                {featuredDishes.length ? (
+                  <div className="mt-2 grid grid-cols-3 gap-2">
+                    {featuredDishes.map((item) => (
+                      <div key={item._id || `${item.name}-${item.category}`} className="min-w-0">
+                        <div className="h-[76px] overflow-hidden rounded-lg bg-mist">
+                          <DiningImage
+                            key={`${item._id || item.name}-${item.image || "fallback"}`}
+                            src={item.image}
+                            fallback={DISH_IMAGE_FALLBACK}
+                            alt={item.name}
+                            className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]"
+                          />
+                        </div>
+                        <p className="mt-1.5 h-7 overflow-hidden text-[9px] font-medium leading-3.5 text-ink">{item.name}</p>
+                        <p className="text-[9px] font-semibold text-forest">{formatPrice(item.price)}</p>
                       </div>
-                    )}
+                    ))}
                   </div>
-                  {restaurant.description && <p className="mt-3 max-w-3xl text-xs leading-5 text-muted">{restaurant.description}</p>}
-                  <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-[10px] text-muted">
-                    {restaurant.openingHours && <span>◷ {restaurant.openingHours}</span>}
-                    {restaurant.priceRange && <span>{restaurant.priceRange}</span>}
-                    {restaurant.phone && <a className="hover:text-forest" href={`tel:${restaurant.phone}`}>☎ {restaurant.phone}</a>}
-                    {restaurant.address && <span>{restaurant.address}</span>}
-                  </div>
-                  {user?.role === "CUSTOMER" ? (
-                    <Link href={`/restaurants/reserve?restaurantId=${encodeURIComponent(restaurant._id)}`} className="mt-4 inline-flex min-h-10 items-center rounded-lg bg-forest px-4 text-[11px] font-semibold text-white transition hover:bg-[#344d40]">
-                      Reserve a table & order
-                    </Link>
-                  ) : !user ? (
-                    <Link href={`/auth/login?returnUrl=${encodeURIComponent(`/restaurants/reserve?restaurantId=${restaurant._id}`)}`} className="mt-4 inline-flex min-h-10 items-center rounded-lg border border-forest px-4 text-[11px] font-semibold text-forest">
-                      Sign in to reserve & order
-                    </Link>
-                  ) : null}
+                ) : <p className="mt-3 text-[10px] text-muted">Open the restaurant to explore its menu.</p>}
+
+                {restaurantFeedback?.reviews[0] && (
+                  <p className="mt-3 truncate border-t border-line pt-3 text-[9px] text-muted">
+                    <span className="mr-1 text-amber-600">{stars(restaurantFeedback.reviews[0].rating)}</span>
+                    “{restaurantFeedback.reviews[0].comment}”
+                  </p>
+                )}
+
+                <div className="mt-4 flex min-h-10 items-center justify-between rounded-lg bg-forest px-3.5 text-[10px] font-semibold text-white transition group-hover:bg-[#344d40]">
+                  <span>Explore dining room &amp; book</span><span aria-hidden="true">→</span>
                 </div>
               </div>
-
-              <div className="border-t border-line p-5">
-                <div className="flex items-end justify-between gap-3">
-                  <div><h4 className="text-sm font-semibold">On the menu</h4><p className="mt-1 text-[10px] text-muted">Explore dishes from {restaurant.name}.</p></div>
-                  <span className="text-[10px] font-medium text-muted">{menuItems.length} items</span>
-                </div>
-                {menuItems.length ? (
-                  <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-                      {menuItems.map((item) => (
-                        <article key={item._id || `${item.name}-${item.category}`} className="group overflow-hidden rounded-xl border border-line bg-white shadow-sm transition hover:-translate-y-0.5 hover:shadow-md">
-                          <div className="relative h-40 overflow-hidden bg-mist">
-                            <DiningImage
-                              key={`${item._id || item.name}-${item.image || "fallback"}`}
-                              src={item.image}
-                              fallback={DISH_IMAGE_FALLBACK}
-                              alt={item.name}
-                              className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
-                            />
-                            {!!item.dietaryTags?.length && (
-                              <span className="absolute left-3 top-3 rounded-full bg-white/95 px-2.5 py-1 text-[9px] font-semibold text-forest shadow-sm">
-                                {item.dietaryTags[0]}
-                              </span>
-                            )}
-                          </div>
-                          <div className="p-3.5">
-                            <div className="flex items-start justify-between gap-3">
-                              <div className="min-w-0">
-                                <h5 className="text-xs font-semibold">{item.name}</h5>
-                                <p className="mt-1 text-[9px] font-medium text-forest">{item.category}</p>
-                            </div>
-                              <strong className="whitespace-nowrap text-xs">{formatPrice(item.price)}</strong>
-                          </div>
-                            {item.description && <p className="mt-2 h-8 overflow-hidden text-[10px] leading-4 text-muted">{item.description}</p>}
-                          </div>
-                        </article>
-                      ))}
-                    </div>
-                ) : <p className="mt-3 text-xs text-muted">No dishes match this filter. Try another category or search.</p>}
-
-                <div className="mt-6 border-t border-line pt-5">
-                  <div className="flex items-center justify-between gap-3">
-                    <div><h4 className="text-sm font-semibold">Guest reviews</h4><p className="mt-1 text-[10px] text-muted">Reviews shared by diners at this restaurant.</p></div>
-                    <span className="text-sm text-forest">{restaurantFeedback ? stars(restaurantFeedback.stats.averageRating) : "☆☆☆☆☆"}</span>
-                  </div>
-                  {restaurantFeedback?.reviews.length ? (
-                    <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                      {restaurantFeedback.reviews.slice(0, 6).map((review) => (
-                        <article key={review._id} className="rounded-[4px] bg-mist p-3">
-                          <div className="flex items-center justify-between gap-2"><p className="text-xs font-semibold">{review.userName}</p><span className="text-[10px] text-forest">{stars(review.rating)}</span></div>
-                          {review.title && <p className="mt-2 text-[11px] font-medium">{review.title}</p>}
-                          <p className="mt-1 text-[11px] leading-5 text-muted">{review.comment}</p>
-                          <p className="mt-2 text-[9px] text-muted">{new Date(review.createdAt).toLocaleDateString("en-IN")}</p>
-                        </article>
-                      ))}
-                    </div>
-                  ) : <p className="mt-3 text-xs text-muted">No published restaurant reviews yet.</p>}
-                </div>
-
-                <p className="mt-5 border-t border-line pt-4 text-[10px] leading-5 text-muted">
-                  Reserve a table first. Once restaurant staff checks in your QR pass, you can order from this menu and pay through secure checkout.
-                </p>
-              </div>
-            </Surface>
+            </Link>
           );
         })}
       </div>

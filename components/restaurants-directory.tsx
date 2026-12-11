@@ -24,8 +24,9 @@ export function RestaurantsDirectory({ initialHotelId = "" }: { initialHotelId?:
         if (active) {
           setHotels(rows);
           setSelectedHotelId((current) => {
-            if (rows.some((hotel) => hotel.id === current)) return current;
-            return rows[0]?.id || "";
+            if (current && rows.some((hotel) => hotel.id === current)) return current;
+            if (initialHotelId && rows.some((hotel) => hotel.id === initialHotelId)) return initialHotelId;
+            return "";
           });
         }
       })
@@ -76,11 +77,11 @@ export function RestaurantsDirectory({ initialHotelId = "" }: { initialHotelId?:
                 Good food makes<br className="hidden sm:block" /> a great stay.
               </h1>
               <p className="mt-4 max-w-xl text-sm leading-6 text-white/80 sm:text-base">
-                Explore hotel kitchens, find a new favourite, and order your way — all in one place.
+                Explore restaurants across every StayEase hotel, preview their signature dishes, and book a table in the animated dining room.
               </p>
               <div className="mt-6 flex flex-wrap items-center gap-3">
                 <a href="#restaurants" className="inline-flex min-h-11 items-center justify-center rounded-full bg-white px-5 text-xs font-bold text-[#193c32] transition hover:bg-[#f0f4f1]">
-                  Explore the menu <span className="ml-2" aria-hidden="true">↓</span>
+                  Explore all restaurants <span className="ml-2" aria-hidden="true">↓</span>
                 </a>
                 <a href="/dining" className="inline-flex min-h-11 items-center justify-center rounded-full border border-white/30 px-5 text-xs font-semibold text-white transition hover:bg-white/10">
                   My dining &amp; orders
@@ -110,19 +111,19 @@ export function RestaurantsDirectory({ initialHotelId = "" }: { initialHotelId?:
           <section id="restaurant-list" className="mt-10 scroll-mt-24">
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div>
-                <p className="mb-2 text-[10px] font-bold tracking-[1.4px] text-forest">DISCOVER YOUR NEXT FAVOURITE</p>
-                <h2 className="text-2xl font-semibold tracking-tight text-ink sm:text-[28px]">Restaurants &amp; menus</h2>
-                <p className="mt-2 text-sm text-muted">Browse dishes and dining experiences from StayEase hotels.</p>
+                <p className="mb-2 text-[10px] font-bold tracking-[1.4px] text-forest">ALL STAYEASE DINING</p>
+                <h2 className="text-2xl font-semibold tracking-tight text-ink sm:text-[28px]">Find your next table</h2>
+                <p className="mt-2 text-sm text-muted">Browse restaurant cards from every hotel, or filter to one property.</p>
               </div>
               <label className="block w-full text-[10px] font-semibold text-muted sm:w-[320px]">
-                CHOOSE A HOTEL
+                FILTER BY HOTEL
                 <select
                   value={selectedHotelId}
                   onChange={(event) => chooseHotel(event.target.value)}
                   disabled={loading}
                   className="mt-1.5 h-11 w-full rounded-lg border border-line bg-white px-3 text-xs text-ink shadow-sm disabled:bg-mist"
                 >
-                  <option value="">{loading ? "Finding hotel kitchens…" : "Select a hotel"}</option>
+                  <option value="">{loading ? "Loading hotels…" : "All hotels"}</option>
                   {hotels.map((hotel) => (
                     <option key={hotel.id} value={hotel.id}>{hotel.name} · {hotel.city}</option>
                   ))}
@@ -132,9 +133,13 @@ export function RestaurantsDirectory({ initialHotelId = "" }: { initialHotelId?:
             {error && <p role="alert" className="mt-3 rounded-lg bg-blush p-3 text-xs text-red-800">{error}</p>}
           </section>
 
-          {selectedHotel && (
+          {!loading && (
             <div className="mt-5">
-              <HotelRestaurants hotelId={selectedHotel.id} preferredFulfillment={preferredFulfillment} />
+              <HotelRestaurants
+                hotelId={selectedHotel?.id || "all"}
+                hotelNames={Object.fromEntries(hotels.map((hotel) => [hotel.id, hotel.name]))}
+                preferredFulfillment={preferredFulfillment}
+              />
             </div>
           )}
           {loading && <Surface className="mt-5 p-5 text-sm text-muted">Finding hotel kitchens…</Surface>}

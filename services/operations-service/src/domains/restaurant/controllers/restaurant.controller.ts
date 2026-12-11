@@ -112,6 +112,12 @@ export class RestaurantController {
     return res.json(restaurants);
   }
 
+  async listPublic(_req: Request, res: Response) {
+    const restaurants = await RestaurantModel.find({ isActive: true })
+      .sort({ hotelId: 1, name: 1 }).lean();
+    return res.json(restaurants);
+  }
+
   async getPublic(req: Request, res: Response) {
     if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: "Restaurant not found." });
     const restaurant = await RestaurantModel.findOne({ _id: req.params.id, isActive: true }).lean();
