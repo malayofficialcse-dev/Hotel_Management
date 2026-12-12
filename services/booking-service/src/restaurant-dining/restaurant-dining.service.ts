@@ -29,7 +29,7 @@ const ORDER_TRANSITIONS: Record<string, string[]> = {
   NEW: ["ACCEPTED"],
   ACCEPTED: ["PREPARING"],
   PREPARING: ["READY"],
-  READY: ["SERVED", "COMPLETED"],
+  READY: ["SERVED"],
   SERVED: ["COMPLETED"],
 };
 
@@ -722,7 +722,7 @@ export class RestaurantDiningService {
     const result = await this.database.query(
       `INSERT INTO restaurant_dining_orders
          (id, order_code, reservation_id, restaurant_id, hotel_id, user_id, items, total, status)
-       VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, 'PENDING_PAYMENT')
+       VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, 'NEW')
        RETURNING *`,
       [
         id, orderCode, reservation.id, reservation.restaurant_id, reservation.hotel_id,
@@ -753,12 +753,16 @@ export class RestaurantDiningService {
       "SELECT * FROM restaurant_dining_orders WHERE user_id = $1 ORDER BY created_at DESC LIMIT 100",
       [userId],
     );
-    return result.rows;
+    return result.rows.map((order) => ({
+      ...order,
+      status: order.status === "PENDING_PAYMENT" ? "NEW" : order.status,
+    }));
   }
 
   async getOrderPaymentDetails(id: string, user: AuthenticatedUser) {
     const order = await this.getOrder(id, user);
-    if (!["PENDING_PAYMENT", "PAID", "NEW"].includes(order.status)) {
+    const alreadyPaidCompletion = order.status === "COMPLETED" && Boolean(order.paid_at);
+    if (order.status !== "SERVED" && !alreadyPaidCompletion) {
       throw new ConflictException("This restaurant order is not eligible for payment");
     }
     return order;
@@ -768,18 +772,18 @@ export class RestaurantDiningService {
     if (!internalSecretMatches(providedSecret)) throw new ForbiddenException("Internal service access required");
     const result = await this.database.query(
       `UPDATE restaurant_dining_orders
-       SET status = 'NEW', paid_at = COALESCE(paid_at, NOW()), updated_at = NOW()
-       WHERE id = $1 AND status = 'PENDING_PAYMENT'
+       SET paid_at = COALESCE(paid_at, NOW()), updated_at = NOW()
+       WHERE id = $1 AND status = 'SERVED'
        RETURNING *`,
       [id],
     );
     if (result.rows[0]) return result.rows[0];
     const existing = await this.database.query(
-      "SELECT * FROM restaurant_dining_orders WHERE id = $1 AND status IN ('NEW', 'ACCEPTED', 'PREPARING', 'READY', 'SERVED', 'COMPLETED', 'REJECTED', 'CANCELLED')",
+      "SELECT * FROM restaurant_dining_orders WHERE id = $1 AND status IN ('SERVED', 'COMPLETED') AND paid_at IS NOT NULL",
       [id],
     );
     if (existing.rows[0]) return existing.rows[0];
-    throw new ConflictException("Restaurant order cannot be marked paid");
+    throw new ConflictException("Only a served restaurant order can be marked paid");
   }
 
   async listAdminOverview(restaurantId: string | undefined, user: AuthenticatedUser) {
@@ -800,7 +804,13 @@ export class RestaurantDiningService {
        ORDER BY created_at DESC LIMIT 300`,
       [restaurantId ?? null, hotelId],
     );
-    return { reservations: reservations.rows, orders: orders.rows };
+    return {
+      reservations: reservations.rows,
+      orders: orders.rows.map((order) => ({
+        ...order,
+        status: order.status === "PENDING_PAYMENT" ? "NEW" : order.status,
+      })),
+    };
   }
 
   async listAdminDiningOrders(restaurantId: string, user: AuthenticatedUser) {
@@ -817,7 +827,10 @@ export class RestaurantDiningService {
        ORDER BY o.created_at DESC LIMIT 300`,
       [restaurantId, hotelId],
     );
-    return result.rows;
+    return result.rows.map((order) => ({
+      ...order,
+      status: order.status === "PENDING_PAYMENT" ? "NEW" : order.status,
+    }));
   }
 
   async updateOrderStatus(id: string, restaurantId: string, status: string, user: AuthenticatedUser) {
@@ -825,8 +838,12 @@ export class RestaurantDiningService {
     if (order.restaurant_id !== restaurantId) {
       throw new NotFoundException("Restaurant order not found");
     }
-    if (!ORDER_TRANSITIONS[order.status]?.includes(status)) {
-      throw new ConflictException(`Cannot move order from ${order.status} to ${status}`);
+    const currentStatus = order.status === "PENDING_PAYMENT" ? "NEW" : order.status;
+    if (!ORDER_TRANSITIONS[currentStatus]?.includes(status)) {
+      throw new ConflictException(`Cannot move order from ${currentStatus} to ${status}`);
+    }
+    if (status === "COMPLETED" && !order.paid_at) {
+      throw new ConflictException("The guest must pay for the served order before it can be completed");
     }
     const result = await this.database.query(
       "UPDATE restaurant_dining_orders SET status = $2, updated_at = NOW() WHERE id = $1 AND restaurant_id = $3 AND status = $4 RETURNING *",

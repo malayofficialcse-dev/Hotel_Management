@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
 import { QRCodeSVG } from "qrcode.react";
 import { useEffect, useMemo, useState } from "react";
 import { SiteFooter } from "@/components/site-footer";
@@ -13,7 +13,7 @@ import type { Hotel } from "@/lib/data";
 const money = (value: number) => `₹${value.toLocaleString("en-IN")}`;
 const formatDateTime = (value: string) => new Date(value).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
 const ORDER_PROGRESS: Array<{ status: DiningOrder["status"]; label: string }> = [
-  { status: "NEW", label: "Paid" },
+  { status: "NEW", label: "Placed" },
   { status: "ACCEPTED", label: "Accepted" },
   { status: "PREPARING", label: "Preparing" },
   { status: "READY", label: "Ready" },
@@ -23,7 +23,6 @@ const ORDER_PROGRESS: Array<{ status: DiningOrder["status"]; label: string }> = 
 
 export default function DiningReservationDetailsPage() {
   const params = useParams<{ id: string }>();
-  const router = useRouter();
   const reservationId = params.id;
   const [reservation, setReservation] = useState<DiningReservation | null>(null);
   const [qrToken, setQrToken] = useState("");
@@ -37,6 +36,7 @@ export default function DiningReservationDetailsPage() {
   const [placing, setPlacing] = useState(false);
   const [error, setError] = useState("");
   const [paidOrder, setPaidOrder] = useState("");
+  const [orderNotice, setOrderNotice] = useState("");
 
   async function loadReservation() {
     const record = await api.getDiningReservation(reservationId);
@@ -70,13 +70,30 @@ export default function DiningReservationDetailsPage() {
   }, [reservationId]);
 
   useEffect(() => {
-    if (!reservation || reservation.status !== "CHECKED_IN" || !restaurant) return;
+    if (!reservation) return;
     let active = true;
-    api.getMyDiningOrders()
-      .then((rows) => { if (active) setOrders(rows.filter((order) => order.reservation_id === reservation.id)); })
-      .catch((cause: unknown) => { if (active) setError(cause instanceof Error ? cause.message : "Could not load your restaurant orders."); });
-    return () => { active = false; };
-  }, [reservation, restaurant]);
+    let inFlight = false;
+    const refreshOrders = async () => {
+      if (inFlight) return;
+      inFlight = true;
+      try {
+        const rows = await api.getMyDiningOrders();
+        if (active) setOrders(rows.filter((order) => order.reservation_id === reservation.id));
+      } catch (cause) {
+        if (active) setError(cause instanceof Error ? cause.message : "Could not load your restaurant orders.");
+      } finally {
+        inFlight = false;
+      }
+    };
+    void refreshOrders();
+    const interval = window.setInterval(() => void refreshOrders(), 10_000);
+    window.addEventListener("focus", refreshOrders);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+      window.removeEventListener("focus", refreshOrders);
+    };
+  }, [reservation?.id]);
 
   useEffect(() => {
     if (!reservationId || reservation?.status === "COMPLETED" || reservation?.status === "CANCELLED") return;
@@ -112,12 +129,15 @@ export default function DiningReservationDetailsPage() {
     if (!reservation || reservation.status !== "CHECKED_IN" || !Object.values(cart).some(Boolean)) return;
     setPlacing(true);
     setError("");
+    setOrderNotice("");
     try {
       const order = await api.createDiningOrder(
         reservation.id,
         Object.entries(cart).filter(([, quantity]) => quantity > 0).map(([menuItemId, quantity]) => ({ menuItemId, quantity })),
       );
-      router.push(`/booking/payment?restaurantOrder=${encodeURIComponent(order.id)}`);
+      setOrders((current) => [order, ...current.filter((item) => item.id !== order.id)]);
+      setCart({});
+      setOrderNotice(`Order ${order.order_code} placed. Payment will be available after it is served.`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not place your order.");
     } finally {
@@ -193,9 +213,10 @@ export default function DiningReservationDetailsPage() {
               {reservation.status === "CHECKED_IN" ? (
                 <Surface className="p-5">
                   <div className="flex flex-wrap items-end justify-between gap-3">
-                    <div><h2 className="text-base font-semibold">Order from the menu</h2><p className="mt-1 text-xs text-muted">Available dishes from {restaurant?.name || "your restaurant"}. Your order is checked against the live menu and paid through StayEase checkout.</p></div>
+                    <div><h2 className="text-base font-semibold">Order from the menu</h2><p className="mt-1 text-xs text-muted">Choose dishes from {restaurant?.name || "your restaurant"} and place your order here. Payment is due only after it is served.</p></div>
                     <span className="text-xs font-semibold text-forest">{money(total)}</span>
                   </div>
+                  {orderNotice && <p role="status" className="mt-3 rounded-lg bg-mint p-3 text-xs font-semibold text-forest">{orderNotice}</p>}
                   {availableMenuItems.length ? (
                     <>
                       <div className="mt-4 flex gap-2 overflow-x-auto pb-1">
@@ -242,76 +263,100 @@ export default function DiningReservationDetailsPage() {
                       </div>
                     </>
                   ) : <p className="mt-4 text-xs text-muted">This restaurant has no available menu items right now.</p>}
-                  {orders.length > 0 && (
-                    <div className="mt-5 border-t border-line pt-4">
-                      <h3 className="text-xs font-semibold">Your restaurant orders</h3>
-                      <div className="mt-2 space-y-3">
-                        {orders.map((order) => (
-                          <article key={order.id} className="rounded-lg border border-line p-3">
-                            <div className="flex flex-wrap items-start justify-between gap-2">
-                              <div>
-                                <p className="text-[10px] font-semibold">{order.order_code}</p>
-                                <p className="mt-1 text-[9px] text-muted">{formatDateTime(order.created_at)}</p>
-                              </div>
-                              <span className="rounded-full bg-mint px-2 py-1 text-[8px] font-bold text-forest">{order.status.replaceAll("_", " ")}</span>
-                            </div>
-                            {order.status !== "PENDING_PAYMENT" && ORDER_PROGRESS.some((step) => step.status === order.status) && (
-                              <ol aria-label={`Order progress: ${order.status.replaceAll("_", " ")}`} className="mt-3 grid grid-cols-6 gap-1">
-                                {ORDER_PROGRESS.map((step, index) => {
-                                  const currentStep = ORDER_PROGRESS.findIndex((item) => item.status === order.status);
-                                  const complete = index <= currentStep;
-                                  return (
-                                    <li key={step.status} className={`rounded px-1 py-1.5 text-center text-[7px] font-semibold ${complete ? "bg-mint text-forest" : "bg-mist text-muted"}`}>
-                                      {step.label}
-                                    </li>
-                                  );
-                                })}
-                              </ol>
-                            )}
-                            <div className="mt-2 space-y-1">
-                              {order.items.map((item) => <p key={`${order.id}-${item.menuItemId}`} className="flex justify-between gap-2 text-[9px] text-muted"><span>{item.quantity} × {item.name}</span><span>{money(Number(item.lineTotal))}</span></p>)}
-                            </div>
-                            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2">
-                              <span className="text-[9px] font-semibold">Total {money(Number(order.total))}{order.paid_at ? ` · Paid ${formatDateTime(order.paid_at)}` : ""}</span>
-                              {order.status === "PENDING_PAYMENT" && <Link href={`/booking/payment?restaurantOrder=${encodeURIComponent(order.id)}`} className="text-[9px] font-semibold text-forest underline">Complete payment</Link>}
-                            </div>
-                          </article>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                  <Button type="button" onClick={() => void submitOrder()} disabled={!Object.values(cart).some(Boolean)} loading={placing} className="mt-4 w-full">Continue to payment · {money(total)}</Button>
+                  <Button type="button" onClick={() => void submitOrder()} disabled={!Object.values(cart).some(Boolean)} loading={placing} className="mt-4 w-full">Place order · {money(total)}</Button>
                 </Surface>
               ) : (
                 <Surface className="p-5">
                   <h2 className="text-sm font-semibold">What happens next?</h2>
-                  <p className="mt-2 text-xs leading-5 text-muted">Show your QR pass to restaurant staff when you arrive. Once staff checks you in, the menu and order checkout will unlock here.</p>
+                  <p className="mt-2 text-xs leading-5 text-muted">Show your QR pass to restaurant staff when you arrive. Once checked in, you can place menu orders here and pay after they are served.</p>
                 </Surface>
               )}
             </div>
 
-            <Surface className="h-fit p-5 text-center">
-              <h2 className="text-sm font-semibold">Your check-in QR pass</h2>
-              {reservation.status === "CONFIRMED" ? (
-                <>
-                  <div className="mx-auto mt-4 inline-flex rounded-xl border border-line bg-white p-3">
-                    <QRCodeSVG value={qrToken} size={210} level="Q" includeMargin />
+            <div className="space-y-5">
+              <Surface className="h-fit p-5 text-center">
+                <h2 className="text-sm font-semibold">Your check-in QR pass</h2>
+                {reservation.status === "CONFIRMED" ? (
+                  <>
+                    <div className="mx-auto mt-4 inline-flex rounded-xl border border-line bg-white p-3">
+                      <QRCodeSVG value={qrToken} size={210} level="Q" includeMargin />
+                    </div>
+                    <p className="mt-3 text-[10px] leading-4 text-muted">Show this QR pass to restaurant staff or their scanner at the entrance. It is valid for this reservation and does not contain your contact details.</p>
+                  </>
+                ) : reservation.status === "CHECKED_IN" ? (
+                  <div className="mt-5 rounded-xl bg-mint p-5 text-sm font-semibold text-forest">
+                    ✓ Checked in{reservation.checked_in_at ? ` at ${new Date(reservation.checked_in_at).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}` : ""}
                   </div>
-                  <p className="mt-3 text-[10px] leading-4 text-muted">Show this QR pass to restaurant staff or their scanner at the entrance. It is valid for this reservation and does not contain your contact details.</p>
-                </>
-              ) : reservation.status === "CHECKED_IN" ? (
-                <div className="mt-5 rounded-xl bg-mint p-5 text-sm font-semibold text-forest">
-                  ✓ Checked in{reservation.checked_in_at ? ` at ${new Date(reservation.checked_in_at).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}` : ""}
+                ) : reservation.status === "COMPLETED" ? (
+                  <div className="mt-5 rounded-xl bg-mint p-5 text-sm font-semibold text-forest">
+                    ✓ Checked out{reservation.checked_out_at ? ` at ${new Date(reservation.checked_out_at).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}` : ""}
+                  </div>
+                ) : (
+                  <div className="mt-5 rounded-xl bg-mist p-5 text-sm font-semibold text-muted">{reservation.status.replaceAll("_", " ")}</div>
+                )}
+                <Link href="/restaurants" className="mt-4 inline-block text-[10px] font-semibold text-forest underline">Explore more restaurants</Link>
+              </Surface>
+
+              <Surface className="p-4">
+                <div className="mb-3">
+                  <h2 className="text-sm font-semibold">Your orders</h2>
+                  <p className="mt-1 text-[10px] text-muted">Payment is available after staff marks an order served.</p>
                 </div>
-              ) : reservation.status === "COMPLETED" ? (
-                <div className="mt-5 rounded-xl bg-mint p-5 text-sm font-semibold text-forest">
-                  ✓ Checked out{reservation.checked_out_at ? ` at ${new Date(reservation.checked_out_at).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}` : ""}
-                </div>
-              ) : (
-                <div className="mt-5 rounded-xl bg-mist p-5 text-sm font-semibold text-muted">{reservation.status.replaceAll("_", " ")}</div>
-              )}
-              <Link href="/restaurants" className="mt-4 inline-block text-[10px] font-semibold text-forest underline">Explore more restaurants</Link>
-            </Surface>
+                {orders.length ? (
+                  <div className="space-y-3">
+                    {orders.map((order) => {
+                      const currentStep = ORDER_PROGRESS.findIndex((step) => step.status === order.status);
+                      return (
+                        <article key={order.id} className="rounded-lg border border-line p-3">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="truncate text-[10px] font-semibold">{order.order_code}</p>
+                              <p className="mt-1 text-[9px] text-muted">{formatDateTime(order.created_at)}</p>
+                            </div>
+                            <div className="shrink-0 text-right">
+                              <span className="block rounded-full bg-mint px-2 py-1 text-[8px] font-bold text-forest">{order.status.replaceAll("_", " ")}</span>
+                              <span className={`mt-1 block rounded-full px-2 py-1 text-[8px] font-bold ${
+                                order.paid_at ? "bg-mint text-forest" : order.status === "SERVED" ? "bg-butter text-charcoal" : "bg-mist text-muted"
+                              }`}>
+                                {order.paid_at ? "PAID" : order.status === "SERVED" ? "PAYMENT DUE" : "UNPAID"}
+                              </span>
+                            </div>
+                          </div>
+                          {currentStep >= 0 && (
+                            <div role="img" aria-label={`Order progress: ${order.status.replaceAll("_", " ")}`} className="mt-3 flex gap-1">
+                              {ORDER_PROGRESS.map((step, index) => (
+                                <span key={step.status} className={`h-1.5 flex-1 rounded-full ${index <= currentStep ? "bg-forest" : "bg-mist"}`} />
+                              ))}
+                            </div>
+                          )}
+                          <div className="mt-2 space-y-1">
+                            {order.items.map((item) => (
+                              <p key={`${order.id}-${item.menuItemId}`} className="flex justify-between gap-2 text-[9px] text-muted">
+                                <span className="min-w-0 truncate">{item.quantity} × {item.name}</span>
+                                <span className="shrink-0">{money(Number(item.lineTotal))}</span>
+                              </p>
+                            ))}
+                          </div>
+                          <div className="mt-2 border-t border-line pt-2">
+                            <p className="text-[9px] font-semibold">Total · {money(Number(order.total))}</p>
+                            <p className="mt-0.5 text-[9px] text-muted">
+                              Payment: {order.paid_at ? `Paid ${formatDateTime(order.paid_at)}` : order.status === "SERVED" ? "Due now" : "Due after serving"}
+                            </p>
+                            {order.status === "SERVED" && !order.paid_at && (
+                              <Link href={`/booking/payment?restaurantOrder=${encodeURIComponent(order.id)}`} className="mt-2 block rounded-lg bg-forest px-3 py-2 text-center text-[9px] font-semibold text-white">
+                                Pay now · {money(Number(order.total))}
+                              </Link>
+                            )}
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="rounded-lg bg-mist p-3 text-[10px] text-muted">Your placed orders will appear here.</p>
+                )}
+              </Surface>
+            </div>
           </div>
         )}
       </main>

@@ -16,7 +16,6 @@ const ORDER_ACTIONS: Partial<Record<DiningOrder["status"], OrderAction[]>> = {
 };
 
 const ORDER_STATUSES: DiningOrder["status"][] = [
-  "PENDING_PAYMENT",
   "NEW",
   "ACCEPTED",
   "PREPARING",
@@ -141,7 +140,7 @@ export function RestaurantOrdersWorkspace() {
         <div>
           <p className="text-[10px] font-bold tracking-[1.4px] text-forest">RESTAURANT OPERATIONS</p>
           <h1 className="mt-1 text-xl font-bold">Restaurant orders</h1>
-          <p className="mt-1 text-xs text-muted">Track paid guest orders from acceptance through service.</p>
+          <p className="mt-1 text-xs text-muted">Track guest orders from placement through service and payment.</p>
         </div>
         <Button type="button" variant="outline" disabled={!restaurantId || Boolean(busyOrderId)} onClick={() => setRefreshVersion((version) => version + 1)}>
           Refresh
@@ -213,7 +212,6 @@ export function RestaurantOrdersWorkspace() {
                     </div>
                     <span className={`rounded-full px-2.5 py-1 text-[9px] font-bold ${
                       order.status === "NEW" ? "bg-mint text-forest"
-                        : order.status === "PENDING_PAYMENT" ? "bg-butter text-charcoal"
                           : order.status === "REJECTED" || order.status === "CANCELLED" ? "bg-blush text-red-800"
                             : order.status === "COMPLETED" ? "bg-mist text-muted"
                               : "bg-sky-50 text-sky-800"
@@ -234,12 +232,17 @@ export function RestaurantOrdersWorkspace() {
                     <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
                       <div className="text-[10px]">
                         <strong>Total {formatMoney(order.total)}</strong>
-                        <span className="ml-2 text-muted">{order.paid_at ? `Paid ${formatDateTime(order.paid_at)}` : "Payment pending"}</span>
+                        <span className="ml-2 text-muted">
+                          {order.paid_at
+                            ? `Paid ${formatDateTime(order.paid_at)}`
+                            : order.status === "SERVED"
+                              ? "Guest payment due"
+                              : "Payment after serving"}
+                        </span>
                       </div>
-                      {order.status === "PENDING_PAYMENT" && <span className="text-[9px] text-muted">Waiting for guest payment</span>}
-                      {canEditOrders && Boolean(ORDER_ACTIONS[order.status]?.length) && (
+                      {canEditOrders && Boolean(ORDER_ACTIONS[order.status]?.some((action) => action.status !== "COMPLETED" || Boolean(order.paid_at))) && (
                         <div className="flex flex-wrap gap-2">
-                          {ORDER_ACTIONS[order.status]?.map((action) => (
+                          {ORDER_ACTIONS[order.status]?.filter((action) => action.status !== "COMPLETED" || Boolean(order.paid_at)).map((action) => (
                             <Button
                               key={action.status}
                               type="button"

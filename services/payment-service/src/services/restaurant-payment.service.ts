@@ -20,6 +20,7 @@ type RestaurantOrder = {
   user_id?: string | null;
   total: number | string;
   status: string;
+  paid_at?: string | null;
   items: Array<{ name: string; quantity: number; lineTotal: number }>;
   restaurant_id: string;
   hotel_id: string;
@@ -67,8 +68,8 @@ export class RestaurantPaymentService {
     if (!isStaffRole(role) && order.user_id !== userId) {
       throw new ForbiddenException("Not authorized to pay for this restaurant order");
     }
-    if (order.status !== "PENDING_PAYMENT") {
-      throw new ConflictException("Restaurant order is not eligible for payment");
+    if (order.status !== "SERVED") {
+      throw new ConflictException("Payment is available after the restaurant serves the order");
     }
     const amount = Number(order.total);
     if (!Number.isFinite(amount) || amount <= 0) throw new BadRequestException("Invalid restaurant order total");
@@ -183,7 +184,10 @@ export class RestaurantPaymentService {
     if (Number(order.total) !== Number(payment.amount) || order.order_code !== payment.orderCode) {
       throw new ConflictException("The restaurant order total changed; payment was not finalized");
     }
-    if (order.status === "PENDING_PAYMENT") {
+    if (!["SERVED", "COMPLETED"].includes(order.status) || (order.status === "COMPLETED" && !order.paid_at)) {
+      throw new ConflictException("Payment is only available after the restaurant serves the order");
+    }
+    if (!order.paid_at) {
       try {
         await axios.post(
           `${env.BOOKING_SERVICE_URL}/api/v1/bookings/restaurant-dining/orders/${encodeURIComponent(payment.orderId)}/paid`,
@@ -199,8 +203,6 @@ export class RestaurantPaymentService {
       } catch {
         throw new ServiceUnavailableException("Could not finalize the paid restaurant order");
       }
-    } else if (!["NEW", "ACCEPTED", "PREPARING", "READY", "SERVED", "COMPLETED"].includes(order.status)) {
-      throw new ConflictException("Restaurant order cannot be finalized");
     }
 
     const billNumber = `DINING-${new Date().getFullYear()}-${payment.orderCode.slice(-6)}`;

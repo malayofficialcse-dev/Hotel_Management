@@ -60,7 +60,7 @@ function StripeOrderPayment({
   return (
     <form onSubmit={(event) => void submit(event)} className="mt-4">
       <PaymentElement options={{ layout: "tabs" }} />
-      <Button type="submit" className="mt-5 w-full" loading={processing} disabled={!stripe || !elements}>Pay & place restaurant order</Button>
+      <Button type="submit" className="mt-5 w-full" loading={processing} disabled={!stripe || !elements}>Complete payment</Button>
     </form>
   );
 }
@@ -133,7 +133,7 @@ export function RestaurantOrderCheckout({ orderId }: { orderId: string }) {
         <div className="mt-5">
           <p className="text-[10px] font-bold tracking-[1.4px] text-forest">SECURE RESTAURANT CHECKOUT</p>
           <h1 className="mt-2 text-2xl font-semibold">Pay for your order</h1>
-          <p className="mt-2 text-xs text-muted">Payment is verified by the StayEase payment service before the order enters the restaurant queue.</p>
+          <p className="mt-2 text-xs text-muted">Your order is already with the restaurant. Payment is available after staff marks it served.</p>
         </div>
         {loading && <Surface className="mt-5 p-5 text-sm text-muted">Preparing secure checkout…</Surface>}
         {!loading && order && (
