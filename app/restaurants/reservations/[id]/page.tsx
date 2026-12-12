@@ -148,7 +148,7 @@ export default function DiningReservationDetailsPage() {
   return (
     <>
       <SiteHeader />
-      <main className="mx-auto min-h-[65vh] max-w-[1080px] px-5 py-9">
+      <main className="mx-auto min-h-[65vh] w-full max-w-none px-5 py-9">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <p className="text-[10px] font-bold tracking-[1.4px] text-forest">RESTAURANT RESERVATION</p>

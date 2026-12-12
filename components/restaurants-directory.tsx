@@ -47,7 +47,7 @@ export function RestaurantsDirectory({ initialHotelId = "" }: { initialHotelId?:
     <>
       <SiteHeader active="restaurants" />
       <main className="min-h-[65vh] bg-[#f7f9f8] px-4 py-7 sm:px-6 lg:px-10">
-        <div className="mx-auto max-w-[1200px]">
+        <div className="mx-auto w-full max-w-none">
           <section
             className="relative isolate overflow-hidden rounded-[24px] bg-[#163a32] bg-cover bg-center px-6 py-8 text-white shadow-xl sm:px-10 sm:py-10 lg:px-12"
             style={{
