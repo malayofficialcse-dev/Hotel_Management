@@ -1,39 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { QRCodeSVG } from "qrcode.react";
 import { useEffect, useMemo, useState } from "react";
-import { api, type DiningFloorFeature, type DiningFloorFeatureType, type DiningFloorPlan, type DiningOrder, type DiningReservation, type DiningTable, type Restaurant, type UserSession } from "@/lib/api-client";
+import { api, type DiningFloorFeature, type DiningFloorFeatureType, type DiningFloorPlan, type DiningTable, type Restaurant, type UserSession } from "@/lib/api-client";
 import { canPerform } from "@/lib/rbac";
 import { Button, Surface } from "@/components/ui";
 import { RestaurantFloorPlan } from "@/components/restaurant-floor-plan";
 
-function localDateKey(date: Date) {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-}
-
-function walkInTime() {
-  const date = new Date(Date.now() + 20 * 60_000);
-  date.setMinutes(Math.ceil(date.getMinutes() / 15) * 15, 0, 0);
-  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
-}
-
-function localInstant(date: string, time: string) {
-  const value = new Date(`${date}T${time}:00`);
-  return Number.isFinite(value.getTime()) ? value.toISOString() : "";
-}
-
-function orderActions(status: DiningOrder["status"]): DiningOrder["status"][] {
-  if (status === "NEW") return ["ACCEPTED", "REJECTED"];
-  if (status === "ACCEPTED") return ["PREPARING"];
-  if (status === "PREPARING") return ["READY"];
-  if (status === "READY") return ["COMPLETED"];
-  return [];
-}
-
 type TablePosition = { x: number; y: number };
 type TableDraft = { id: string; table_number: string; capacity: number; shape: DiningTable["shape"] };
-
 const TABLE_LAYOUT_CANDIDATES: TablePosition[] = [10, 22, 34, 46, 58, 70, 82, 94]
   .flatMap((x) => [10, 20, 30, 40, 50, 60, 70, 80, 90].map((y) => ({ x, y })));
 
@@ -87,8 +62,6 @@ export function RestaurantDiningWorkspace() {
   const [restaurant, setRestaurant] = useState<Restaurant | null>(null);
   const [floorPlan, setFloorPlan] = useState<DiningFloorPlan | null>(null);
   const [tables, setTables] = useState<DiningTable[]>([]);
-  const [reservations, setReservations] = useState<DiningReservation[]>([]);
-  const [orders, setOrders] = useState<DiningOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -98,21 +71,6 @@ export function RestaurantDiningWorkspace() {
   const [shape, setShape] = useState<"ROUND" | "SQUARE">("ROUND");
   const [savingFloorPlan, setSavingFloorPlan] = useState(false);
   const [tableDraft, setTableDraft] = useState<TableDraft | null>(null);
-  const [walkInDate, setWalkInDate] = useState("");
-  const [walkInTimeText, setWalkInTimeText] = useState("");
-  const [walkInParty, setWalkInParty] = useState(2);
-  const [walkInTableId, setWalkInTableId] = useState("");
-  const [walkInName, setWalkInName] = useState("");
-  const [walkInPhone, setWalkInPhone] = useState("");
-  const [walkInEmail, setWalkInEmail] = useState("");
-  const [walkInAvailable, setWalkInAvailable] = useState<DiningTable[]>([]);
-  const [walkInAvailabilityRows, setWalkInAvailabilityRows] = useState<DiningTable[]>([]);
-  const [walkInQr, setWalkInQr] = useState("");
-  const [qrInput, setQrInput] = useState("");
-  const [checkedIn, setCheckedIn] = useState<DiningReservation | null>(null);
-  const [orderReservationId, setOrderReservationId] = useState("");
-  const [orderCart, setOrderCart] = useState<Record<string, Record<string, number>>>({});
-  const [today, setToday] = useState("");
   const canEdit = canPerform(user, "restaurants", "edit");
 
   async function loadDiningTables(nextRestaurantId: string) {
@@ -137,20 +95,11 @@ export function RestaurantDiningWorkspace() {
 
   async function refresh(nextRestaurantId = restaurantId) {
     if (!nextRestaurantId) return;
-    const [tableRows, overview] = await Promise.all([
-      loadDiningTables(nextRestaurantId),
-      api.getAdminDiningOverview(nextRestaurantId),
-    ]);
+    const tableRows = await loadDiningTables(nextRestaurantId);
     setTables(tableRows);
-    setReservations(overview.reservations);
-    setOrders(overview.orders);
   }
 
   useEffect(() => {
-    const localToday = localDateKey(new Date());
-    setToday(localToday);
-    setWalkInDate(localToday);
-    setWalkInTimeText(walkInTime());
     setUser(api.getUser());
     let active = true;
     api.getAdminRestaurants().then((rows) => {
@@ -168,8 +117,6 @@ export function RestaurantDiningWorkspace() {
       setRestaurant(null);
       setFloorPlan(null);
       setTables([]);
-      setReservations([]);
-      setOrders([]);
       return;
     }
     let active = true;
@@ -179,74 +126,19 @@ export function RestaurantDiningWorkspace() {
     Promise.all([
       api.getRestaurantById(restaurantId),
       loadDiningTables(restaurantId),
-      api.getAdminDiningOverview(restaurantId),
       api.getDiningFloorPlan(restaurantId),
-    ]).then(([record, tableRows, overview, plan]) => {
+    ]).then(([record, tableRows, plan]) => {
       if (!active) return;
       setRestaurant(record);
       setFloorPlan(plan);
       setTables(tableRows);
-      setReservations(overview.reservations);
-      setOrders(overview.orders);
     }).catch((cause: unknown) => {
       if (active) setError(cause instanceof Error ? cause.message : "Could not load restaurant dining records.");
     }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [restaurantId]);
 
-  useEffect(() => {
-    if (!restaurant || !walkInDate || !walkInTimeText) return;
-    const startsAt = localInstant(walkInDate, walkInTimeText);
-    if (!startsAt) return;
-    let active = true;
-    let inFlight = false;
-    let hasLoadedAvailability = false;
-    const refreshLiveDining = async () => {
-      if (!active || inFlight || document.visibilityState === "hidden") return;
-      inFlight = true;
-      try {
-        const [rows, overview] = await Promise.all([
-          api.getDiningTables(restaurant._id, startsAt, 90, 1),
-          api.getAdminDiningOverview(restaurant._id),
-        ]);
-        if (!active) return;
-        hasLoadedAvailability = true;
-        const available = rows.filter((table) => table.available && table.capacity >= walkInParty);
-        setWalkInAvailabilityRows(rows);
-        setWalkInAvailable(available);
-        setWalkInTableId((current) => available.some((table) => table.id === current) ? current : available[0]?.id || "");
-        const availability = new Map(rows.map((table) => [table.id, table.available]));
-        setTables((current) => current.map((table) => ({
-          ...table,
-          available: availability.get(table.id),
-        })));
-        setReservations(overview.reservations);
-        setOrders(overview.orders);
-      } catch (cause) {
-        if (active && !hasLoadedAvailability) {
-          setError(cause instanceof Error ? cause.message : "Could not refresh live table availability.");
-        }
-      } finally {
-        inFlight = false;
-      }
-    };
-    void refreshLiveDining();
-    const interval = window.setInterval(() => void refreshLiveDining(), 3000);
-    window.addEventListener("focus", refreshLiveDining);
-    document.addEventListener("visibilitychange", refreshLiveDining);
-    return () => {
-      active = false;
-      window.clearInterval(interval);
-      window.removeEventListener("focus", refreshLiveDining);
-      document.removeEventListener("visibilitychange", refreshLiveDining);
-    };
-  }, [restaurant, walkInDate, walkInTimeText, walkInParty]);
-
   const activeTables = useMemo(() => tables.filter((table) => table.active), [tables]);
-  const liveTables = useMemo(() => {
-    const availability = new Map(walkInAvailabilityRows.map((table) => [table.id, table.available]));
-    return activeTables.map((table) => ({ ...table, available: availability.get(table.id) ?? table.available }));
-  }, [activeTables, walkInAvailabilityRows]);
 
   async function persistFloorPlan(nextPlan: DiningFloorPlan) {
     if (!restaurant) return;
@@ -416,93 +308,10 @@ export function RestaurantDiningWorkspace() {
     }
   }
 
-  async function createWalkIn(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!restaurant || !walkInTableId) return;
-    setBusy("walk-in");
-    setError("");
-    setNotice("");
-    setWalkInQr("");
-    try {
-      const result = await api.createDiningWalkIn({
-        restaurantName: restaurant.name,
-        tableId: walkInTableId,
-        startsAt: localInstant(walkInDate, walkInTimeText),
-        durationMinutes: 90,
-        partySize: walkInParty,
-        guestName: walkInName,
-        guestEmail: walkInEmail,
-        guestPhone: walkInPhone,
-      });
-      setWalkInQr(result.qrToken);
-      setNotice(`${result.reservation.reservation_code} confirmed for table ${result.reservation.table_number}.`);
-      setWalkInName("");
-      setWalkInPhone("");
-      setWalkInEmail("");
-      await refresh(restaurant._id);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not create walk-in reservation.");
-    } finally {
-      setBusy("");
-    }
-  }
-
-  async function verifyQr(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setBusy("check-in");
-    setError("");
-    setCheckedIn(null);
-    try {
-      const record = await api.verifyDiningQr(qrInput.trim());
-      setCheckedIn(record);
-      setQrInput("");
-      if (restaurant) await refresh(restaurant._id);
-      setNotice(`${record.guest_name} checked in at table ${record.table_number}.`);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not check in this restaurant pass.");
-    } finally {
-      setBusy("");
-    }
-  }
-
-  async function advanceOrder(order: DiningOrder, status: DiningOrder["status"]) {
-    setBusy(order.id);
-    setError("");
-    try {
-      await api.updateDiningOrderStatus(order.id, status);
-      if (restaurant) await refresh(restaurant._id);
-      setNotice(`${order.order_code} moved to ${status.toLowerCase().replaceAll("_", " ")}.`);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not update order status.");
-    } finally {
-      setBusy("");
-    }
-  }
-
-  async function submitStaffOrder(reservation: DiningReservation) {
-    const items = Object.entries(orderCart[reservation.id] || {})
-      .filter(([, quantity]) => quantity > 0)
-      .map(([menuItemId, quantity]) => ({ menuItemId, quantity }));
-    if (!items.length) return;
-    setBusy(`order-${reservation.id}`);
-    setError("");
-    try {
-      const order = await api.createAdminDiningOrder(reservation.id, items);
-      setOrderReservationId("");
-      setOrderCart((current) => ({ ...current, [reservation.id]: {} }));
-      setNotice(`${order.order_code} created. Continue to payment before sending it to the kitchen.`);
-      await refresh(reservation.restaurant_id);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not create this restaurant order.");
-    } finally {
-      setBusy("");
-    }
-  }
-
   return (
     <div className="space-y-5">
       <header className="flex flex-wrap items-end justify-between gap-3">
-        <div><p className="text-[10px] font-bold tracking-[1.4px] text-forest">RESTAURANT OPERATIONS</p><h1 className="mt-1 text-xl font-bold">Tables, reservations & orders</h1><p className="mt-1 text-xs text-muted">Configure the floor plan, book walk-ins, check in QR passes, and manage paid orders.</p></div>
+        <div><p className="text-[10px] font-bold tracking-[1.4px] text-forest">RESTAURANT OPERATIONS</p><h1 className="mt-1 text-xl font-bold">Restaurant table setup</h1><p className="mt-1 text-xs text-muted">Create tables and arrange the restaurant floor plan.</p></div>
         <Link href="/admin/restaurants" className="text-xs font-semibold text-forest underline">Restaurant menu & details</Link>
       </header>
 
@@ -522,12 +331,11 @@ export function RestaurantDiningWorkspace() {
           <div className="grid gap-5 xl:grid-cols-[minmax(0,1.3fr)_minmax(320px,0.7fr)]">
             <Surface className="p-5">
               <div className="flex flex-wrap items-start justify-between gap-3">
-                <div><h2 className="text-sm font-semibold">{restaurant.name} · Floor plan</h2><p className="mt-1 text-[10px] text-muted">{activeTables.length} active tables · Live availability follows the walk-in date and time.</p></div>
-                <div className="flex gap-3 text-[9px] text-muted"><span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-forest" />Available</span><span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-gray-300" />Occupied/held</span></div>
+                <div><h2 className="text-sm font-semibold">{restaurant.name} · Floor plan</h2><p className="mt-1 text-[10px] text-muted">{activeTables.length} active tables · Drag tables and room features to arrange the space.</p></div>
               </div>
               {floorPlan ? (
                 <div className="mt-4">
-                  <RestaurantFloorPlan plan={floorPlan} tables={liveTables} selectedTableId={tableDraft?.id} editable={canEdit} onSelectTable={selectDiningTable} onMoveTable={moveDiningTable} onMoveFeatures={moveFloorFeatures} onMoveWalkway={moveWalkwayEndpoint} />
+                  <RestaurantFloorPlan plan={floorPlan} tables={activeTables} selectedTableId={tableDraft?.id} editable={canEdit} onSelectTable={selectDiningTable} onMoveTable={moveDiningTable} onMoveFeatures={moveFloorFeatures} onMoveWalkway={moveWalkwayEndpoint} />
                   {!activeTables.length && <p className="mt-2 text-[10px] text-muted">Add tables to complete the seating plan. Drag tables or room features to arrange the space.</p>}
                 </div>
               ) : <div className="mt-4 grid h-[360px] place-items-center rounded-xl border border-line bg-mist text-xs text-muted">Loading restaurant floor plan…</div>}
@@ -632,87 +440,9 @@ export function RestaurantDiningWorkspace() {
                 </fieldset>
               </form>
 
-              <div className="mt-5 border-t border-line pt-4">
-                <h3 className="text-xs font-semibold">Create a walk-in reservation</h3>
-                <p className="mt-1 text-[9px] leading-4 text-muted">Pick an available table, then show or print the QR pass for the guest.</p>
-                <form onSubmit={(event) => void createWalkIn(event)} className="mt-3 space-y-2.5">
-                  <fieldset disabled={!canEdit || Boolean(busy)} className="space-y-2.5 disabled:opacity-60">
-                    <div className="grid grid-cols-2 gap-2">
-                      <label className="text-[10px] font-medium">Date<input required type="date" min={today} value={walkInDate} onChange={(event) => setWalkInDate(event.target.value)} className="mt-1 h-9 w-full rounded-lg border border-line bg-white px-2 text-xs" /></label>
-                      <label className="text-[10px] font-medium">Time<input required type="time" value={walkInTimeText} onChange={(event) => setWalkInTimeText(event.target.value)} className="mt-1 h-9 w-full rounded-lg border border-line bg-white px-2 text-xs" /></label>
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <label className="text-[10px] font-medium">Party size<select value={walkInParty} onChange={(event) => setWalkInParty(Number(event.target.value))} className="mt-1 h-9 w-full rounded-lg border border-line bg-white px-2 text-xs">{Array.from({ length: 12 }, (_, index) => index + 1).map((count) => <option key={count} value={count}>{count}</option>)}</select></label>
-                      <label className="text-[10px] font-medium">Available table<select required value={walkInTableId} onChange={(event) => setWalkInTableId(event.target.value)} className="mt-1 h-9 w-full rounded-lg border border-line bg-white px-2 text-xs"><option value="">Select</option>{walkInAvailable.map((table) => <option key={table.id} value={table.id}>{table.table_number} · {table.capacity} seats</option>)}</select></label>
-                    </div>
-                    <label className="block text-[10px] font-medium">Guest name<input required value={walkInName} onChange={(event) => setWalkInName(event.target.value)} className="mt-1 h-9 w-full rounded-lg border border-line bg-white px-2 text-xs" /></label>
-                    <div className="grid grid-cols-2 gap-2">
-                      <label className="text-[10px] font-medium">Phone<input required type="tel" value={walkInPhone} onChange={(event) => setWalkInPhone(event.target.value)} className="mt-1 h-9 w-full rounded-lg border border-line bg-white px-2 text-xs" /></label>
-                      <label className="text-[10px] font-medium">Email (optional)<input type="email" value={walkInEmail} onChange={(event) => setWalkInEmail(event.target.value)} className="mt-1 h-9 w-full rounded-lg border border-line bg-white px-2 text-xs" /></label>
-                    </div>
-                    <Button type="submit" variant="outline" className="w-full" loading={busy === "walk-in"} disabled={!walkInTableId}>Confirm walk-in</Button>
-                  </fieldset>
-                </form>
-                {walkInQr && <div className="mt-4 rounded-lg border border-line p-4 text-center"><p className="mb-3 text-[10px] font-semibold text-forest">Guest check-in QR pass</p><div className="inline-flex bg-white p-2"><QRCodeSVG value={walkInQr} size={180} level="Q" includeMargin /></div><button type="button" onClick={() => window.print()} className="mt-3 block w-full text-[10px] font-semibold text-forest underline">Print QR pass</button></div>}
-              </div>
             </Surface>
           </div>
 
-          <div className="grid gap-5 xl:grid-cols-2">
-            <Surface className="p-5">
-              <div className="flex items-start justify-between gap-3"><div><h2 className="text-sm font-semibold">QR check-in</h2><p className="mt-1 text-[10px] text-muted">Use a QR scanner keyboard or paste the pass token.</p></div><span className="rounded-full bg-mint px-2.5 py-1 text-[9px] font-bold text-forest">{reservations.filter((item) => item.status === "CHECKED_IN").length} checked in</span></div>
-              <form onSubmit={(event) => void verifyQr(event)} className="mt-3 space-y-2">
-                <textarea required value={qrInput} onChange={(event) => setQrInput(event.target.value)} rows={3} placeholder="Scan or paste restaurant QR token" className="w-full rounded-lg border border-line bg-white p-3 font-mono text-[10px]" />
-                <Button type="submit" loading={busy === "check-in"} disabled={!canEdit || !qrInput.trim()} className="w-full">Verify pass & check in</Button>
-              </form>
-              {checkedIn && <div className="mt-3 rounded-lg bg-mint p-3 text-[10px] text-forest"><strong>{checkedIn.guest_name}</strong> · table {checkedIn.table_number} · {checkedIn.party_size} guests<br />Checked in at {new Date(checkedIn.checked_in_at || Date.now()).toLocaleTimeString("en-IN")}.</div>}
-            </Surface>
-
-            <Surface className="p-5">
-              <div className="flex items-center justify-between gap-3"><div><h2 className="text-sm font-semibold">Restaurant reservations</h2><p className="mt-1 text-[10px] text-muted">Instantly confirmed reservations for this restaurant.</p></div><span className="text-[10px] text-muted">{reservations.length} total</span></div>
-              <div className="mt-3 max-h-[330px] space-y-2 overflow-auto">
-                {reservations.length ? reservations.map((reservation) => (
-                  <article key={reservation.id} className="rounded-lg border border-line p-3">
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div><p className="text-[11px] font-semibold">{reservation.guest_name} · Table {reservation.table_number}</p><p className="mt-1 text-[9px] text-muted">{reservation.reservation_code} · {new Date(reservation.starts_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })} · {reservation.party_size} guests · {reservation.guest_type.toLowerCase()}</p></div>
-                      <span className="rounded-full bg-mist px-2 py-1 text-[8px] font-bold">{reservation.status.replaceAll("_", " ")}</span>
-                    </div>
-                    {reservation.status === "CHECKED_IN" && canEdit && (
-                      <div className="mt-3">
-                        <button type="button" onClick={() => setOrderReservationId((current) => current === reservation.id ? "" : reservation.id)} className="text-[10px] font-semibold text-forest underline">{orderReservationId === reservation.id ? "Close order form" : "Create guest order"}</button>
-                        {orderReservationId === reservation.id && (
-                          <div className="mt-2 space-y-2">
-                            {restaurant.menuItems.filter((item) => item.isAvailable && item._id).map((item) => (
-                              <label key={item._id} className="flex items-center justify-between gap-2 text-[9px]">
-                                <span>{item.name} · ₹{item.price.toLocaleString("en-IN")}</span>
-                                <input type="number" min={0} max={20} value={orderCart[reservation.id]?.[item._id!] || 0} onChange={(event) => setOrderCart((current) => ({ ...current, [reservation.id]: { ...(current[reservation.id] || {}), [item._id!]: Number(event.target.value) } }))} className="h-7 w-14 rounded border border-line px-2 text-xs" />
-                              </label>
-                            ))}
-                            <Button type="button" variant="outline" className="w-full" loading={busy === `order-${reservation.id}`} disabled={!Object.values(orderCart[reservation.id] || {}).some((quantity) => quantity > 0)} onClick={() => void submitStaffOrder(reservation)}>Create order</Button>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </article>
-                )) : <p className="py-5 text-center text-[10px] text-muted">No restaurant reservations yet.</p>}
-              </div>
-            </Surface>
-          </div>
-
-          <Surface className="p-5">
-            <div className="flex items-center justify-between gap-3"><div><h2 className="text-sm font-semibold">Kitchen order queue</h2><p className="mt-1 text-[10px] text-muted">Orders remain out of the kitchen queue until payment is confirmed.</p></div><span className="text-[10px] text-muted">{orders.length} orders</span></div>
-            <div className="mt-3 space-y-2">
-              {orders.length ? orders.map((order) => (
-                <article key={order.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line p-3">
-                  <div><p className="text-[11px] font-semibold">{order.order_code} · {order.status.replaceAll("_", " ")}</p><p className="mt-1 text-[9px] text-muted">{order.items.map((item) => `${item.quantity}× ${item.name}`).join(" · ")} · ₹{Number(order.total).toLocaleString("en-IN")}</p></div>
-                  <div className="flex flex-wrap gap-2">
-                    {order.status === "PENDING_PAYMENT" && <Link href={`/booking/payment?restaurantOrder=${encodeURIComponent(order.id)}`} className="rounded-lg border border-forest px-3 py-1.5 text-[9px] font-semibold text-forest">Collect payment</Link>}
-                    {orderActions(order.status).map((status) => <Button key={status} type="button" variant="outline" className="min-h-8 px-3 text-[9px]" loading={busy === order.id} disabled={!canEdit} onClick={() => void advanceOrder(order, status)}>{status === "REJECTED" ? "Reject" : status.replaceAll("_", " ")}</Button>)}
-                  </div>
-                </article>
-              )) : <p className="py-5 text-center text-[10px] text-muted">No orders have been placed.</p>}
-            </div>
-          </Surface>
         </>
       )}
     </div>

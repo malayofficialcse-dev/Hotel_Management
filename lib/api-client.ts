@@ -557,6 +557,7 @@ export interface DiningReservation {
   ends_at: string;
   status: "CONFIRMED" | "CHECKED_IN" | "CANCELLED" | "COMPLETED";
   checked_in_at?: string | null;
+  checked_out_at?: string | null;
   table_number: string;
   capacity: number;
   shape: "ROUND" | "SQUARE";
@@ -1463,6 +1464,22 @@ export const api = {
     return bookingRequest<DiningReservation>("/bookings/restaurant-dining/admin/verify-qr", {
       method: "POST",
       body: JSON.stringify({ token }),
+    });
+  },
+  lookupAdminDiningReservation(reference: string) {
+    return bookingRequest<DiningReservation>("/bookings/restaurant-dining/admin/reservations/lookup", {
+      method: "POST",
+      body: JSON.stringify({ reference }),
+    });
+  },
+  checkInAdminDiningReservation(id: string) {
+    return bookingRequest<DiningReservation>(`/bookings/restaurant-dining/admin/reservations/${encodeURIComponent(id)}/check-in`, {
+      method: "POST",
+    });
+  },
+  checkOutAdminDiningReservation(id: string) {
+    return bookingRequest<DiningReservation>(`/bookings/restaurant-dining/admin/reservations/${encodeURIComponent(id)}/check-out`, {
+      method: "POST",
     });
   },
   updateDiningOrderStatus(id: string, status: DiningOrder["status"]) {

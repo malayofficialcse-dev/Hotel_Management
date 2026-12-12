@@ -132,12 +132,16 @@ CREATE TABLE IF NOT EXISTS restaurant_dining_reservations (
     ends_at TIMESTAMPTZ NOT NULL,
     status VARCHAR(24) NOT NULL DEFAULT 'CONFIRMED',
     checked_in_at TIMESTAMPTZ,
+    checked_out_at TIMESTAMPTZ,
     qr_nonce UUID NOT NULL,
     note VARCHAR(500) NOT NULL DEFAULT '',
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CHECK (ends_at > starts_at)
 );
+
+ALTER TABLE restaurant_dining_reservations
+    ADD COLUMN IF NOT EXISTS checked_out_at TIMESTAMPTZ;
 
 CREATE INDEX IF NOT EXISTS idx_restaurant_dining_reservations_user
     ON restaurant_dining_reservations (user_id, starts_at DESC);

@@ -16,13 +16,35 @@ export default function MyDiningReservationsPage() {
   const [hotelError, setHotelError] = useState("");
 
   useEffect(() => {
-    api.getMyDiningReservations()
-      .then(setReservations)
-      .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : "Could not load dining reservations."))
-      .finally(() => setLoading(false));
+    let active = true;
+    let inFlight = false;
+    const refreshReservations = async () => {
+      if (inFlight) return;
+      inFlight = true;
+      try {
+        const rows = await api.getMyDiningReservations();
+        if (active) {
+          setReservations(rows);
+          setError("");
+        }
+      } catch (cause) {
+        if (active) setError(cause instanceof Error ? cause.message : "Could not load dining reservations.");
+      } finally {
+        if (active) setLoading(false);
+        inFlight = false;
+      }
+    };
+    void refreshReservations();
+    const interval = window.setInterval(() => void refreshReservations(), 15_000);
+    window.addEventListener("focus", refreshReservations);
     api.getHotels()
-      .then(setHotels)
-      .catch((cause: unknown) => setHotelError(cause instanceof Error ? cause.message : "Could not load hotel details."));
+      .then((rows) => { if (active) setHotels(rows); })
+      .catch((cause: unknown) => { if (active) setHotelError(cause instanceof Error ? cause.message : "Could not load hotel details."); });
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+      window.removeEventListener("focus", refreshReservations);
+    };
   }, []);
 
   return (
@@ -52,6 +74,16 @@ export default function MyDiningReservationsPage() {
                   {" · "}{new Date(reservation.starts_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}
                   {" · "}{reservation.party_size} guests · {reservation.reservation_code}
                 </p>
+                {reservation.checked_in_at && (
+                  <p className="mt-1 text-[10px] font-semibold text-forest">
+                    Checked in {new Date(reservation.checked_in_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}
+                  </p>
+                )}
+                {reservation.checked_out_at && (
+                  <p className="mt-1 text-[10px] font-semibold text-forest">
+                    Checked out {new Date(reservation.checked_out_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}
+                  </p>
+                )}
               </div>
               <div className="flex items-center gap-3">
                 <span className={`rounded-full px-2.5 py-1 text-[9px] font-bold ${reservation.status === "CHECKED_IN" ? "bg-mint text-forest" : "bg-butter text-charcoal"}`}>{reservation.status.replaceAll("_", " ")}</span>

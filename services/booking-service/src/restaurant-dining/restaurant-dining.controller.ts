@@ -232,6 +232,42 @@ export class RestaurantDiningController {
   }
 
   @UseGuards(AuthGuard, BookingPermissionGuard)
+  @RequireBookingPermission("restaurants", "view")
+  @Post("api/v1/bookings/restaurant-dining/admin/reservations/lookup")
+  @HttpCode(HttpStatus.OK)
+  async lookupAdminReservation(@Body() body: unknown, @Req() request: AuthenticatedRequest) {
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      throw new BadRequestException("A reservation code or ID is required");
+    }
+    return success(await this.dining.lookupAdminReservation(
+      (body as Record<string, unknown>).reference,
+      userFrom(request),
+    ));
+  }
+
+  @UseGuards(AuthGuard, BookingPermissionGuard)
+  @RequireBookingPermission("restaurants", "edit")
+  @Post("api/v1/bookings/restaurant-dining/admin/reservations/:id/check-in")
+  @HttpCode(HttpStatus.OK)
+  async checkInAdminReservation(@Param("id") id: string, @Req() request: AuthenticatedRequest) {
+    return success(await this.dining.checkInAdminReservation(
+      validId(id, "reservation ID"),
+      userFrom(request),
+    ));
+  }
+
+  @UseGuards(AuthGuard, BookingPermissionGuard)
+  @RequireBookingPermission("restaurants", "edit")
+  @Post("api/v1/bookings/restaurant-dining/admin/reservations/:id/check-out")
+  @HttpCode(HttpStatus.OK)
+  async checkOutReservation(@Param("id") id: string, @Req() request: AuthenticatedRequest) {
+    return success(await this.dining.checkOutReservation(
+      validId(id, "reservation ID"),
+      userFrom(request),
+    ));
+  }
+
+  @UseGuards(AuthGuard, BookingPermissionGuard)
   @RequireBookingPermission("restaurants", "edit")
   @Patch("api/v1/bookings/restaurant-dining/admin/orders/:id/status")
   async updateOrderStatus(

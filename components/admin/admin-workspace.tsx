@@ -17,6 +17,7 @@ import { RolesWorkspace } from "./roles-workspace";
 import { GuestRequestsWorkspace } from "./guest-requests-workspace";
 import { RestaurantsWorkspace } from "./restaurants-workspace";
 import { RestaurantDiningWorkspace } from "./restaurant-dining-workspace";
+import { RestaurantFrontDeskWorkspace } from "./restaurant-front-desk-workspace";
 import { ADMIN_MODULES, canPerform, getEffectivePermissions, type AdminModule } from "@/lib/rbac";
 import {
   sectionTabs,
@@ -741,7 +742,7 @@ export function AdminWorkspace({ section }: { section: AdminSection }) {
     ? "housekeeping"
     : isHrSection
       ? "employees"
-      : section === "restaurant-dining"
+      : section === "restaurant-dining" || section === "restaurant-front-desk"
         ? "restaurants"
         : section) as AdminModule] || {
     view: false,
@@ -849,6 +850,7 @@ export function AdminWorkspace({ section }: { section: AdminSection }) {
 
   if (section === "restaurants") return <RestaurantsWorkspace />;
   if (section === "restaurant-dining") return <RestaurantDiningWorkspace />;
+  if (section === "restaurant-front-desk") return <RestaurantFrontDeskWorkspace />;
 
   if (section === "settings") {
     return (

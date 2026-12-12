@@ -9,6 +9,7 @@ import {
 } from "@nestjs/common";
 import axios from "axios";
 import { randomUUID, timingSafeEqual } from "node:crypto";
+import type { QueryResultRow } from "pg";
 import { AuthenticatedUser } from "../auth/auth.service";
 import { DatabaseService } from "../database/database.service";
 import { BookingService } from "../booking/booking.service";
@@ -479,6 +480,24 @@ export class RestaurantDiningService {
     return result.rows[0];
   }
 
+  private async getReservationByReference(reference: string, user: AuthenticatedUser) {
+    this.assertRestaurantView(user);
+    if (!isSystemAdmin(user.role) && !user.hotelId) {
+      throw new ForbiddenException("Hotel assignment required");
+    }
+    const result = await this.database.query(
+      `SELECT r.*, t.table_number, t.capacity, t.shape, t.layout_x, t.layout_y
+       FROM restaurant_dining_reservations r
+       JOIN restaurant_dining_tables t ON t.id = r.table_id
+       WHERE (UPPER(r.reservation_code) = UPPER($1) OR r.id::text = $1)
+         AND ($2::text IS NULL OR r.hotel_id = $2)
+       LIMIT 1`,
+      [reference, isSystemAdmin(user.role) ? null : user.hotelId],
+    );
+    if (!result.rows[0]) throw new NotFoundException("Restaurant reservation not found");
+    return result.rows[0];
+  }
+
   async listMyReservations(userId: string) {
     const result = await this.database.query(
       `SELECT r.*, t.table_number, t.capacity, t.shape, t.layout_x, t.layout_y
@@ -509,16 +528,21 @@ export class RestaurantDiningService {
     return { reservation, token: this.qrToken(reservation) };
   }
 
-  async checkInByQr(token: string, user: AuthenticatedUser) {
-    let claims;
-    try {
-      claims = verifyRestaurantQr(this.qrSecret, token);
-    } catch (error) {
-      throw new BadRequestException(error instanceof Error ? error.message : "Invalid restaurant QR pass");
-    }
-    const reservation = await this.getReservationById(claims.sub);
+  async lookupAdminReservation(reference: unknown, user: AuthenticatedUser) {
+    const normalizedReference = requiredText(reference, "Reservation code or ID", 80);
+    const reservation = await this.getReservationByReference(normalizedReference, user);
     this.assertStaffHotel(user, reservation.hotel_id);
-    if (claims.hotelId !== reservation.hotel_id || claims.nonce !== reservation.qr_nonce) {
+    return reservation;
+  }
+
+  private async checkInReservation(
+    reservation: QueryResultRow,
+    user: AuthenticatedUser,
+    nonce: string,
+  ) {
+    this.assertRestaurantView(user);
+    this.assertStaffHotel(user, reservation.hotel_id);
+    if (nonce !== reservation.qr_nonce) {
       throw new BadRequestException("Restaurant QR pass does not match this reservation");
     }
     const now = Date.now();
@@ -535,12 +559,49 @@ export class RestaurantDiningService {
     }
     const result = await this.database.query(
       `UPDATE restaurant_dining_reservations
-       SET status = 'CHECKED_IN', checked_in_at = NOW(), updated_at = NOW()
+       SET status = 'CHECKED_IN', checked_in_at = NOW(), checked_out_at = NULL, updated_at = NOW()
        WHERE id = $1 AND status = 'CONFIRMED' AND qr_nonce = $2
-       RETURNING *`,
-      [reservation.id, claims.nonce],
+       RETURNING id`,
+      [reservation.id, nonce],
     );
     if (!result.rows[0]) throw new ConflictException("Reservation was already checked in or changed");
+    return this.getReservationById(result.rows[0].id);
+  }
+
+  async checkInAdminReservation(id: string, user: AuthenticatedUser) {
+    const reservation = await this.getReservationById(id);
+    return this.checkInReservation(reservation, user, reservation.qr_nonce);
+  }
+
+  async checkInByQr(token: string, user: AuthenticatedUser) {
+    let claims;
+    try {
+      claims = verifyRestaurantQr(this.qrSecret, token);
+    } catch (error) {
+      throw new BadRequestException(error instanceof Error ? error.message : "Invalid restaurant QR pass");
+    }
+    const reservation = await this.getReservationById(claims.sub);
+    if (claims.hotelId !== reservation.hotel_id) {
+      throw new BadRequestException("Restaurant QR pass does not match this reservation");
+    }
+    return this.checkInReservation(reservation, user, claims.nonce);
+  }
+
+  async checkOutReservation(id: string, user: AuthenticatedUser) {
+    const reservation = await this.getReservationById(id);
+    this.assertRestaurantView(user);
+    this.assertStaffHotel(user, reservation.hotel_id);
+    if (reservation.status !== "CHECKED_IN") {
+      throw new ConflictException("Only a checked-in reservation can be checked out");
+    }
+    const result = await this.database.query(
+      `UPDATE restaurant_dining_reservations
+       SET status = 'COMPLETED', checked_out_at = NOW(), updated_at = NOW()
+       WHERE id = $1 AND status = 'CHECKED_IN'
+       RETURNING id`,
+      [reservation.id],
+    );
+    if (!result.rows[0]) throw new ConflictException("Reservation was already checked out or changed");
     return this.getReservationById(result.rows[0].id);
   }
 

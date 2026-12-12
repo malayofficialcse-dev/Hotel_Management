@@ -30,24 +30,24 @@ export default function DiningReservationDetailsPage() {
   const [paidOrder, setPaidOrder] = useState("");
 
   async function loadReservation() {
-    const pass = await api.getDiningReservationQr(reservationId);
-    setReservation(pass.reservation);
-    setQrToken(pass.token);
-    if (!restaurant || restaurant._id !== pass.reservation.restaurant_id) {
-      setRestaurant(await api.getRestaurantById(pass.reservation.restaurant_id));
+    const record = await api.getDiningReservation(reservationId);
+    setReservation(record);
+    setQrToken("");
+    if (record.status === "CONFIRMED") {
+      const pass = await api.getDiningReservationQr(reservationId);
+      setQrToken(pass.token);
     }
+    return record;
   }
 
   useEffect(() => {
     setPaidOrder(new URLSearchParams(window.location.search).get("paid") || "");
     let active = true;
-    api.getDiningReservationQr(reservationId).then(async (pass) => {
+    loadReservation().then(async (record) => {
       if (!active) return;
-      setReservation(pass.reservation);
-      setQrToken(pass.token);
       const [restaurantResult, hotelResult] = await Promise.allSettled([
-        api.getRestaurantById(pass.reservation.restaurant_id),
-        api.getHotel(pass.reservation.hotel_id),
+        api.getRestaurantById(record.restaurant_id),
+        api.getHotel(record.hotel_id),
       ]);
       if (!active) return;
       if (restaurantResult.status === "fulfilled") setRestaurant(restaurantResult.value);
@@ -70,9 +70,11 @@ export default function DiningReservationDetailsPage() {
   }, [reservation, restaurant]);
 
   useEffect(() => {
-    if (!reservationId || reservation?.status === "CHECKED_IN") return;
+    if (!reservationId || reservation?.status === "COMPLETED" || reservation?.status === "CANCELLED") return;
     const timer = window.setInterval(() => {
-      void loadReservation().catch(() => undefined);
+      void loadReservation().catch((cause: unknown) => {
+        setError(cause instanceof Error ? cause.message : "Could not refresh this restaurant reservation.");
+      });
     }, 15_000);
     return () => window.clearInterval(timer);
   }, [reservationId, reservation?.status]);
@@ -132,6 +134,12 @@ export default function DiningReservationDetailsPage() {
                   <div><p className="text-[9px] font-bold tracking-wider text-muted">BOOKING TIME</p><p className="mt-1 text-sm font-semibold">{formatDateTime(reservation.starts_at)} – {formatDateTime(reservation.ends_at)}</p></div>
                   <div><p className="text-[9px] font-bold tracking-wider text-muted">PARTY</p><p className="mt-1 text-sm font-semibold">{reservation.party_size} guests</p></div>
                 </div>
+                {(reservation.checked_in_at || reservation.checked_out_at) && (
+                  <div className="mt-4 grid gap-3 border-t border-line pt-4 sm:grid-cols-2">
+                    {reservation.checked_in_at && <div><p className="text-[9px] font-bold tracking-wider text-muted">CHECKED IN</p><p className="mt-1 text-xs font-semibold">{formatDateTime(reservation.checked_in_at)}</p></div>}
+                    {reservation.checked_out_at && <div><p className="text-[9px] font-bold tracking-wider text-muted">CHECKED OUT</p><p className="mt-1 text-xs font-semibold">{formatDateTime(reservation.checked_out_at)}</p></div>}
+                  </div>
+                )}
                 {paidOrder && <p role="status" className="mt-4 rounded-lg bg-mint p-3 text-xs font-semibold text-forest">Payment complete for order {paidOrder}.</p>}
               </Surface>
 
@@ -206,8 +214,16 @@ export default function DiningReservationDetailsPage() {
                   </div>
                   <p className="mt-3 text-[10px] leading-4 text-muted">Show this QR pass to restaurant staff or their scanner at the entrance. It is valid for this reservation and does not contain your contact details.</p>
                 </>
+              ) : reservation.status === "CHECKED_IN" ? (
+                <div className="mt-5 rounded-xl bg-mint p-5 text-sm font-semibold text-forest">
+                  ✓ Checked in{reservation.checked_in_at ? ` at ${new Date(reservation.checked_in_at).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}` : ""}
+                </div>
+              ) : reservation.status === "COMPLETED" ? (
+                <div className="mt-5 rounded-xl bg-mint p-5 text-sm font-semibold text-forest">
+                  ✓ Checked out{reservation.checked_out_at ? ` at ${new Date(reservation.checked_out_at).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}` : ""}
+                </div>
               ) : (
-                <div className="mt-5 rounded-xl bg-mint p-5 text-sm font-semibold text-forest">✓ Checked in{reservation.checked_in_at ? ` at ${new Date(reservation.checked_in_at).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}` : ""}</div>
+                <div className="mt-5 rounded-xl bg-mist p-5 text-sm font-semibold text-muted">{reservation.status.replaceAll("_", " ")}</div>
               )}
               <Link href="/restaurants" className="mt-4 inline-block text-[10px] font-semibold text-forest underline">Explore more restaurants</Link>
             </Surface>
