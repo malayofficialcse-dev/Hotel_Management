@@ -157,6 +157,7 @@ export class RestaurantDiningService {
     startsAtValue: unknown,
     durationValue: unknown,
     partySizeValue: unknown,
+    excludeReservationId?: string,
   ) {
     const startsAt = parseInstant(startsAtValue, "start time");
     const durationMinutes = boundedInteger(durationValue, "Duration", 60, 180);
@@ -176,11 +177,12 @@ export class RestaurantDiningService {
                   AND r.status = ANY($4::text[])
                   AND r.starts_at < $3::timestamptz
                   AND r.ends_at > $2::timestamptz
+                  AND ($6::uuid IS NULL OR r.id <> $6::uuid)
               ) THEN FALSE ELSE TRUE END AS available
        FROM restaurant_dining_tables t
        WHERE t.restaurant_id = $1 AND t.active = TRUE AND t.capacity >= $5
        ORDER BY t.table_number`,
-      [restaurantId, startsAt.toISOString(), endsAt.toISOString(), ACTIVE_RESERVATION_STATES, partySize],
+      [restaurantId, startsAt.toISOString(), endsAt.toISOString(), ACTIVE_RESERVATION_STATES, partySize, excludeReservationId ?? null],
     );
     return result.rows;
   }
@@ -568,6 +570,77 @@ export class RestaurantDiningService {
       this.assertStaffHotel(user, reservation.hotel_id);
     }
     return reservation;
+  }
+
+  async updateMyReservation(id: string, input: unknown, user: AuthenticatedUser, authorization: string) {
+    if (user.role.trim().toUpperCase() !== "CUSTOMER") throw new ForbiddenException("Only the reservation owner can edit it");
+    if (!isRecord(input)) throw new BadRequestException("Invalid reservation payload");
+    const current = await this.getReservationById(id);
+    if (current.user_id !== user.id) throw new NotFoundException("Restaurant reservation not found");
+    if (current.status !== "CONFIRMED" || new Date(current.starts_at).getTime() <= Date.now()) {
+      throw new ConflictException("Only a future confirmed reservation can be changed");
+    }
+    const tableId = requiredUuid(input.tableId, "Table ID");
+    const table = await this.getTable(tableId, current.restaurant_id);
+    if (table.hotel_id !== current.hotel_id) throw new NotFoundException("Restaurant table not found");
+    await this.fetchRestaurant(current.restaurant_id, current.hotel_id, authorization);
+    const partySize = boundedInteger(input.partySize, "Party size", 1, Number(table.capacity));
+    const startsAt = parseInstant(input.startsAt, "Start time");
+    if (startsAt.getTime() < Date.now() + 15 * 60_000 || startsAt.getTime() > Date.now() + 90 * 86_400_000) {
+      throw new BadRequestException("Choose a time at least 15 minutes from now and within 90 days");
+    }
+    const endsAt = new Date(startsAt.getTime() + 90 * 60_000);
+    const guestName = requiredText(input.guestName, "Guest name", 120);
+    const guestEmail = typeof input.guestEmail === "string" ? input.guestEmail.trim().slice(0, 160) : "";
+    const guestPhone = requiredText(input.guestPhone, "Guest phone", 32);
+    if (!/^[+()\d\s.-]{7,32}$/.test(guestPhone)) throw new BadRequestException("Enter a valid contact phone");
+
+    const client = await this.database.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [tableId]);
+      const lockedTable = await client.query("SELECT * FROM restaurant_dining_tables WHERE id = $1 AND restaurant_id = $2 AND active = TRUE FOR UPDATE", [tableId, current.restaurant_id]);
+      if (!lockedTable.rows[0] || partySize > Number(lockedTable.rows[0].capacity)) throw new ConflictException("This table is no longer available for your party");
+      const conflict = await client.query(
+        `SELECT id FROM restaurant_dining_reservations
+         WHERE table_id = $1 AND id <> $5 AND status = ANY($4::text[])
+           AND starts_at < $3::timestamptz AND ends_at > $2::timestamptz LIMIT 1`,
+        [tableId, startsAt.toISOString(), endsAt.toISOString(), ACTIVE_RESERVATION_STATES, id],
+      );
+      if (conflict.rows.length) throw new ConflictException("That table was just reserved for the selected time");
+      const result = await client.query(
+        `UPDATE restaurant_dining_reservations
+         SET table_id = $2, starts_at = $3, ends_at = $4, party_size = $5,
+             guest_name = $6, guest_email = $7, guest_phone = $8, qr_nonce = $9, updated_at = NOW()
+         WHERE id = $1 AND user_id = $10 AND status = 'CONFIRMED' AND starts_at > NOW()
+         RETURNING id`,
+        [id, tableId, startsAt.toISOString(), endsAt.toISOString(), partySize, guestName, guestEmail, guestPhone, newRestaurantQrNonce(), user.id],
+      );
+      if (!result.rows[0]) throw new ConflictException("This reservation can no longer be changed");
+      await client.query("COMMIT");
+      return this.getReservationById(id);
+    } catch (error) {
+      await client.query("ROLLBACK");
+      if (typeof error === "object" && error !== null && "code" in error && error.code === "23P01") throw new ConflictException("That table was just reserved for the selected time");
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async cancelMyReservation(id: string, user: AuthenticatedUser) {
+    if (user.role.trim().toUpperCase() !== "CUSTOMER") throw new ForbiddenException("Only the reservation owner can cancel it");
+    const result = await this.database.query(
+      `UPDATE restaurant_dining_reservations SET status = 'CANCELLED', qr_nonce = $3, updated_at = NOW()
+       WHERE id = $1 AND user_id = $2 AND status = 'CONFIRMED' AND starts_at > NOW() RETURNING id`,
+      [id, user.id, newRestaurantQrNonce()],
+    );
+    if (!result.rows[0]) {
+      const current = await this.database.query("SELECT id FROM restaurant_dining_reservations WHERE id = $1 AND user_id = $2", [id, user.id]);
+      if (!current.rows[0]) throw new NotFoundException("Restaurant reservation not found");
+      throw new ConflictException("Only a future confirmed reservation can be cancelled");
+    }
+    return this.getReservationById(id);
   }
 
   async getReservationQr(id: string, user: AuthenticatedUser) {

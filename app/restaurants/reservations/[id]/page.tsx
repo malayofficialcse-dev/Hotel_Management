@@ -7,11 +7,15 @@ import { useEffect, useMemo, useState } from "react";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { Button, Surface } from "@/components/ui";
-import { api, type DiningOrder, type DiningReservation, type Restaurant, type RestaurantOrderBill } from "@/lib/api-client";
+import { api, type DiningOrder, type DiningReservation, type DiningTable, type Restaurant, type RestaurantOrderBill, type UserSession } from "@/lib/api-client";
 import type { Hotel } from "@/lib/data";
 
 const money = (value: number) => `₹${value.toLocaleString("en-IN")}`;
 const formatDateTime = (value: string) => new Date(value).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
+const dateTimeParts = (value: string) => {
+  const date = new Date(value);
+  return { date: `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`, time: `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}` };
+};
 const ORDER_PROGRESS: Array<{ status: DiningOrder["status"]; label: string }> = [
   { status: "NEW", label: "Placed" },
   { status: "ACCEPTED", label: "Accepted" },
@@ -25,6 +29,7 @@ export default function DiningReservationDetailsPage() {
   const params = useParams<{ id: string }>();
   const reservationId = params.id;
   const [reservation, setReservation] = useState<DiningReservation | null>(null);
+  const [currentUser, setCurrentUser] = useState<UserSession | null>(null);
   const [qrToken, setQrToken] = useState("");
   const [restaurant, setRestaurant] = useState<Restaurant | null>(null);
   const [hotel, setHotel] = useState<Hotel | null>(null);
@@ -41,6 +46,60 @@ export default function DiningReservationDetailsPage() {
   const [selectedBillOrderId, setSelectedBillOrderId] = useState("");
   const [billLoadingOrderId, setBillLoadingOrderId] = useState("");
   const [billErrors, setBillErrors] = useState<Record<string, string>>({});
+  const [editing, setEditing] = useState(false);
+  const [editDate, setEditDate] = useState("");
+  const [editTime, setEditTime] = useState("");
+  const [editParty, setEditParty] = useState(2);
+  const [editName, setEditName] = useState("");
+  const [editEmail, setEditEmail] = useState("");
+  const [editPhone, setEditPhone] = useState("");
+  const [editTables, setEditTables] = useState<DiningTable[]>([]);
+  const [editTable, setEditTable] = useState("");
+  const [savingReservation, setSavingReservation] = useState(false);
+  const [cancelingReservation, setCancelingReservation] = useState(false);
+  const [reservationNotice, setReservationNotice] = useState("");
+
+  function beginEdit() {
+    if (!reservation) return;
+    const parts = dateTimeParts(reservation.starts_at);
+    setEditDate(parts.date); setEditTime(parts.time); setEditParty(reservation.party_size);
+    setEditName(reservation.guest_name); setEditEmail(reservation.guest_email || ""); setEditPhone(reservation.guest_phone);
+    setEditTable(reservation.table_id); setEditing(true); setReservationNotice("");
+  }
+
+  const editStartsAt = useMemo(() => {
+    const parsed = new Date(`${editDate}T${editTime}:00`);
+    return Number.isFinite(parsed.getTime()) ? parsed.toISOString() : "";
+  }, [editDate, editTime]);
+
+  useEffect(() => {
+    if (!editing || !reservation || !editStartsAt) return;
+    let active = true;
+    api.getDiningTables(reservation.restaurant_id, editStartsAt, 90, editParty, reservation.id)
+      .then((rows) => { if (active) setEditTables(rows); })
+      .catch((cause: unknown) => { if (active) setError(cause instanceof Error ? cause.message : "Could not load available tables."); });
+    return () => { active = false; };
+  }, [editing, reservation?.id, editStartsAt, editParty]);
+
+  async function saveReservation(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!reservation || !editTable || !editStartsAt) return;
+    setSavingReservation(true); setError("");
+    try {
+      const updated = await api.updateDiningReservation(reservation.id, { tableId: editTable, startsAt: editStartsAt, partySize: editParty, guestName: editName, guestEmail: editEmail, guestPhone: editPhone });
+      setReservation(updated); setEditing(false); setReservationNotice("Your reservation was updated.");
+      const pass = await api.getDiningReservationQr(reservation.id); setQrToken(pass.token);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not update your reservation."); }
+    finally { setSavingReservation(false); }
+  }
+
+  async function cancelReservation() {
+    if (!reservation || !window.confirm("Cancel this table reservation? This will release the table for other guests.")) return;
+    setCancelingReservation(true); setError("");
+    try { const updated = await api.cancelDiningReservation(reservation.id); setReservation(updated); setQrToken(""); setReservationNotice("Your reservation was cancelled and the table is available again."); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : "Could not cancel your reservation."); }
+    finally { setCancelingReservation(false); }
+  }
 
   async function loadReservation() {
     const record = await api.getDiningReservation(reservationId);
@@ -54,6 +113,7 @@ export default function DiningReservationDetailsPage() {
   }
 
   useEffect(() => {
+    setCurrentUser(api.getUser());
     setPaidOrder(new URLSearchParams(window.location.search).get("paid") || "");
     let active = true;
     loadReservation().then(async (record) => {
@@ -212,8 +272,32 @@ export default function DiningReservationDetailsPage() {
                     {reservation.checked_out_at && <div><p className="text-[9px] font-bold tracking-wider text-muted">CHECKED OUT</p><p className="mt-1 text-xs font-semibold">{formatDateTime(reservation.checked_out_at)}</p></div>}
                   </div>
                 )}
+                {reservationNotice && <p role="status" className="mt-4 rounded-lg bg-mint p-3 text-xs font-semibold text-forest">{reservationNotice}</p>}
+                {currentUser?.role === "CUSTOMER" && reservation.user_id === currentUser.id && reservation.status === "CONFIRMED" && new Date(reservation.starts_at).getTime() > Date.now() && (
+                  <div className="mt-4 flex flex-wrap gap-2 border-t border-line pt-4">
+                    <button type="button" onClick={beginEdit} className="rounded-lg border border-forest px-4 py-2 text-xs font-semibold text-forest">Edit reservation</button>
+                    <button type="button" onClick={() => void cancelReservation()} disabled={cancelingReservation} className="rounded-lg border border-red-300 px-4 py-2 text-xs font-semibold text-red-700 disabled:opacity-60">{cancelingReservation ? "Cancelling…" : "Cancel reservation"}</button>
+                  </div>
+                )}
                 {paidOrder && <p role="status" className="mt-4 rounded-lg bg-mint p-3 text-xs font-semibold text-forest">Payment complete for order {paidOrder}.</p>}
               </Surface>
+
+              {editing && (
+                <Surface className="p-5">
+                  <div className="flex items-center justify-between gap-3"><h2 className="text-base font-semibold">Edit your reservation</h2><button type="button" onClick={() => setEditing(false)} className="text-xs font-semibold text-muted underline">Close</button></div>
+                  <form onSubmit={(event) => void saveReservation(event)} className="mt-4 grid gap-3 sm:grid-cols-2">
+                    <label className="text-[10px] font-semibold text-muted">DATE<input type="date" required min={dateTimeParts(new Date().toISOString()).date} value={editDate} onChange={(event) => setEditDate(event.target.value)} className="mt-1.5 h-10 w-full rounded-lg border border-line bg-white px-3 text-xs text-ink" /></label>
+                    <label className="text-[10px] font-semibold text-muted">TIME<input type="time" required value={editTime} onChange={(event) => setEditTime(event.target.value)} className="mt-1.5 h-10 w-full rounded-lg border border-line bg-white px-3 text-xs text-ink" /></label>
+                    <label className="text-[10px] font-semibold text-muted">GUESTS<select value={editParty} onChange={(event) => setEditParty(Number(event.target.value))} className="mt-1.5 h-10 w-full rounded-lg border border-line bg-white px-3 text-xs text-ink">{Array.from({ length: 12 }, (_, index) => index + 1).map((count) => <option key={count} value={count}>{count} {count === 1 ? "guest" : "guests"}</option>)}</select></label>
+                    <label className="text-[10px] font-semibold text-muted">TABLE<select required value={editTable} onChange={(event) => setEditTable(event.target.value)} className="mt-1.5 h-10 w-full rounded-lg border border-line bg-white px-3 text-xs text-ink"><option value="">Choose an available table</option>{editTables.filter((table) => table.available).map((table) => <option key={table.id} value={table.id}>Table {table.table_number} · up to {table.capacity}</option>)}</select></label>
+                    <label className="text-[10px] font-semibold text-muted">GUEST NAME<input required value={editName} onChange={(event) => setEditName(event.target.value)} className="mt-1.5 h-10 w-full rounded-lg border border-line bg-white px-3 text-xs text-ink" /></label>
+                    <label className="text-[10px] font-semibold text-muted">EMAIL<input type="email" value={editEmail} onChange={(event) => setEditEmail(event.target.value)} className="mt-1.5 h-10 w-full rounded-lg border border-line bg-white px-3 text-xs text-ink" /></label>
+                    <label className="text-[10px] font-semibold text-muted">CONTACT PHONE<input required type="tel" value={editPhone} onChange={(event) => setEditPhone(event.target.value)} className="mt-1.5 h-10 w-full rounded-lg border border-line bg-white px-3 text-xs text-ink" /></label>
+                    <div className="flex items-end"><Button type="submit" loading={savingReservation} disabled={!editTable || !editTables.some((table) => table.id === editTable && table.available)} className="w-full">Save changes</Button></div>
+                  </form>
+                  <p className="mt-3 text-[10px] text-muted">The booking duration remains 90 minutes. Saving refreshes your check-in QR pass immediately.</p>
+                </Surface>
+              )}
 
               <Surface className="grid gap-5 p-5 sm:grid-cols-2">
                 <section>

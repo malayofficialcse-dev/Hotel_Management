@@ -66,12 +66,14 @@ export class RestaurantDiningController {
     @Query("startsAt") startsAt: string,
     @Query("durationMinutes") durationMinutes: string,
     @Query("partySize") partySize: string,
+    @Query("excludeReservationId") excludeReservationId: string | undefined,
   ) {
     return success(await this.dining.listAvailableTables(
       validId(restaurantId ?? "", "restaurant ID"),
       startsAt,
       durationMinutes,
       partySize,
+      excludeReservationId ? validId(excludeReservationId, "reservation ID") : undefined,
     ));
   }
 
@@ -121,6 +123,19 @@ export class RestaurantDiningController {
   @Get("api/v1/bookings/restaurant-dining/reservations/:id")
   async reservation(@Param("id") id: string, @Req() request: AuthenticatedRequest) {
     return success(await this.dining.getReservation(validId(id, "reservation ID"), userFrom(request)));
+  }
+
+  @UseGuards(AuthGuard)
+  @Patch("api/v1/bookings/restaurant-dining/reservations/:id")
+  async updateMyReservation(@Param("id") id: string, @Body() body: unknown, @Req() request: AuthenticatedRequest) {
+    return success(await this.dining.updateMyReservation(validId(id, "reservation ID"), body, userFrom(request), request.header("authorization") ?? ""));
+  }
+
+  @UseGuards(AuthGuard)
+  @Post("api/v1/bookings/restaurant-dining/reservations/:id/cancel")
+  @HttpCode(HttpStatus.OK)
+  async cancelMyReservation(@Param("id") id: string, @Req() request: AuthenticatedRequest) {
+    return success(await this.dining.cancelMyReservation(validId(id, "reservation ID"), userFrom(request)));
   }
 
   @UseGuards(AuthGuard)

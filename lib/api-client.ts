@@ -1347,13 +1347,14 @@ export const api = {
   getMyBookings() {
     return bookingRequest<{ bookings: UserBooking[]; total: number }>("/bookings/mine");
   },
-  getDiningTables(restaurantId: string, startsAt: string, durationMinutes: number, partySize: number) {
+  getDiningTables(restaurantId: string, startsAt: string, durationMinutes: number, partySize: number, excludeReservationId?: string) {
     const query = new URLSearchParams({
       restaurantId,
       startsAt,
       durationMinutes: String(durationMinutes),
       partySize: String(partySize),
     });
+    if (excludeReservationId) query.set("excludeReservationId", excludeReservationId);
     return bookingRequest<DiningTable[]>(`/bookings/restaurant-dining/tables?${query.toString()}`);
   },
   getDiningFloorPlan(restaurantId: string) {
@@ -1382,6 +1383,12 @@ export const api = {
   },
   getDiningReservation(id: string) {
     return bookingRequest<DiningReservation>(`/bookings/restaurant-dining/reservations/${encodeURIComponent(id)}`);
+  },
+  updateDiningReservation(id: string, data: { tableId: string; startsAt: string; partySize: number; guestName: string; guestEmail: string; guestPhone: string }) {
+    return bookingRequest<DiningReservation>(`/bookings/restaurant-dining/reservations/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(data) });
+  },
+  cancelDiningReservation(id: string) {
+    return bookingRequest<DiningReservation>(`/bookings/restaurant-dining/reservations/${encodeURIComponent(id)}/cancel`, { method: "POST", body: JSON.stringify({}) });
   },
   getDiningReservationQr(id: string) {
     return bookingRequest<{ reservation: DiningReservation; token: string }>(`/bookings/restaurant-dining/reservations/${encodeURIComponent(id)}/qr`);
