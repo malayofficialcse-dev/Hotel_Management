@@ -1,19 +1,15 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 import { HotelRestaurants } from "@/components/hotel-restaurants";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
-import { Surface } from "@/components/ui";
 import { api } from "@/lib/api-client";
 import type { Hotel } from "@/lib/data";
 
 export function RestaurantsDirectory({ initialHotelId = "" }: { initialHotelId?: string }) {
-  const router = useRouter();
   const [hotels, setHotels] = useState<Hotel[]>([]);
   const [selectedHotelId, setSelectedHotelId] = useState(initialHotelId);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [preferredFulfillment, setPreferredFulfillment] = useState<"DINE_IN" | "TAKEAWAY">("DINE_IN");
 
@@ -32,9 +28,6 @@ export function RestaurantsDirectory({ initialHotelId = "" }: { initialHotelId?:
       })
       .catch((cause: unknown) => {
         if (active) setError(cause instanceof Error ? cause.message : "Could not load hotels.");
-      })
-      .finally(() => {
-        if (active) setLoading(false);
       });
     return () => { active = false; };
   }, []);
@@ -42,14 +35,6 @@ export function RestaurantsDirectory({ initialHotelId = "" }: { initialHotelId?:
   useEffect(() => {
     setSelectedHotelId(initialHotelId);
   }, [initialHotelId]);
-
-  const selectedHotel = hotels.find((hotel) => hotel.id === selectedHotelId);
-
-  function chooseHotel(hotelId: string) {
-    setSelectedHotelId(hotelId);
-    const url = hotelId ? `/restaurants?hotel=${encodeURIComponent(hotelId)}` : "/restaurants";
-    router.replace(url, { scroll: false });
-  }
 
   function chooseDiningMode(mode: "DINE_IN" | "TAKEAWAY" | "TABLE") {
     if (mode !== "TABLE") setPreferredFulfillment(mode);
@@ -116,39 +101,21 @@ export function RestaurantsDirectory({ initialHotelId = "" }: { initialHotelId?:
               <div>
                 <p className="mb-2 text-[10px] font-bold tracking-[1.4px] text-forest">ALL STAYEASE DINING</p>
                 <h2 className="text-2xl font-semibold tracking-tight text-ink sm:text-[28px]">Find your next table</h2>
-                <p className="mt-2 text-sm text-muted">Browse restaurant cards from every hotel, or filter to one property.</p>
+                <p className="mt-2 text-sm text-muted">
+                  {selectedHotelId ? "Explore the restaurant and signature dishes at this hotel." : "Explore restaurants, signature dishes, and table bookings across StayEase hotels."}
+                </p>
               </div>
-              <label className="block w-full text-[10px] font-semibold text-muted sm:w-[320px]">
-                FILTER BY HOTEL
-                <select
-                  value={selectedHotelId}
-                  onChange={(event) => chooseHotel(event.target.value)}
-                  disabled={loading}
-                  className="mt-1.5 h-11 w-full rounded-lg border border-line bg-white px-3 text-xs text-ink shadow-sm disabled:bg-mist"
-                >
-                  <option value="">{loading ? "Loading hotels…" : "All hotels"}</option>
-                  {hotels.map((hotel) => (
-                    <option key={hotel.id} value={hotel.id}>{hotel.name} · {hotel.city}</option>
-                  ))}
-                </select>
-              </label>
             </div>
             {error && <p role="alert" className="mt-3 rounded-lg bg-blush p-3 text-xs text-red-800">{error}</p>}
           </section>
 
-          {!loading && (
-            <div className="mt-5">
-              <HotelRestaurants
-                hotelId={selectedHotel?.id || "all"}
-                hotelNames={Object.fromEntries(hotels.map((hotel) => [hotel.id, hotel.name]))}
-                preferredFulfillment={preferredFulfillment}
-              />
-            </div>
-          )}
-          {loading && <Surface className="mt-5 p-5 text-sm text-muted">Finding hotel kitchens…</Surface>}
-          {!loading && !error && !selectedHotel && !hotels.length && (
-            <Surface className="mt-5 p-5 text-sm text-muted">No hotels are currently available.</Surface>
-          )}
+          <div className="mt-5">
+            <HotelRestaurants
+              hotelId={selectedHotelId || "all"}
+              hotelNames={Object.fromEntries(hotels.map((hotel) => [hotel.id, hotel.name]))}
+              preferredFulfillment={preferredFulfillment}
+            />
+          </div>
         </div>
       </main>
       <SiteFooter />

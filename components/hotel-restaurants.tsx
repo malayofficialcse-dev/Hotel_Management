@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
-import { api, type HotelReviewStats, type Restaurant, type RestaurantReview, type UserSession } from "@/lib/api-client";
+import { api, type HotelReviewStats, type Restaurant, type RestaurantMenuItem, type RestaurantReview, type UserSession } from "@/lib/api-client";
 import { Button, Surface } from "@/components/ui";
 
 type RestaurantFeedback = {
@@ -28,6 +28,87 @@ function DiningImage({ src, fallback, alt, className }: { src?: string; fallback
         if (imageSrc !== fallback) setImageSrc(fallback);
       }}
     />
+  );
+}
+
+function FoodCarousel({ dishes, restaurantName, featured }: { dishes: RestaurantMenuItem[]; restaurantName: string; featured: boolean }) {
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [paused, setPaused] = useState(false);
+  const activeDishIndex = dishes.length ? activeIndex % dishes.length : 0;
+
+  useEffect(() => {
+    if (paused || dishes.length < 2) return;
+    const timer = window.setInterval(() => {
+      setActiveIndex((current) => (current + 1) % dishes.length);
+    }, 4500);
+    return () => window.clearInterval(timer);
+  }, [dishes.length, paused]);
+
+  if (!dishes.length) return null;
+
+  return (
+    <div
+      role="region"
+      aria-label={`Popular dishes at ${restaurantName}`}
+      className="relative mt-2 overflow-hidden rounded-xl"
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+    >
+      <div className="overflow-hidden">
+        <div
+          className="flex transition-transform duration-500 ease-in-out motion-reduce:transition-none"
+          style={{ transform: `translateX(-${activeDishIndex * 100}%)` }}
+        >
+          {dishes.map((dish) => (
+            <div key={dish._id || `${dish.name}-${dish.category}`} className={`relative min-w-full overflow-hidden bg-mist ${featured ? "h-44 sm:h-52" : "h-36"}`}>
+              <DiningImage
+                src={dish.image}
+                fallback={DISH_IMAGE_FALLBACK}
+                alt={dish.name}
+                className="h-full w-full object-cover"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/10 to-transparent" />
+              <div className="absolute inset-x-3 bottom-3 text-white">
+                <p className="truncate text-[11px] font-semibold drop-shadow">{dish.name}</p>
+                <p className="mt-1 text-[10px] font-semibold text-white/90">{formatPrice(dish.price)}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+      {dishes.length > 1 && (
+        <>
+          <button
+            type="button"
+            aria-label="Show previous dish"
+            onClick={() => setActiveIndex((current) => (current - 1 + dishes.length) % dishes.length)}
+            className="absolute left-2 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-full bg-white/90 text-sm font-bold text-forest shadow transition hover:bg-white"
+          >
+            ‹
+          </button>
+          <button
+            type="button"
+            aria-label="Show next dish"
+            onClick={() => setActiveIndex((current) => (current + 1) % dishes.length)}
+            className="absolute right-2 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-full bg-white/90 text-sm font-bold text-forest shadow transition hover:bg-white"
+          >
+            ›
+          </button>
+          <div className="absolute bottom-1.5 right-3 flex items-center gap-1" aria-label={`${activeDishIndex + 1} of ${dishes.length} dishes`}>
+            {dishes.map((dish, index) => (
+              <button
+                key={dish._id || `${dish.name}-${dish.category}`}
+                type="button"
+                aria-label={`Show ${dish.name}`}
+                aria-pressed={index === activeDishIndex}
+                onClick={() => setActiveIndex(index)}
+                className={`h-1.5 rounded-full transition-all ${index === activeDishIndex ? "w-4 bg-white" : "w-1.5 bg-white/60"}`}
+              />
+            ))}
+          </div>
+        </>
+      )}
+    </div>
   );
 }
 
@@ -202,19 +283,21 @@ export function HotelRestaurants({
           const isFeatured = index === 0;
           const isWide = index > 0 && index % 3 === 2;
           return (
-            <Link
+            <article
               key={restaurant._id}
-              href={`/restaurants/reserve?restaurantId=${encodeURIComponent(restaurant._id)}`}
-              aria-label={`Explore ${restaurant.name}, view its dishes and book a table`}
               className={`group overflow-hidden rounded-2xl border border-line bg-white shadow-[0_6px_24px_rgba(24,43,36,0.045)] transition duration-300 hover:-translate-y-1 hover:border-forest/30 hover:shadow-[0_18px_42px_rgba(24,43,36,0.12)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest ${isFeatured ? "xl:col-span-2 xl:grid xl:grid-cols-[1.05fr_.95fr]" : isWide ? "sm:col-span-2 sm:grid sm:grid-cols-[.8fr_1.2fr] xl:col-span-2" : ""}`}
             >
-              <div className={`relative overflow-hidden bg-mist ${isFeatured ? "h-60 sm:h-[300px] xl:h-full xl:min-h-[430px]" : isWide ? "h-56 sm:h-full sm:min-h-[310px]" : "h-52"}`}>
+              <Link
+                href={`/restaurants/reserve?restaurantId=${encodeURIComponent(restaurant._id)}`}
+                aria-label={`Explore ${restaurant.name}, view its dishes and book a table`}
+                className={`group/image relative block overflow-hidden bg-mist ${isFeatured ? "h-60 sm:h-[300px] xl:h-full xl:min-h-[430px]" : isWide ? "h-56 sm:h-full sm:min-h-[310px]" : "h-52"}`}
+              >
                 <DiningImage
                   key={`${restaurant._id}-${restaurant.image || "fallback"}`}
                   src={restaurant.image}
                   fallback={RESTAURANT_IMAGE_FALLBACK}
                   alt={restaurant.name}
-                  className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
+                  className="h-full w-full object-cover transition duration-500 group-hover/image:scale-105"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-black/5 to-transparent" />
                 <span className="absolute left-3 top-3 rounded-full bg-white/95 px-3 py-1.5 text-[9px] font-bold uppercase tracking-wide text-forest shadow-sm">
@@ -233,7 +316,7 @@ export function HotelRestaurants({
                   <p className="mt-1 text-[10px] text-white/90">{restaurant.cuisine.join(" · ") || restaurant.address}</p>
                   <p className="mt-1 text-[9px] text-white/80">{hotelNames[restaurant.hotelId] || restaurant.hotelId.replaceAll("-", " ")}</p>
                 </div>
-              </div>
+              </Link>
 
               <div className={`flex min-w-0 flex-col p-4 sm:p-5 ${isFeatured ? "xl:justify-center xl:p-7" : ""}`}>
                 <div className="flex items-center justify-between gap-3 text-[10px] text-muted">
@@ -247,25 +330,7 @@ export function HotelRestaurants({
                   <span className="text-[9px] text-muted">{menuItems.length} dishes</span>
                 </div>
                 {featuredDishes.length ? (
-                  <div className={`mt-2 grid gap-2 ${isFeatured ? "grid-cols-1 xl:mt-3" : "grid-cols-3"}`}>
-                    {featuredDishes.map((item) => (
-                      <div key={item._id || `${item.name}-${item.category}`} className={`min-w-0 ${isFeatured ? "grid grid-cols-[76px_minmax(0,1fr)] items-center gap-3 rounded-lg bg-mist/70 p-2 xl:grid-cols-[84px_minmax(0,1fr)]" : ""}`}>
-                        <div className={`overflow-hidden rounded-lg bg-mist ${isFeatured ? "h-[64px] xl:h-[70px]" : "h-[76px]"}`}>
-                          <DiningImage
-                            key={`${item._id || item.name}-${item.image || "fallback"}`}
-                            src={item.image}
-                            fallback={DISH_IMAGE_FALLBACK}
-                            alt={item.name}
-                            className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]"
-                          />
-                        </div>
-                        <div className={isFeatured ? "min-w-0" : ""}>
-                          <p className={`overflow-hidden text-[9px] font-medium leading-3.5 text-ink ${isFeatured ? "line-clamp-2" : "mt-1.5 h-7"}`}>{item.name}</p>
-                          <p className="mt-1 text-[9px] font-semibold text-forest">{formatPrice(item.price)}</p>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
+                  <FoodCarousel dishes={featuredDishes} restaurantName={restaurant.name} featured={isFeatured} />
                 ) : <p className="mt-3 text-[10px] text-muted">Open the restaurant to explore its menu.</p>}
 
                 {restaurantFeedback?.reviews[0] && (
@@ -275,11 +340,14 @@ export function HotelRestaurants({
                   </p>
                 )}
 
-                <div className="mt-4 flex min-h-10 items-center justify-between rounded-lg bg-forest px-3.5 text-[10px] font-semibold text-white transition group-hover:bg-[#344d40]">
+                <Link
+                  href={`/restaurants/reserve?restaurantId=${encodeURIComponent(restaurant._id)}`}
+                  className="mt-4 flex min-h-10 items-center justify-between rounded-lg bg-forest px-3.5 text-[10px] font-semibold text-white transition hover:bg-[#344d40]"
+                >
                   <span>View restaurant &amp; choose a table</span><span aria-hidden="true">→</span>
-                </div>
+                </Link>
               </div>
-            </Link>
+            </article>
           );
         })}
       </div>

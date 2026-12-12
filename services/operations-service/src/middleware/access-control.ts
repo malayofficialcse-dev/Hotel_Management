@@ -14,6 +14,7 @@ const PUBLIC_GET_PATHS = [
   /^\/health$/,
   /^\/api\/v1\/(hotels|rooms)(\/|$)/,
   /^\/api\/v1\/reviews\/(hotel\/[^/]+(?:\/stats)?|health)$/,
+  /^\/api\/v1\/restaurants\/public\/?$/,
   /^\/api\/v1\/restaurants\/(?:hotel\/[^/]+|[a-f\d]{24})(?:\/reviews(?:\/stats)?)?$/,
   /^\/api\/v1\/offers\/?$/,
   /^\/internal\/rooms\/[^/]+\/inventory$/,

@@ -86,6 +86,18 @@ test("production does not accept the local employee lookup token", async () => {
   assert.equal(res.statusCode, 401);
 });
 
+test("customers can load the public restaurant directory", async () => {
+  const req = createRequest("GET", "/api/v1/restaurants/public", {}, undefined, { authorization: "" });
+  const res = createResponse();
+  let nextCalled = false;
+
+  await operationsAccessControl(req, res, () => {
+    nextCalled = true;
+  });
+
+  assert.equal(nextCalled, true);
+});
+
 test("preset property roles can read only their assigned property's lists", async () => {
   const roles = [
     "HOTEL_ADMIN",
