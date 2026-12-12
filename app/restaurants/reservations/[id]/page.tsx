@@ -8,8 +8,10 @@ import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { Button, Surface } from "@/components/ui";
 import { api, type DiningOrder, type DiningReservation, type Restaurant } from "@/lib/api-client";
+import type { Hotel } from "@/lib/data";
 
 const money = (value: number) => `₹${value.toLocaleString("en-IN")}`;
+const formatDateTime = (value: string) => new Date(value).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
 
 export default function DiningReservationDetailsPage() {
   const params = useParams<{ id: string }>();
@@ -18,6 +20,8 @@ export default function DiningReservationDetailsPage() {
   const [reservation, setReservation] = useState<DiningReservation | null>(null);
   const [qrToken, setQrToken] = useState("");
   const [restaurant, setRestaurant] = useState<Restaurant | null>(null);
+  const [hotel, setHotel] = useState<Hotel | null>(null);
+  const [hotelError, setHotelError] = useState("");
   const [cart, setCart] = useState<Record<string, number>>({});
   const [orders, setOrders] = useState<DiningOrder[]>([]);
   const [loading, setLoading] = useState(true);
@@ -41,9 +45,15 @@ export default function DiningReservationDetailsPage() {
       if (!active) return;
       setReservation(pass.reservation);
       setQrToken(pass.token);
-      const currentRestaurant = await api.getRestaurantById(pass.reservation.restaurant_id);
+      const [restaurantResult, hotelResult] = await Promise.allSettled([
+        api.getRestaurantById(pass.reservation.restaurant_id),
+        api.getHotel(pass.reservation.hotel_id),
+      ]);
       if (!active) return;
-      setRestaurant(currentRestaurant);
+      if (restaurantResult.status === "fulfilled") setRestaurant(restaurantResult.value);
+      else setError(restaurantResult.reason instanceof Error ? restaurantResult.reason.message : "Could not load restaurant details.");
+      if (hotelResult.status === "fulfilled") setHotel(hotelResult.value);
+      else setHotelError(hotelResult.reason instanceof Error ? hotelResult.reason.message : "Could not load hotel details.");
     }).catch((cause: unknown) => {
       if (active) setError(cause instanceof Error ? cause.message : "Could not load this restaurant reservation.");
     }).finally(() => { if (active) setLoading(false); });
@@ -101,10 +111,10 @@ export default function DiningReservationDetailsPage() {
             <p className="text-[10px] font-bold tracking-[1.4px] text-forest">RESTAURANT RESERVATION</p>
             <h1 className="mt-2 text-2xl font-semibold">Your table booking</h1>
           </div>
-          <Link href="/restaurants/reservations" className="text-xs font-semibold text-forest underline">My dining reservations</Link>
+          <Link href="/restaurants/reservations" className="inline-flex min-h-10 items-center rounded-lg border border-forest px-4 text-xs font-semibold text-forest">My Tables</Link>
         </div>
 
-        {!loading && error && !reservation && <p role="alert" className="mt-5 rounded-lg bg-blush p-4 text-sm text-red-800">{error}</p>}
+        {!loading && error && <p role="alert" className="mt-5 rounded-lg bg-blush p-4 text-sm text-red-800">{error}</p>}
         {!loading && reservation && (
           <div className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,1fr)_300px]">
             <div className="space-y-5">
@@ -118,11 +128,37 @@ export default function DiningReservationDetailsPage() {
                   <span className={`rounded-full px-3 py-1 text-[10px] font-bold ${reservation.status === "CHECKED_IN" ? "bg-mint text-forest" : "bg-butter text-charcoal"}`}>{reservation.status.replaceAll("_", " ")}</span>
                 </div>
                 <div className="mt-5 grid gap-3 border-t border-line pt-4 sm:grid-cols-3">
-                  <div><p className="text-[9px] font-bold tracking-wider text-muted">TABLE</p><p className="mt-1 text-sm font-semibold">{reservation.table_number} · up to {reservation.capacity}</p></div>
-                  <div><p className="text-[9px] font-bold tracking-wider text-muted">DATE & TIME</p><p className="mt-1 text-sm font-semibold">{new Date(reservation.starts_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</p></div>
+                  <div><p className="text-[9px] font-bold tracking-wider text-muted">TABLE</p><p className="mt-1 text-sm font-semibold">{reservation.table_number} · up to {reservation.capacity} · {reservation.shape.toLowerCase()}</p></div>
+                  <div><p className="text-[9px] font-bold tracking-wider text-muted">BOOKING TIME</p><p className="mt-1 text-sm font-semibold">{formatDateTime(reservation.starts_at)} – {formatDateTime(reservation.ends_at)}</p></div>
                   <div><p className="text-[9px] font-bold tracking-wider text-muted">PARTY</p><p className="mt-1 text-sm font-semibold">{reservation.party_size} guests</p></div>
                 </div>
                 {paidOrder && <p role="status" className="mt-4 rounded-lg bg-mint p-3 text-xs font-semibold text-forest">Payment complete for order {paidOrder}.</p>}
+              </Surface>
+
+              <Surface className="grid gap-5 p-5 sm:grid-cols-2">
+                <section>
+                  <h2 className="text-[10px] font-bold tracking-wider text-muted">HOTEL</h2>
+                  <p className="mt-2 text-sm font-semibold">{hotel?.name || reservation.hotel_id}</p>
+                  {hotel?.city && <p className="mt-1 text-xs text-muted">{hotel.city}</p>}
+                  {hotel?.location && <p className="mt-1 text-xs text-muted">{hotel.location}</p>}
+                  {hotelError && <p role="alert" className="mt-2 text-[10px] text-red-700">{hotelError}</p>}
+                </section>
+                <section>
+                  <h2 className="text-[10px] font-bold tracking-wider text-muted">RESTAURANT</h2>
+                  <p className="mt-2 text-sm font-semibold">{restaurant?.name || reservation.restaurant_name}</p>
+                  {restaurant?.cuisine.length ? <p className="mt-1 text-xs text-muted">{restaurant.cuisine.join(" · ")}</p> : null}
+                  {restaurant?.address && <p className="mt-1 text-xs text-muted">{restaurant.address}</p>}
+                  {restaurant?.openingHours && <p className="mt-1 text-xs text-muted">Hours: {restaurant.openingHours}</p>}
+                  {restaurant?.phone && <p className="mt-1 text-xs text-muted">Phone: {restaurant.phone}</p>}
+                  {restaurant?.description && <p className="mt-2 text-xs leading-5 text-muted">{restaurant.description}</p>}
+                </section>
+              </Surface>
+
+              <Surface className="grid gap-3 p-5 sm:grid-cols-2">
+                <div><p className="text-[9px] font-bold tracking-wider text-muted">GUEST NAME</p><p className="mt-1 text-xs font-semibold">{reservation.guest_name}</p></div>
+                <div><p className="text-[9px] font-bold tracking-wider text-muted">CONTACT</p><p className="mt-1 text-xs font-semibold">{reservation.guest_email || "No email provided"} · {reservation.guest_phone}</p></div>
+                <div><p className="text-[9px] font-bold tracking-wider text-muted">RESERVATION CODE</p><p className="mt-1 text-xs font-semibold">{reservation.reservation_code}</p></div>
+                {reservation.room_booking_id && <div><p className="text-[9px] font-bold tracking-wider text-muted">ROOM BOOKING</p><p className="mt-1 text-xs font-semibold">{reservation.room_booking_id}</p></div>}
               </Surface>
 
               {reservation.status === "CHECKED_IN" ? (
@@ -151,7 +187,6 @@ export default function DiningReservationDetailsPage() {
                       <div className="mt-2 space-y-2">{orders.map((order) => <p key={order.id} className="flex justify-between gap-2 text-[10px]"><span>{order.order_code}</span><strong>{order.status.replaceAll("_", " ")}</strong></p>)}</div>
                     </div>
                   )}
-                  {error && <p role="alert" className="mt-3 text-xs text-red-700">{error}</p>}
                   <Button type="button" onClick={() => void submitOrder()} disabled={!Object.values(cart).some(Boolean)} loading={placing} className="mt-4 w-full">Continue to payment · {money(total)}</Button>
                 </Surface>
               ) : (
@@ -169,7 +204,7 @@ export default function DiningReservationDetailsPage() {
                   <div className="mx-auto mt-4 inline-flex rounded-xl border border-line bg-white p-3">
                     <QRCodeSVG value={qrToken} size={210} level="Q" includeMargin />
                   </div>
-                  <p className="mt-3 text-[10px] leading-4 text-muted">Present this pass at the restaurant entrance. Staff will scan or enter it to check you in. The QR does not contain your contact details.</p>
+                  <p className="mt-3 text-[10px] leading-4 text-muted">Show this QR pass to restaurant staff or their scanner at the entrance. It is valid for this reservation and does not contain your contact details.</p>
                 </>
               ) : (
                 <div className="mt-5 rounded-xl bg-mint p-5 text-sm font-semibold text-forest">✓ Checked in{reservation.checked_in_at ? ` at ${new Date(reservation.checked_in_at).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}` : ""}</div>

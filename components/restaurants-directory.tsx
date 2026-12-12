@@ -86,6 +86,9 @@ export function RestaurantsDirectory({ initialHotelId = "" }: { initialHotelId?:
                 <a href="/dining" className="inline-flex min-h-11 items-center justify-center rounded-full border border-white/30 px-5 text-xs font-semibold text-white transition hover:bg-white/10">
                   My dining &amp; orders
                 </a>
+                <a href="/restaurants/reservations" className="inline-flex min-h-11 items-center justify-center rounded-full border border-white/30 px-5 text-xs font-semibold text-white transition hover:bg-white/10">
+                  My Tables
+                </a>
               </div>
             </div>
           </section>
