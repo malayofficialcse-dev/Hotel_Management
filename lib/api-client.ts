@@ -1130,6 +1130,9 @@ export const api = {
       );
     });
   },
+  getAdminRestaurantOrderPayments() {
+    return paymentRequest<RestaurantOrderPaymentRecord[]>("/payments/restaurant-orders/admin/ledger");
+  },
   async getAdminReviews() {
     const rows = await request<AdminReview[]>("/reviews/admin");
     return scopeByHotel(rows, (review) => review.hotelId);
@@ -1637,6 +1640,31 @@ export interface AdminPayment {
   } | null;
   createdAt: string;
   refunds?: { amount: number; status: string }[];
+}
+export interface RestaurantOrderPaymentRecord {
+  id: string;
+  bookingId: string;
+  bookingCode: string;
+  amount: number;
+  currency: string;
+  status: string;
+  provider: string;
+  paymentMethod?: string | null;
+  receiptUrl?: string | null;
+  createdAt: string;
+  paidAt?: string | null;
+  hotelId?: string;
+  hotelName?: string;
+  restaurantId?: string;
+  restaurantName?: string;
+  reservationCode?: string;
+  tableNumber?: string;
+  guestName?: string;
+  guestEmail?: string;
+  guestPhone?: string;
+  orderStatus?: string;
+  orderTotal?: number;
+  items?: Array<{ menuItemId?: string; name: string; quantity: number; unitPrice: number; lineTotal: number }>;
 }
 export interface AdminReview { _id: string; hotelId: string; userName: string; rating: number; title?: string; comment: string; bookingCode?: string; verifiedBooking?: boolean; helpfulCount?: number; isApproved: boolean; isHidden: boolean; createdAt: string; }
 

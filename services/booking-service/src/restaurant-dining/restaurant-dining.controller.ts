@@ -173,6 +173,13 @@ export class RestaurantDiningController {
   }
 
   @UseGuards(AuthGuard, BookingPermissionGuard)
+  @RequireBookingPermission("restaurantPayments", "view")
+  @Get("api/v1/bookings/restaurant-dining/admin/payment-orders")
+  async adminRestaurantPaymentOrders(@Req() request: AuthenticatedRequest) {
+    return success(await this.dining.listAdminRestaurantPaymentOrders(userFrom(request)));
+  }
+
+  @UseGuards(AuthGuard, BookingPermissionGuard)
   @RequireAnyBookingPermission(
     { module: "restaurants", action: "view" },
     { module: "restaurantFrontDesk", action: "view" },

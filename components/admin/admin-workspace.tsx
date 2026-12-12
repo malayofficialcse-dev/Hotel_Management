@@ -19,6 +19,7 @@ import { RestaurantsWorkspace } from "./restaurants-workspace";
 import { RestaurantDiningWorkspace } from "./restaurant-dining-workspace";
 import { RestaurantFrontDeskWorkspace } from "./restaurant-front-desk-workspace";
 import { RestaurantOrdersWorkspace } from "./restaurant-orders-workspace";
+import { RestaurantOrderPaymentsWorkspace } from "./restaurant-order-payments-workspace";
 import { ADMIN_MODULES, canPerform, getEffectivePermissions, type AdminModule } from "@/lib/rbac";
 import {
   sectionTabs,
@@ -749,6 +750,8 @@ export function AdminWorkspace({ section }: { section: AdminSection }) {
           ? "restaurantFrontDesk"
         : section === "restaurant-orders"
           ? "restaurantOrders"
+        : section === "restaurant-payments"
+          ? "restaurantPayments"
         : section) as AdminModule] || {
     view: false,
     create: false,
@@ -857,6 +860,7 @@ export function AdminWorkspace({ section }: { section: AdminSection }) {
   if (section === "restaurant-dining") return <RestaurantDiningWorkspace />;
   if (section === "restaurant-front-desk") return <RestaurantFrontDeskWorkspace />;
   if (section === "restaurant-orders") return <RestaurantOrdersWorkspace />;
+  if (section === "restaurant-payments") return <RestaurantOrderPaymentsWorkspace />;
 
   if (section === "settings") {
     return (

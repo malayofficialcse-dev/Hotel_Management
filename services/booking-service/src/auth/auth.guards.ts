@@ -22,6 +22,7 @@ export type BookingPermissionModule =
   | "restaurants"
   | "restaurantFrontDesk"
   | "restaurantOrders"
+  | "restaurantPayments"
   | "payments";
 export type BookingPermissionAction = "view" | "edit";
 
@@ -46,6 +47,7 @@ const ROLE_PERMISSION_PRESETS: Record<
     restaurants: { view: true, edit: true },
     restaurantFrontDesk: { view: true, edit: true },
     restaurantOrders: { view: true, edit: true },
+    restaurantPayments: { view: true },
     payments: { view: true },
   },
   FRONT_DESK: {
@@ -55,17 +57,20 @@ const ROLE_PERMISSION_PRESETS: Record<
     restaurants: { view: true },
     restaurantFrontDesk: { view: true, edit: true },
     restaurantOrders: { view: false, edit: false },
+    restaurantPayments: { view: false },
     payments: { view: true },
   },
   RESTAURANT_MANAGER: {
     restaurants: { view: true, edit: true },
     restaurantFrontDesk: { view: true, edit: true },
     restaurantOrders: { view: true, edit: true },
+    restaurantPayments: { view: true },
   },
   RESTAURANT_STAFF: {
     restaurants: { view: true, edit: true },
     restaurantFrontDesk: { view: true, edit: true },
     restaurantOrders: { view: true, edit: true },
+    restaurantPayments: { view: false },
   },
   HOUSEKEEPING_SUPERVISOR: {
     housekeeping: { view: true, edit: true },
@@ -80,6 +85,7 @@ const ROLE_PERMISSION_PRESETS: Record<
     rooms: { view: true },
     restaurants: { view: true },
     payments: { view: true },
+    restaurantPayments: { view: true },
   },
 };
 
@@ -159,7 +165,7 @@ export class BookingPermissionGuard implements CanActivate {
       if (isRecord(directPermissions) && Object.keys(directPermissions).length > 0) {
         const modulePermissions = directPermissions[permission.module];
         if (isRecord(modulePermissions) && modulePermissions[permission.action] === true) return true;
-        return (permission.module === "restaurantFrontDesk" || permission.module === "restaurantOrders") &&
+        return (permission.module === "restaurantFrontDesk" || permission.module === "restaurantOrders" || permission.module === "restaurantPayments") &&
           !Object.prototype.hasOwnProperty.call(directPermissions, permission.module) &&
           ROLE_PERMISSION_PRESETS[role]?.[permission.module]?.[permission.action] === true;
       }

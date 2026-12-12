@@ -813,6 +813,27 @@ export class RestaurantDiningService {
     };
   }
 
+  async listAdminRestaurantPaymentOrders(user: AuthenticatedUser) {
+    const hotelId = this.adminHotelId(user);
+    const result = await this.database.query(
+      `SELECT o.id, o.order_code, o.hotel_id, o.restaurant_id, r.restaurant_name,
+              o.items, o.total, o.status AS order_status, o.paid_at, o.created_at,
+              r.reservation_code, r.guest_name, r.guest_email, r.guest_phone,
+              t.table_number
+       FROM restaurant_dining_orders o
+       JOIN restaurant_dining_reservations r ON r.id = o.reservation_id
+       JOIN restaurant_dining_tables t ON t.id = r.table_id
+       WHERE ($1::text IS NULL OR o.hotel_id = $1)
+         AND o.status = ANY($2::text[])
+       ORDER BY o.created_at DESC LIMIT 500`,
+      [hotelId, ["SERVED", "COMPLETED"]],
+    );
+    return result.rows.map((order) => ({
+      ...order,
+      order_status: order.order_status === "PENDING_PAYMENT" ? "NEW" : order.order_status,
+    }));
+  }
+
   async listAdminDiningOrders(restaurantId: string, user: AuthenticatedUser) {
     this.assertRestaurantView(user);
     const hotelId = this.adminHotelId(user);

@@ -4,6 +4,10 @@ import { RestaurantPaymentService } from "../services/restaurant-payment.service
 import { CreatePaymentIntentDto, ConfirmPaymentDto, RefundDto } from "../models/payment.dto.js";
 import type { AuthenticatedRequest } from "../middleware/auth.middleware.js";
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 @Controller("api/v1/payments")
 export class PaymentController {
   constructor(
@@ -21,8 +25,20 @@ export class PaymentController {
       userId,
       role: String(request.user?.role || "CUSTOMER").toUpperCase(),
       hotelId: request.user?.hotelId,
+      permissions: request.user?.permissions,
       authorization,
     };
+  }
+
+  private assertRestaurantPaymentAccess(role: string, permissions?: Record<string, unknown> | null) {
+    if (["ADMIN", "SUPER_ADMIN", "HOTEL_HEAD"].includes(role)) return;
+    if (permissions && Object.prototype.hasOwnProperty.call(permissions, "restaurantPayments")) {
+      const modulePermissions = permissions.restaurantPayments;
+      if (isRecord(modulePermissions) && modulePermissions.view === true) return;
+      throw new ForbiddenException("Missing restaurantPayments.view permission");
+    }
+    if (["HOTEL_MANAGER", "RESTAURANT_MANAGER", "AUDITOR"].includes(role)) return;
+    throw new ForbiddenException("Missing restaurantPayments.view permission");
   }
 
   @Get("health")
@@ -73,6 +89,14 @@ export class PaymentController {
     if (role === "CUSTOMER") throw new ForbiddenException("Staff access required");
     if (role === "HOTEL_HEAD" && !hotelId) throw new ForbiddenException("Hotel assignment required");
     return this.restaurantPaymentService.getAdminPayments(authorization);
+  }
+
+  @Get("restaurant-orders/admin/ledger")
+  getAdminRestaurantOrderPaymentLedger(@Req() request: AuthenticatedRequest) {
+    const { role, hotelId, authorization, permissions } = this.getAuthContext(request);
+    this.assertRestaurantPaymentAccess(role, permissions);
+    if (role === "HOTEL_HEAD" && !hotelId) throw new ForbiddenException("Hotel assignment required");
+    return this.restaurantPaymentService.getAdminPayments(authorization, true);
   }
 
   @Post("confirm")

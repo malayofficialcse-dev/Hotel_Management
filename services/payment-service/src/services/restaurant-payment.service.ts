@@ -32,6 +32,29 @@ function isStaffRole(role: string): boolean {
   return ["ADMIN", "SUPER_ADMIN", "HOTEL_HEAD", "HOTEL_MANAGER", "MANAGER", "FRONT_DESK", "HOTEL_STAFF", "STAFF", "RESTAURANT_MANAGER", "RESTAURANT_STAFF"].includes(role);
 }
 
+type RestaurantOrderPaymentDetails = {
+  id: string;
+  order_code: string;
+  hotel_id: string;
+  hotel_name?: string;
+  restaurant_id?: string;
+  restaurant_name?: string;
+  reservation_code?: string;
+  table_number?: string;
+  guest_name?: string;
+  guest_email?: string;
+  guest_phone?: string;
+  order_status?: string;
+  status?: string;
+  total?: number | string;
+  paid_at?: Date | string | null;
+  items?: unknown;
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 @Injectable()
 export class RestaurantPaymentService {
   constructor(
@@ -233,14 +256,15 @@ export class RestaurantPaymentService {
     };
   }
 
-  async getAdminPayments(authorization: string) {
-    let orders: Array<{ id: string; order_code: string; hotel_id: string }> = [];
+  async getAdminPayments(authorization: string, restaurantPaymentLedger = false) {
+    let orders: RestaurantOrderPaymentDetails[] = [];
     try {
       const response = await axios.get(
-        `${env.BOOKING_SERVICE_URL}/api/v1/bookings/restaurant-dining/admin/payments`,
+        `${env.BOOKING_SERVICE_URL}/api/v1/bookings/restaurant-dining/admin/${restaurantPaymentLedger ? "payment-orders" : "payments"}`,
         { headers: { Authorization: authorization }, timeout: 5000 },
       );
-      orders = response.data?.data?.orders || [];
+      const data = response.data?.data;
+      orders = Array.isArray(data) ? data : data?.orders || [];
     } catch {
       throw new ServiceUnavailableException("Could not verify hotel-scoped restaurant orders");
     }
@@ -249,23 +273,51 @@ export class RestaurantPaymentService {
       where: { orderId: { in: orders.map((order) => order.id) } },
       orderBy: { createdAt: "desc" },
     });
-    const hotelsByOrderId = new Map(orders.map((order) => [order.id, order.hotel_id]));
-    return records.map((payment) => ({
-      id: payment.id,
-      bookingId: payment.orderId,
-      bookingCode: payment.orderCode,
-      amount: payment.amount,
-      currency: payment.currency,
-      status: payment.status,
-      provider: payment.provider,
-      paymentMethod: payment.paymentMethod,
-      receiptUrl: payment.receiptUrl,
-      metadata: {
-        ...((payment.metadata as Record<string, unknown> | null) || {}),
-        hotelId: hotelsByOrderId.get(payment.orderId),
-        paymentPurpose: "RESTAURANT_ORDER",
-      },
-      createdAt: payment.createdAt,
-    }));
+    const ordersById = new Map(orders.map((order) => [order.id, order]));
+    return records.map((payment) => {
+      const order = ordersById.get(payment.orderId);
+      return {
+        id: payment.id,
+        bookingId: payment.orderId,
+        bookingCode: payment.orderCode,
+        amount: Number(payment.amount),
+        currency: payment.currency,
+        status: payment.status,
+        provider: payment.provider,
+        paymentMethod: payment.paymentMethod,
+        receiptUrl: payment.receiptUrl,
+        metadata: {
+          ...((payment.metadata as Record<string, unknown> | null) || {}),
+          hotelId: order?.hotel_id,
+          paymentPurpose: "RESTAURANT_ORDER",
+        },
+        createdAt: payment.createdAt,
+        paidAt: order?.paid_at ?? (payment.status === "SUCCESS" ? payment.createdAt : null),
+        hotelId: order?.hotel_id,
+        hotelName: order?.hotel_name,
+        restaurantId: order?.restaurant_id,
+        restaurantName: order?.restaurant_name,
+        reservationCode: order?.reservation_code,
+        tableNumber: order?.table_number,
+        guestName: order?.guest_name,
+        guestEmail: order?.guest_email,
+        guestPhone: order?.guest_phone,
+        orderStatus: order?.order_status ?? order?.status,
+        orderTotal: Number(order?.total ?? payment.amount),
+        items: Array.isArray(order?.items) ? order.items.flatMap((item) => {
+          if (!isRecord(item) || typeof item.name !== "string") return [];
+          const quantity = Number(item.quantity);
+          const unitPrice = Number(item.unitPrice);
+          const lineTotal = Number(item.lineTotal);
+          return [{
+            menuItemId: typeof item.menuItemId === "string" ? item.menuItemId : undefined,
+            name: item.name,
+            quantity: Number.isFinite(quantity) ? quantity : 0,
+            unitPrice: Number.isFinite(unitPrice) ? unitPrice : 0,
+            lineTotal: Number.isFinite(lineTotal) ? lineTotal : 0,
+          }];
+        }) : [],
+      };
+    });
   }
 }

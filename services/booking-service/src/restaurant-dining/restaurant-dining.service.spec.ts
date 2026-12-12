@@ -89,3 +89,28 @@ test("completed unpaid orders cannot enter checkout", async () => {
     (error: unknown) => error instanceof ConflictException,
   );
 });
+
+test("restaurant payment order lookup is scoped to the user's assigned hotel", async () => {
+  let queryParameters: unknown[] = [];
+  const database = {
+    query: async (_statement: string, parameters: unknown[]) => {
+      queryParameters = parameters;
+      return { rows: [{ id: "order-1", hotel_id: "hotel-1", order_status: "SERVED" }] };
+    },
+  };
+  const service = new RestaurantDiningService(
+    database as unknown as DatabaseService,
+    {} as unknown as BookingService,
+  );
+  const manager: AuthenticatedUser = {
+    id: "manager",
+    email: "manager@example.test",
+    role: "RESTAURANT_MANAGER",
+    hotelId: "hotel-1",
+  };
+
+  const orders = await service.listAdminRestaurantPaymentOrders(manager);
+
+  assert.equal(orders.length, 1);
+  assert.deepEqual(queryParameters, ["hotel-1", ["SERVED", "COMPLETED"]]);
+});

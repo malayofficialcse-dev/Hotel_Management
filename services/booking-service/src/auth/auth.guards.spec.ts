@@ -110,6 +110,34 @@ test("restaurant order permissions can be granted independently", () => {
   assert.equal(createGuard("restaurantOrders", "edit").canActivate(context), true);
 });
 
+test("restaurant managers can view restaurant payments without generic payment access", () => {
+  const context = createContext({
+    id: "restaurant-manager",
+    email: "manager@hotel.example",
+    role: "RESTAURANT_MANAGER",
+    hotelId: "hotel-1",
+    permissions: null,
+  });
+
+  assert.equal(createGuard("restaurantPayments", "view").canActivate(context), true);
+  assert.throws(() => createGuard("payments", "view").canActivate(context), /payments\.view/);
+});
+
+test("explicit restaurant payment denial overrides the manager preset", () => {
+  const context = createContext({
+    id: "restaurant-manager",
+    email: "manager@hotel.example",
+    role: "RESTAURANT_MANAGER",
+    hotelId: "hotel-1",
+    permissions: {
+      restaurantOrders: { view: true, edit: true },
+      restaurantPayments: { view: false },
+    },
+  });
+
+  assert.throws(() => createGuard("restaurantPayments", "view").canActivate(context), /restaurantPayments\.view/);
+});
+
 test("an explicit front-desk denial overrides the role preset", () => {
   const context = createContext({
     id: "front-desk-user",

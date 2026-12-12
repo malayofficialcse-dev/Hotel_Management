@@ -38,6 +38,7 @@ const icons: Record<AdminSection, string> = {
   "restaurant-dining": "▦",
   "restaurant-front-desk": "✓",
   "restaurant-orders": "▤",
+  "restaurant-payments": "₹",
   reports: "▥",
   notifications: "♧",
   audit: "◷",
@@ -53,6 +54,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const [searchOpen, setSearchOpen] = useState(false);
   const [hrExpanded, setHrExpanded] = useState(["employees", "payroll", "holidays", "leave", "attendance", "letters"].includes(current));
   const [employeeExpanded, setEmployeeExpanded] = useState(["my-attendance", "my-leave", "my-letters", "my-payslips"].includes(current));
+  const [restaurantsExpanded, setRestaurantsExpanded] = useState(["restaurants", "restaurant-dining", "restaurant-front-desk", "restaurant-orders", "restaurant-payments"].includes(current));
 
   const [rbacVersion, setRbacVersion] = useState(0);
 
@@ -109,6 +111,8 @@ export function AdminShell({ children }: { children: ReactNode }) {
               ? "restaurantFrontDesk"
             : secId === "restaurant-orders"
               ? "restaurantOrders"
+            : secId === "restaurant-payments"
+              ? "restaurantPayments"
             : secId) as AdminModule;
       const modPerm = effectivePermissions[moduleId];
       return Boolean(modPerm && modPerm.view);
@@ -244,29 +248,32 @@ export function AdminShell({ children }: { children: ReactNode }) {
             let lastGroup = "";
             return visibleNavItems.map((item) => {
               const currentGroup = item.group || (
-                ["dashboard", "hotels", "rooms", "reservations", "customers", "departments", "employees", "housekeeping", "guest-requests", "roles", "payments", "offers", "reviews", "restaurants", "restaurant-dining", "restaurant-front-desk", "restaurant-orders"].includes(item.id)
+                ["dashboard", "hotels", "rooms", "reservations", "customers", "departments", "employees", "housekeeping", "guest-requests", "roles", "payments", "offers", "reviews"].includes(item.id)
                   ? "WORKSPACE"
                   : ["reports"].includes(item.id)
                     ? "INSIGHTS"
                     : "SYSTEM"
               );
               const showGroupHeader = currentGroup !== lastGroup;
+              const isCollapsibleGroup = ["HR", "EMPLOYEE", "RESTAURANTS"].includes(currentGroup);
+              const groupExpanded = currentGroup === "HR" ? hrExpanded : currentGroup === "EMPLOYEE" ? employeeExpanded : restaurantsExpanded;
+              const groupLabel = currentGroup === "HR" ? "HUMAN RESOURCES" : currentGroup === "EMPLOYEE" ? "EMPLOYEE" : "RESTAURANTS";
               if (showGroupHeader) {
                 lastGroup = currentGroup;
               }
               return (
                 <div key={item.id}>
-                  {showGroupHeader && ["HR", "EMPLOYEE"].includes(currentGroup) && (
-                    <button type="button" className="admin-nav-group w-full cursor-pointer border-0 bg-transparent text-left" aria-expanded={currentGroup === "HR" ? hrExpanded : employeeExpanded} onClick={() => currentGroup === "HR" ? setHrExpanded((expanded) => !expanded) : setEmployeeExpanded((expanded) => !expanded)}>
-                      <span className="flex items-center justify-between"><span>{currentGroup === "HR" ? "HUMAN RESOURCES" : "EMPLOYEE"}</span><span aria-hidden="true">{(currentGroup === "HR" ? hrExpanded : employeeExpanded) ? "⌄" : "›"}</span></span>
+                  {showGroupHeader && isCollapsibleGroup && (
+                    <button type="button" className="admin-nav-group w-full cursor-pointer border-0 bg-transparent text-left" aria-expanded={groupExpanded} onClick={() => currentGroup === "HR" ? setHrExpanded((expanded) => !expanded) : currentGroup === "EMPLOYEE" ? setEmployeeExpanded((expanded) => !expanded) : setRestaurantsExpanded((expanded) => !expanded)}>
+                      <span className="flex items-center justify-between"><span>{groupLabel}</span><span aria-hidden="true">{groupExpanded ? "⌄" : "›"}</span></span>
                     </button>
                   )}
-                  {showGroupHeader && !["HR", "EMPLOYEE"].includes(currentGroup) && <div className="admin-nav-group">{currentGroup}</div>}
-                  {(!["HR", "EMPLOYEE"].includes(currentGroup) || (currentGroup === "HR" ? hrExpanded : employeeExpanded)) && <>
+                  {showGroupHeader && !isCollapsibleGroup && <div className="admin-nav-group">{currentGroup}</div>}
+                  {(!isCollapsibleGroup || groupExpanded) && <>
                   <Link
                     href={item.id === "dashboard" ? "/admin" : `/admin/${item.id}`}
                     className={`admin-nav-link ${current === item.id ? "is-active" : ""}`}
-                    style={["HR", "EMPLOYEE"].includes(currentGroup) ? { paddingLeft: "1.75rem" } : undefined}
+                    style={isCollapsibleGroup ? { paddingLeft: "1.75rem" } : undefined}
                     aria-current={current === item.id ? "page" : undefined}
                   >
                     <span className="admin-nav-icon" aria-hidden="true">{icons[item.id]}</span>

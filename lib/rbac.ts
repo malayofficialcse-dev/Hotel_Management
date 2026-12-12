@@ -14,6 +14,7 @@ export type AdminModule =
   | "restaurants"
   | "restaurantFrontDesk"
   | "restaurantOrders"
+  | "restaurantPayments"
   | "reports";
 
 export interface ModulePermission {
@@ -42,6 +43,7 @@ export const ADMIN_MODULES: { id: AdminModule; label: string; description: strin
   { id: "restaurants", label: "Restaurants", description: "Restaurant profiles, menus, pricing, and restaurant reviews" },
   { id: "restaurantFrontDesk", label: "Restaurant Front Desk", description: "Restaurant reservation check-in, checkout, and table occupancy" },
   { id: "restaurantOrders", label: "Restaurant Orders", description: "View and process orders for assigned restaurants" },
+  { id: "restaurantPayments", label: "Restaurant Order Payments", description: "View payments for restaurant food orders" },
   { id: "reports", label: "Reports", description: "Financial audits and reservation data summaries" },
 ];
 
@@ -61,6 +63,7 @@ export const FULL_PERMISSIONS: PermissionMatrix = {
   restaurants: { view: true, create: true, edit: true, delete: true },
   restaurantFrontDesk: { view: true, create: true, edit: true, delete: true },
   restaurantOrders: { view: true, create: true, edit: true, delete: true },
+  restaurantPayments: { view: true, create: false, edit: false, delete: false },
   reports: { view: true, create: true, edit: true, delete: true },
 };
 
@@ -80,6 +83,7 @@ export const NO_PERMISSIONS: PermissionMatrix = {
   restaurants: { view: false, create: false, edit: false, delete: false },
   restaurantFrontDesk: { view: false, create: false, edit: false, delete: false },
   restaurantOrders: { view: false, create: false, edit: false, delete: false },
+  restaurantPayments: { view: false, create: false, edit: false, delete: false },
   reports: { view: false, create: false, edit: false, delete: false },
 };
 
@@ -116,6 +120,7 @@ export const ROLE_PRESETS: Record<string, { label: string; description: string; 
       restaurants: { view: true, create: true, edit: true, delete: false },
       restaurantFrontDesk: { view: true, create: false, edit: true, delete: false },
       restaurantOrders: { view: true, create: false, edit: true, delete: false },
+      restaurantPayments: { view: true, create: false, edit: false, delete: false },
       reports: { view: true, create: false, edit: false, delete: false },
     },
   },
@@ -138,6 +143,7 @@ export const ROLE_PRESETS: Record<string, { label: string; description: string; 
       restaurants: { view: true, create: false, edit: false, delete: false },
       restaurantFrontDesk: { view: true, create: false, edit: true, delete: false },
       restaurantOrders: { view: false, create: false, edit: false, delete: false },
+      restaurantPayments: { view: false, create: false, edit: false, delete: false },
       reports: { view: false, create: false, edit: false, delete: false },
     },
   },
@@ -160,6 +166,7 @@ export const ROLE_PRESETS: Record<string, { label: string; description: string; 
       restaurants: { view: false, create: false, edit: false, delete: false },
       restaurantFrontDesk: { view: false, create: false, edit: false, delete: false },
       restaurantOrders: { view: false, create: false, edit: false, delete: false },
+      restaurantPayments: { view: false, create: false, edit: false, delete: false },
       reports: { view: false, create: false, edit: false, delete: false },
     },
   },
@@ -182,6 +189,7 @@ export const ROLE_PRESETS: Record<string, { label: string; description: string; 
       restaurants: { view: false, create: false, edit: false, delete: false },
       restaurantFrontDesk: { view: false, create: false, edit: false, delete: false },
       restaurantOrders: { view: false, create: false, edit: false, delete: false },
+      restaurantPayments: { view: false, create: false, edit: false, delete: false },
       reports: { view: false, create: false, edit: false, delete: false },
     },
   },
@@ -204,6 +212,7 @@ export const ROLE_PRESETS: Record<string, { label: string; description: string; 
       restaurants: { view: true, create: false, edit: false, delete: false },
       restaurantFrontDesk: { view: false, create: false, edit: false, delete: false },
       restaurantOrders: { view: false, create: false, edit: false, delete: false },
+      restaurantPayments: { view: true, create: false, edit: false, delete: false },
       reports: { view: true, create: false, edit: false, delete: false },
     },
   },
@@ -215,6 +224,7 @@ export const ROLE_PRESETS: Record<string, { label: string; description: string; 
       restaurants: { view: true, create: false, edit: true, delete: false },
       restaurantFrontDesk: { view: true, create: false, edit: true, delete: false },
       restaurantOrders: { view: true, create: false, edit: true, delete: false },
+      restaurantPayments: { view: true, create: false, edit: false, delete: false },
     },
   },
   RESTAURANT_STAFF: {
@@ -225,6 +235,7 @@ export const ROLE_PRESETS: Record<string, { label: string; description: string; 
       restaurants: { view: true, create: false, edit: true, delete: false },
       restaurantFrontDesk: { view: true, create: false, edit: true, delete: false },
       restaurantOrders: { view: true, create: false, edit: true, delete: false },
+      restaurantPayments: { view: false, create: false, edit: false, delete: false },
     },
   },
 };
@@ -253,7 +264,7 @@ function addRestaurantRoleFallback(
   permissions: Record<string, unknown>,
   role: string,
 ): PermissionMatrix {
-  for (const module of ["restaurantFrontDesk", "restaurantOrders"] as const) {
+  for (const module of ["restaurantFrontDesk", "restaurantOrders", "restaurantPayments"] as const) {
     const preset = ROLE_PRESETS[role.toUpperCase()]?.permissions[module];
     if (!Object.prototype.hasOwnProperty.call(permissions, module) && preset) {
       matrix[module] = preset;

@@ -9,6 +9,7 @@ export interface AuthenticatedRequest extends Request {
     email: string;
     role: string;
     hotelId?: string;
+    permissions?: Record<string, unknown> | null;
   };
 }
 
