@@ -171,7 +171,6 @@ export default function ReserveRestaurantTablePage() {
       router.push(`/restaurants/reservations/${encodeURIComponent(result.reservation.id)}`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not confirm your table.");
-    } finally {
       setSubmitting(false);
     }
   }
@@ -296,6 +295,17 @@ export default function ReserveRestaurantTablePage() {
         )}
       </main>
       <SiteFooter />
+      {submitting && (
+        <div role="status" aria-live="polite" aria-busy="true" className="fixed inset-0 z-[100] grid place-items-center bg-[#10251f]/95 p-6 text-white">
+          <div className="flex items-center gap-4 rounded-xl border border-white/15 bg-[#18352c] p-6 shadow-2xl">
+            <span aria-hidden="true" className="h-8 w-8 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+            <div>
+              <p className="text-sm font-semibold">Confirming your table</p>
+              <p className="mt-1 text-xs text-white/75">Securing your reservation and preparing your QR pass…</p>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }

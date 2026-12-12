@@ -104,9 +104,8 @@ export default function DiningReservationDetailsPage() {
           <Link href="/restaurants/reservations" className="text-xs font-semibold text-forest underline">My dining reservations</Link>
         </div>
 
-        {loading && <Surface className="mt-5 p-5 text-sm text-muted">Loading reservation…</Surface>}
         {!loading && error && !reservation && <p role="alert" className="mt-5 rounded-lg bg-blush p-4 text-sm text-red-800">{error}</p>}
-        {reservation && (
+        {!loading && reservation && (
           <div className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,1fr)_300px]">
             <div className="space-y-5">
               <Surface className="p-5">
@@ -181,6 +180,17 @@ export default function DiningReservationDetailsPage() {
         )}
       </main>
       <SiteFooter />
+      {loading && (
+        <div role="status" aria-live="polite" aria-busy="true" className="fixed inset-0 z-[100] grid place-items-center bg-[#10251f]/95 p-6 text-white">
+          <div className="flex items-center gap-4 rounded-xl border border-white/15 bg-[#18352c] p-6 shadow-2xl">
+            <span aria-hidden="true" className="h-8 w-8 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+            <div>
+              <p className="text-sm font-semibold">Loading your reservation</p>
+              <p className="mt-1 text-xs text-white/75">Preparing your check-in QR pass…</p>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }
