@@ -7,7 +7,7 @@ import { useEffect, useMemo, useState } from "react";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { Button, Surface } from "@/components/ui";
-import { api, type DiningOrder, type DiningReservation, type Restaurant } from "@/lib/api-client";
+import { api, type DiningOrder, type DiningReservation, type Restaurant, type RestaurantOrderBill } from "@/lib/api-client";
 import type { Hotel } from "@/lib/data";
 
 const money = (value: number) => `₹${value.toLocaleString("en-IN")}`;
@@ -37,6 +37,10 @@ export default function DiningReservationDetailsPage() {
   const [error, setError] = useState("");
   const [paidOrder, setPaidOrder] = useState("");
   const [orderNotice, setOrderNotice] = useState("");
+  const [bills, setBills] = useState<Record<string, RestaurantOrderBill>>({});
+  const [selectedBillOrderId, setSelectedBillOrderId] = useState("");
+  const [billLoadingOrderId, setBillLoadingOrderId] = useState("");
+  const [billErrors, setBillErrors] = useState<Record<string, string>>({});
 
   async function loadReservation() {
     const record = await api.getDiningReservation(reservationId);
@@ -124,6 +128,8 @@ export default function DiningReservationDetailsPage() {
     () => menuCategory === "All" ? availableMenuItems : availableMenuItems.filter((item) => item.category === menuCategory),
     [availableMenuItems, menuCategory],
   );
+  const selectedBill = selectedBillOrderId ? bills[selectedBillOrderId] : undefined;
+  const selectedBillOrder = orders.find((order) => order.id === selectedBillOrderId);
 
   async function submitOrder() {
     if (!reservation || reservation.status !== "CHECKED_IN" || !Object.values(cart).some(Boolean)) return;
@@ -145,6 +151,30 @@ export default function DiningReservationDetailsPage() {
     }
   }
 
+  async function toggleBill(order: DiningOrder) {
+    if (selectedBillOrderId === order.id) {
+      setSelectedBillOrderId("");
+      return;
+    }
+    setSelectedBillOrderId(order.id);
+    if (bills[order.id]) return;
+
+    setBillLoadingOrderId(order.id);
+    setBillErrors((current) => ({ ...current, [order.id]: "" }));
+    try {
+      const bill = await api.getRestaurantOrderBill(order.id);
+      setBills((current) => ({ ...current, [order.id]: bill }));
+    } catch (cause) {
+      setBillErrors((current) => ({
+        ...current,
+        [order.id]: cause instanceof Error ? cause.message : "Could not load this bill.",
+      }));
+      setSelectedBillOrderId("");
+    } finally {
+      setBillLoadingOrderId("");
+    }
+  }
+
   return (
     <>
       <SiteHeader />
@@ -159,6 +189,7 @@ export default function DiningReservationDetailsPage() {
 
         {!loading && error && <p role="alert" className="mt-5 rounded-lg bg-blush p-4 text-sm text-red-800">{error}</p>}
         {!loading && reservation && (
+          <>
           <div className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,1fr)_300px]">
             <div className="space-y-5">
               <Surface className="p-5">
@@ -347,6 +378,22 @@ export default function DiningReservationDetailsPage() {
                                 Pay now · {money(Number(order.total))}
                               </Link>
                             )}
+                            {order.paid_at && (
+                              <button
+                                type="button"
+                                disabled={billLoadingOrderId === order.id}
+                                aria-expanded={selectedBillOrderId === order.id}
+                                onClick={() => void toggleBill(order)}
+                                className="mt-2 w-full rounded-lg border border-forest px-3 py-2 text-[9px] font-semibold text-forest disabled:opacity-60"
+                              >
+                                {billLoadingOrderId === order.id
+                                  ? "Loading bill…"
+                                  : selectedBillOrderId === order.id
+                                    ? "Hide bill"
+                                    : "View bill"}
+                              </button>
+                            )}
+                            {billErrors[order.id] && <p role="alert" className="mt-2 text-[9px] text-red-700">{billErrors[order.id]}</p>}
                           </div>
                         </article>
                       );
@@ -358,6 +405,81 @@ export default function DiningReservationDetailsPage() {
               </Surface>
             </div>
           </div>
+          {selectedBill && selectedBillOrder && (
+            <Surface className="mt-5 p-5 sm:p-7" aria-label="Restaurant order bill">
+              <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line pb-4">
+                <div>
+                  <p className="text-[9px] font-bold tracking-[1.4px] text-forest">PAID RESTAURANT BILL</p>
+                  <h2 className="mt-1 text-lg font-semibold">{selectedBill.billNumber || `Bill · ${selectedBill.orderCode}`}</h2>
+                  <p className="mt-1 text-[10px] text-muted">Order {selectedBill.orderCode} · Paid {formatDateTime(selectedBill.paidAt)}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedBillOrderId("")}
+                  className="rounded-lg border border-line px-3 py-2 text-[10px] font-semibold text-muted"
+                >
+                  Close bill
+                </button>
+              </div>
+
+              <div className="grid gap-4 border-b border-line py-4 sm:grid-cols-2 lg:grid-cols-3">
+                <div>
+                  <p className="text-[9px] font-bold tracking-wider text-muted">HOTEL</p>
+                  <p className="mt-1 text-xs font-semibold">{hotel?.name || reservation.hotel_id}</p>
+                  {hotel?.location && <p className="mt-1 text-[10px] text-muted">{hotel.location}{hotel.city ? ` · ${hotel.city}` : ""}</p>}
+                </div>
+                <div>
+                  <p className="text-[9px] font-bold tracking-wider text-muted">RESTAURANT</p>
+                  <p className="mt-1 text-xs font-semibold">{restaurant?.name || reservation.restaurant_name}</p>
+                  {restaurant?.address && <p className="mt-1 text-[10px] text-muted">{restaurant.address}</p>}
+                </div>
+                <div>
+                  <p className="text-[9px] font-bold tracking-wider text-muted">GUEST</p>
+                  <p className="mt-1 text-xs font-semibold">{reservation.guest_name}</p>
+                  <p className="mt-1 text-[10px] text-muted">{reservation.guest_email || reservation.guest_phone}</p>
+                </div>
+                <div>
+                  <p className="text-[9px] font-bold tracking-wider text-muted">TABLE & RESERVATION</p>
+                  <p className="mt-1 text-xs font-semibold">Table {reservation.table_number} · {reservation.reservation_code}</p>
+                  <p className="mt-1 text-[10px] text-muted">{formatDateTime(reservation.starts_at)} – {formatDateTime(reservation.ends_at)}</p>
+                </div>
+                <div>
+                  <p className="text-[9px] font-bold tracking-wider text-muted">PAYMENT</p>
+                  <p className="mt-1 text-xs font-semibold">{selectedBill.paymentMethod || selectedBill.provider}</p>
+                  <p className="mt-1 break-all text-[10px] text-muted">Transaction {selectedBill.transactionId || selectedBill.paymentId}</p>
+                </div>
+                <div>
+                  <p className="text-[9px] font-bold tracking-wider text-muted">ORDER PLACED</p>
+                  <p className="mt-1 text-xs font-semibold">{formatDateTime(selectedBillOrder.created_at)}</p>
+                  <p className="mt-1 text-[10px] text-muted">Party of {reservation.party_size} · {selectedBill.paymentStatus}</p>
+                </div>
+              </div>
+
+              <div className="py-4">
+                <h3 className="text-xs font-semibold">Items</h3>
+                <div className="mt-3 space-y-2">
+                  {selectedBill.items.map((item, index) => (
+                    <div key={`${item.name}-${index}`} className="flex flex-wrap justify-between gap-2 text-xs">
+                      <span className="text-muted">{item.quantity} × {item.name}</span>
+                      <span className="font-medium">{money(Number(item.lineTotal))}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-end justify-between gap-3 border-t border-line pt-4">
+                <div className="text-[10px] text-muted">
+                  <p>Bill number: {selectedBill.billNumber || selectedBill.orderCode}</p>
+                  <p className="mt-1">Payment reference: {selectedBill.transactionId || selectedBill.paymentId}</p>
+                </div>
+                <div className="text-right">
+                  <p className="text-[10px] text-muted">Order total · {selectedBill.currency}</p>
+                  <p className="mt-1 text-lg font-bold text-forest">{money(Number(selectedBill.amountPaid))}</p>
+                </div>
+              </div>
+            </Surface>
+          )}
+          </>
         )}
       </main>
       <SiteFooter />

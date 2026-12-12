@@ -256,6 +256,46 @@ export class RestaurantPaymentService {
     };
   }
 
+  async getOrderBill(orderId: string, userId: string, role: string, authorization: string) {
+    if (!UUID_PATTERN.test(orderId)) throw new BadRequestException("Invalid restaurant order ID");
+    const order = await this.getOrder(orderId, authorization);
+    if (!isStaffRole(role) && order.user_id !== userId) {
+      throw new NotFoundException("Restaurant order bill not found");
+    }
+
+    const payment = await this.repo.restaurantPayment.findUnique({ where: { orderId } });
+    if (!payment || payment.status !== "SUCCESS" || !order.paid_at) {
+      throw new NotFoundException("Paid restaurant order bill not found");
+    }
+    if (!isStaffRole(role) && payment.userId !== userId) {
+      throw new NotFoundException("Restaurant order bill not found");
+    }
+    if (payment.orderCode !== order.order_code || Number(payment.amount) !== Number(order.total)) {
+      throw new ConflictException("Restaurant bill does not match the order");
+    }
+
+    const metadata = isRecord(payment.metadata) ? payment.metadata : {};
+    return {
+      billNumber: typeof metadata.billNumber === "string" ? metadata.billNumber : undefined,
+      transactionId: typeof metadata.transactionId === "string" ? metadata.transactionId : undefined,
+      paymentId: payment.id,
+      orderId: order.id,
+      orderCode: order.order_code,
+      reservationId: order.reservation_id,
+      restaurantId: order.restaurant_id,
+      hotelId: order.hotel_id,
+      items: order.items,
+      orderTotal: Number(order.total),
+      amountPaid: Number(payment.amount),
+      currency: payment.currency,
+      paymentStatus: payment.status,
+      paymentMethod: payment.paymentMethod,
+      provider: payment.provider,
+      paidAt: order.paid_at,
+      receiptUrl: payment.receiptUrl,
+    };
+  }
+
   async getAdminPayments(authorization: string, restaurantPaymentLedger = false) {
     let orders: RestaurantOrderPaymentDetails[] = [];
     try {

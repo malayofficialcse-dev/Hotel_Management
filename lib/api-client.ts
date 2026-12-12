@@ -1563,6 +1563,9 @@ export const api = {
       { method: "POST", body: JSON.stringify(data) },
     );
   },
+  getRestaurantOrderBill(orderId: string) {
+    return paymentRequest<RestaurantOrderBill>(`/payments/restaurant-orders/${encodeURIComponent(orderId)}/bill`);
+  },
   confirmPaymentIntent(data: string | { paymentId: string; paymentMethod?: string;[key: string]: unknown }) {
     const body = typeof data === "string" ? { paymentId: data } : data;
     return paymentRequest<{ success: boolean; message: string; payment: any; billNumber?: string; receiptUrl?: string }>("/payments/confirm", {
@@ -1665,6 +1668,25 @@ export interface RestaurantOrderPaymentRecord {
   orderStatus?: string;
   orderTotal?: number;
   items?: Array<{ menuItemId?: string; name: string; quantity: number; unitPrice: number; lineTotal: number }>;
+}
+export interface RestaurantOrderBill {
+  billNumber?: string;
+  transactionId?: string;
+  paymentId: string;
+  orderId: string;
+  orderCode: string;
+  reservationId: string;
+  restaurantId: string;
+  hotelId: string;
+  items: Array<{ name: string; quantity: number; lineTotal: number }>;
+  orderTotal: number;
+  amountPaid: number;
+  currency: string;
+  paymentStatus: string;
+  paymentMethod?: string | null;
+  provider: string;
+  paidAt: string;
+  receiptUrl?: string | null;
 }
 export interface AdminReview { _id: string; hotelId: string; userName: string; rating: number; title?: string; comment: string; bookingCode?: string; verifiedBooking?: boolean; helpfulCount?: number; isApproved: boolean; isHidden: boolean; createdAt: string; }
 

@@ -83,6 +83,15 @@ export class PaymentController {
     );
   }
 
+  @Get("restaurant-orders/:orderId/bill")
+  getRestaurantOrderBill(
+    @Param("orderId") orderId: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    const { userId, role, authorization } = this.getAuthContext(request);
+    return this.restaurantPaymentService.getOrderBill(orderId, userId, role, authorization);
+  }
+
   @Get("restaurant-orders/admin")
   getAdminRestaurantOrderPayments(@Req() request: AuthenticatedRequest) {
     const { role, hotelId, authorization } = this.getAuthContext(request);
