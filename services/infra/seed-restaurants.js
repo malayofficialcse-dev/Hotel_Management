@@ -30,6 +30,7 @@ const DISH_IMAGES = {
   pastry: image("photo-1551024506-0bccd828d307"),
   coffee: image("photo-1509042239860-f550ce710b93"),
   noodles: image("photo-1569718212165-3a8278d5f624"),
+  drinks: image("photo-1513558161293-cdaf765edfd7"),
 };
 
 const dish = (name, category, price, description, photo, dietaryTags = []) => ({
@@ -115,6 +116,60 @@ const MENUS = {
   ],
 };
 
+const SERVICE_MENU = [
+  dish("Masala Dosa", "Breakfast", 280, "Crisp rice-and-lentil crepe filled with spiced potato, served with sambar and chutneys.", DISH_IMAGES.dosa, ["vegetarian"]),
+  dish("Idli and Medu Vada", "Breakfast", 220, "Steamed rice cakes and a crisp lentil fritter served with coconut chutney and sambar.", DISH_IMAGES.indian, ["vegetarian", "gluten-free"]),
+  dish("Seasonal Fruit and Yogurt Bowl", "Breakfast", 260, "Fresh seasonal fruit with house-set yogurt, honey, and toasted seeds.", DISH_IMAGES.vegetables, ["vegetarian", "contains dairy"]),
+  dish("Crispy Vegetable Pakora", "Snacks", 240, "Seasonal vegetables dipped in spiced gram-flour batter and fried until crisp.", DISH_IMAGES.vegetables, ["vegetarian", "vegan"]),
+  dish("Paneer Tikka", "Snacks", 360, "Yogurt-marinated paneer and peppers chargrilled with house spices.", DISH_IMAGES.grill, ["vegetarian", "contains dairy"]),
+  dish("Chicken 65", "Snacks", 380, "Crisp chicken bites tossed with curry leaves, chilli, and a tangy spice blend.", DISH_IMAGES.grill),
+  dish("Seasonal Vegetarian Thali", "Lunch", 480, "Rice, breads, lentils, seasonal vegetables, pickle, and a small dessert.", DISH_IMAGES.indian, ["vegetarian"]),
+  dish("Chicken Dum Biryani", "Lunch", 560, "Fragrant basmati rice layered with spiced chicken, herbs, and fried onions.", DISH_IMAGES.biryani),
+  dish("Paneer Butter Masala with Naan", "Lunch", 520, "Tandoor-finished paneer in a creamy tomato gravy, served with butter naan.", DISH_IMAGES.curry, ["vegetarian", "contains dairy"]),
+  dish("Pepper Chicken Curry", "Dinner", 590, "Slow-cooked chicken with cracked pepper, curry leaves, and roasted spices.", DISH_IMAGES.curry),
+  dish("Grilled Fish with Lemon Rice", "Dinner", 680, "Herb-marinated fish grilled to order with lemon rice and seasonal greens.", DISH_IMAGES.fish, ["gluten-free"]),
+  dish("Vegetable Kadai with Jeera Rice", "Dinner", 460, "Seasonal vegetables in a toasted-spice tomato gravy with cumin rice.", DISH_IMAGES.vegetables, ["vegetarian"]),
+  dish("Gulab Jamun", "Desserts", 180, "Warm milk-solid dumplings finished with cardamom syrup.", DISH_IMAGES.dessert, ["vegetarian", "contains dairy"]),
+  dish("Chocolate Brownie", "Desserts", 240, "Warm chocolate brownie served with vanilla ice cream.", DISH_IMAGES.pastry, ["vegetarian", "contains dairy", "contains gluten"]),
+  dish("Virgin Mint Mojito", "Mojitos", 220, "A refreshing non-alcoholic mix of mint, lime, soda, and crushed ice.", DISH_IMAGES.drinks, ["non-alcoholic"]),
+  dish("Mango Mojito", "Mojitos", 260, "Ripe mango, mint, lime, and soda served over crushed ice.", DISH_IMAGES.drinks, ["non-alcoholic"]),
+  dish("Berry Mojito", "Mojitos", 280, "Mixed berries muddled with mint and lime, topped with chilled soda.", DISH_IMAGES.drinks, ["non-alcoholic"]),
+];
+
+const REQUIRED_MENU_CATEGORIES = ["Breakfast", "Snacks", "Lunch", "Dinner", "Desserts", "Mojitos"];
+
+function mergeMenuItems(existingItems, seededItems) {
+  let changed = false;
+  const seededByName = new Map(seededItems.map((item) => [item.name.trim().toLowerCase(), item]));
+  const menuItems = (Array.isArray(existingItems) ? existingItems : [])
+    .filter((item) => item && typeof item === "object" && !Array.isArray(item))
+    .map((item) => {
+      if (!item._id) changed = true;
+      const seedItem = seededByName.get(String(item.name || "").trim().toLowerCase());
+      const itemImage = item.image || seedItem?.image || DISH_IMAGES.indian;
+      if (!item.image) changed = true;
+      const isAvailable = typeof item.isAvailable === "boolean" ? item.isAvailable : true;
+      if (typeof item.isAvailable !== "boolean") changed = true;
+      return {
+        ...item,
+        _id: item._id || new mongoose.Types.ObjectId(),
+        image: itemImage,
+        isAvailable,
+      };
+    });
+  const names = new Set(menuItems.map((item) => String(item.name || "").trim().toLowerCase()));
+
+  for (const item of seededItems) {
+    const name = item.name.trim().toLowerCase();
+    if (names.has(name)) continue;
+    menuItems.push({ ...item, _id: new mongoose.Types.ObjectId() });
+    names.add(name);
+    changed = true;
+  }
+
+  return { menuItems, changed };
+}
+
 const PROFILES = {
   "palm-house": { name: "Palm & Pepper", cuisine: ["Goan", "Coastal", "Seafood"], menu: "coastal", image: 3, hours: "Daily · 7:00 AM–10:30 PM", priceRange: "₹180–₹780 per dish" },
   "haveli": { name: "Rang Mahal Kitchen", cuisine: ["Rajasthani", "North Indian"], menu: "rajasthan", image: 2, hours: "Daily · 7:00 AM–10:30 PM", priceRange: "₹180–₹780 per dish" },
@@ -173,6 +228,7 @@ async function seedRestaurants() {
       if (!hotel.slug) throw new Error(`Hotel ${hotel.name || hotel._id} has no slug; cannot link a restaurant.`);
       const profile = PROFILES[hotel.slug] || fallbackProfile(hotel);
       const menu = MENUS[profile.menu] || MENUS.default;
+      const seededMenu = [...menu, ...SERVICE_MENU];
       const document = {
         hotelId: hotel.slug,
         name: profile.name,
@@ -184,38 +240,58 @@ async function seedRestaurants() {
         priceRange: profile.priceRange,
         image: RESTAURANT_IMAGES[profile.image],
         isActive: true,
-        menuItems: menu.map((item) => ({ ...item })),
+        menuItems: [],
       };
-      const result = await collection.updateOne(
-        { hotelId: hotel.slug, isActive: true },
-        { $setOnInsert: { ...document, createdAt: new Date(), updatedAt: new Date() } },
-        { upsert: true },
-      );
-      if (result.upsertedCount) inserted++;
-      else alreadyPresent++;
+      const existingRestaurants = await collection.find({ hotelId: hotel.slug, isActive: true }).toArray();
+      if (existingRestaurants.length) {
+        for (const existing of existingRestaurants) {
+          const merged = mergeMenuItems(existing.menuItems, seededMenu);
+          const updates = {};
+          if (merged.changed) updates.menuItems = merged.menuItems;
+          if (!existing.image) updates.image = document.image;
+          if (Object.keys(updates).length) {
+            updates.updatedAt = new Date();
+            await collection.updateOne({ _id: existing._id }, { $set: updates });
+          }
+        }
+        alreadyPresent++;
+      } else {
+        const merged = mergeMenuItems([], seededMenu);
+        await collection.insertOne({
+          ...document,
+          menuItems: merged.menuItems,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        });
+        inserted++;
+      }
     }
 
     const seededRows = await collection.find({
       hotelId: { $in: hotels.map((hotel) => hotel.slug) },
       isActive: true,
-    }, { projection: { hotelId: 1, image: 1, menuItems: 1 } }).toArray();
-    const byHotel = new Map(seededRows.map((restaurant) => [restaurant.hotelId, restaurant]));
-    const incompleteHotels = hotels.filter((hotel) => {
-      const restaurant = byHotel.get(hotel.slug);
-      return !restaurant || !restaurant.image || !restaurant.menuItems?.length ||
-        restaurant.menuItems.some((item) => !item.image);
-    }).map((hotel) => hotel.slug);
+    }, { projection: { hotelId: 1, name: 1, image: 1, menuItems: 1 } }).toArray();
+    const activeHotels = new Set(seededRows.map((restaurant) => restaurant.hotelId));
+    const missingHotels = hotels.filter((hotel) => !activeHotels.has(hotel.slug)).map((hotel) => hotel.slug);
+    const incompleteRestaurants = seededRows.filter((restaurant) =>
+      !restaurant.image || !restaurant.menuItems?.length ||
+      restaurant.menuItems.some((item) => !item.image || !item._id) ||
+      REQUIRED_MENU_CATEGORIES.some((category) => !restaurant.menuItems.some((item) => item.category === category)),
+    );
     const menuItemCount = seededRows.reduce((total, restaurant) => total + (restaurant.menuItems?.length || 0), 0);
-    if (incompleteHotels.length) {
-      throw new Error(`Seed verification failed for hotels: ${incompleteHotels.join(", ")}`);
+    if (missingHotels.length || incompleteRestaurants.length) {
+      const incompleteNames = incompleteRestaurants.map((restaurant) => `${restaurant.hotelId}/${restaurant.name || "unnamed"}`);
+      throw new Error(`Seed verification failed. Missing hotels: ${missingHotels.join(", ") || "none"}. Incomplete restaurants: ${incompleteNames.join(", ") || "none"}.`);
     }
     console.log(JSON.stringify({
       activeHotels: hotels.length,
-      restaurantsWithImages: hotels.length - incompleteHotels.length,
+      restaurantsWithImages: seededRows.filter((restaurant) => Boolean(restaurant.image)).length,
       inserted,
       alreadyPresent,
       menuItemCount,
       menuItemsWithImages: menuItemCount,
+      restaurantCount: seededRows.length,
+      requiredCategories: REQUIRED_MENU_CATEGORIES,
     }, null, 2));
   } finally {
     await Promise.all([catalog.close(), restaurants.close()]);

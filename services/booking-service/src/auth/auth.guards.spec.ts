@@ -97,6 +97,19 @@ test("front-desk view access does not require restaurant table-edit permissions"
   assert.equal(guard.canActivate(context), true);
 });
 
+test("restaurant order permissions can be granted independently", () => {
+  const context = createContext({
+    id: "restaurant-user",
+    email: "restaurant@hotel.example",
+    role: "CUSTOM",
+    hotelId: "hotel-1",
+    permissions: { restaurantOrders: { view: true, edit: true } },
+  });
+
+  assert.equal(createGuard("restaurantOrders", "view").canActivate(context), true);
+  assert.equal(createGuard("restaurantOrders", "edit").canActivate(context), true);
+});
+
 test("an explicit front-desk denial overrides the role preset", () => {
   const context = createContext({
     id: "front-desk-user",

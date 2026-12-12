@@ -37,6 +37,7 @@ const icons: Record<AdminSection, string> = {
   restaurants: "♨",
   "restaurant-dining": "▦",
   "restaurant-front-desk": "✓",
+  "restaurant-orders": "▤",
   reports: "▥",
   notifications: "♧",
   audit: "◷",
@@ -106,6 +107,8 @@ export function AdminShell({ children }: { children: ReactNode }) {
             ? "restaurants"
             : secId === "restaurant-front-desk"
               ? "restaurantFrontDesk"
+            : secId === "restaurant-orders"
+              ? "restaurantOrders"
             : secId) as AdminModule;
       const modPerm = effectivePermissions[moduleId];
       return Boolean(modPerm && modPerm.view);
@@ -241,7 +244,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
             let lastGroup = "";
             return visibleNavItems.map((item) => {
               const currentGroup = item.group || (
-                ["dashboard", "hotels", "rooms", "reservations", "customers", "departments", "employees", "housekeeping", "guest-requests", "roles", "payments", "offers", "reviews", "restaurants", "restaurant-dining", "restaurant-front-desk"].includes(item.id)
+                ["dashboard", "hotels", "rooms", "reservations", "customers", "departments", "employees", "housekeeping", "guest-requests", "roles", "payments", "offers", "reviews", "restaurants", "restaurant-dining", "restaurant-front-desk", "restaurant-orders"].includes(item.id)
                   ? "WORKSPACE"
                   : ["reports"].includes(item.id)
                     ? "INSIGHTS"

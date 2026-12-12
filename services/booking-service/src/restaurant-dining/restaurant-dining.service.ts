@@ -26,10 +26,11 @@ const DEFAULT_FLOOR_FEATURES = [
   { id: "windows", type: "WINDOW", label: "Window view", x: 18, y: 55 },
 ];
 const ORDER_TRANSITIONS: Record<string, string[]> = {
-  NEW: ["ACCEPTED", "REJECTED"],
+  NEW: ["ACCEPTED"],
   ACCEPTED: ["PREPARING"],
   PREPARING: ["READY"],
-  READY: ["COMPLETED"],
+  READY: ["SERVED", "COMPLETED"],
+  SERVED: ["COMPLETED"],
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -114,9 +115,11 @@ export class RestaurantDiningService {
     if (isRecord(permissions) && Object.keys(permissions).length > 0) {
       const restaurantPermissions = permissions.restaurants;
       const frontDeskPermissions = permissions.restaurantFrontDesk;
+      const orderPermissions = permissions.restaurantOrders;
       if (
         (isRecord(restaurantPermissions) && restaurantPermissions.view === true) ||
-        (isRecord(frontDeskPermissions) && frontDeskPermissions.view === true)
+        (isRecord(frontDeskPermissions) && frontDeskPermissions.view === true) ||
+        (isRecord(orderPermissions) && orderPermissions.view === true)
       ) return;
       throw new ForbiddenException("Missing restaurants.view permission");
     }
@@ -772,7 +775,7 @@ export class RestaurantDiningService {
     );
     if (result.rows[0]) return result.rows[0];
     const existing = await this.database.query(
-      "SELECT * FROM restaurant_dining_orders WHERE id = $1 AND status IN ('NEW', 'ACCEPTED', 'PREPARING', 'READY', 'COMPLETED')",
+      "SELECT * FROM restaurant_dining_orders WHERE id = $1 AND status IN ('NEW', 'ACCEPTED', 'PREPARING', 'READY', 'SERVED', 'COMPLETED', 'REJECTED', 'CANCELLED')",
       [id],
     );
     if (existing.rows[0]) return existing.rows[0];
@@ -800,15 +803,36 @@ export class RestaurantDiningService {
     return { reservations: reservations.rows, orders: orders.rows };
   }
 
-  async updateOrderStatus(id: string, status: string, user: AuthenticatedUser) {
+  async listAdminDiningOrders(restaurantId: string, user: AuthenticatedUser) {
+    this.assertRestaurantView(user);
+    const hotelId = this.adminHotelId(user);
+    const result = await this.database.query(
+      `SELECT o.*, r.guest_name, r.guest_phone, r.reservation_code,
+              r.starts_at AS reservation_starts_at, r.ends_at AS reservation_ends_at,
+              r.guest_type, r.party_size, t.table_number
+       FROM restaurant_dining_orders o
+       JOIN restaurant_dining_reservations r ON r.id = o.reservation_id
+       JOIN restaurant_dining_tables t ON t.id = r.table_id
+       WHERE o.restaurant_id = $1 AND ($2::text IS NULL OR o.hotel_id = $2)
+       ORDER BY o.created_at DESC LIMIT 300`,
+      [restaurantId, hotelId],
+    );
+    return result.rows;
+  }
+
+  async updateOrderStatus(id: string, restaurantId: string, status: string, user: AuthenticatedUser) {
     const order = await this.getOrder(id, user);
+    if (order.restaurant_id !== restaurantId) {
+      throw new NotFoundException("Restaurant order not found");
+    }
     if (!ORDER_TRANSITIONS[order.status]?.includes(status)) {
       throw new ConflictException(`Cannot move order from ${order.status} to ${status}`);
     }
     const result = await this.database.query(
-      "UPDATE restaurant_dining_orders SET status = $2, updated_at = NOW() WHERE id = $1 RETURNING *",
-      [id, status],
+      "UPDATE restaurant_dining_orders SET status = $2, updated_at = NOW() WHERE id = $1 AND restaurant_id = $3 AND status = $4 RETURNING *",
+      [id, status, restaurantId, order.status],
     );
+    if (!result.rows[0]) throw new ConflictException("Order status changed while this action was processing");
     return result.rows[0];
   }
 }

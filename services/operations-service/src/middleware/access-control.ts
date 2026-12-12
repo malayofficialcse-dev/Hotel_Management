@@ -1,6 +1,6 @@
 import type { NextFunction, Request, Response } from "express";
 
-type PropertyModule = "hotels" | "rooms" | "housekeeping" | "employees" | "departments" | "offers" | "reviews" | "restaurants" | "restaurantFrontDesk";
+type PropertyModule = "hotels" | "rooms" | "housekeeping" | "employees" | "departments" | "offers" | "reviews" | "restaurants" | "restaurantFrontDesk" | "restaurantOrders";
 type PermissionAction = "view" | "create" | "edit" | "delete";
 type AuthUser = {
   id?: string;
@@ -89,6 +89,9 @@ function getModulePermission(user: AuthUser, module: PropertyModule, action: Per
   const frontDeskRolePermission =
     ["HOTEL_MANAGER", "FRONT_DESK", "RESTAURANT_MANAGER", "RESTAURANT_STAFF"].includes(role) &&
     (action === "view" || action === "edit");
+  const restaurantOrderRolePermission =
+    ["HOTEL_MANAGER", "RESTAURANT_MANAGER", "RESTAURANT_STAFF"].includes(role) &&
+    (action === "view" || action === "edit");
   if (!isRecord(permissions) || Object.keys(permissions).length === 0) {
     if (module === "restaurants") {
       if (role === "HOTEL_MANAGER") return action !== "delete";
@@ -96,13 +99,15 @@ function getModulePermission(user: AuthUser, module: PropertyModule, action: Per
       return false;
     }
     if (module === "restaurantFrontDesk") return frontDeskRolePermission;
+    if (module === "restaurantOrders") return restaurantOrderRolePermission;
     return undefined;
   }
 
   const modulePermission = permissions[module];
   if (isRecord(modulePermission)) return modulePermission[action] === true;
-  if (module === "restaurantFrontDesk" && !Object.prototype.hasOwnProperty.call(permissions, module)) {
-    return frontDeskRolePermission;
+  if (!Object.prototype.hasOwnProperty.call(permissions, module)) {
+    if (module === "restaurantFrontDesk") return frontDeskRolePermission;
+    if (module === "restaurantOrders") return restaurantOrderRolePermission;
   }
   return false;
 }
@@ -157,9 +162,10 @@ export async function operationsAccessControl(req: Request, res: Response, next:
     const modulePermission = resourceModule && action
       ? getModulePermission(result.user, resourceModule, action)
       : undefined;
-    const restaurantFrontDeskListAccess = req.method === "GET" &&
+    const restaurantOperationsListAccess = req.method === "GET" &&
       req.path.replace(/\/$/, "") === "/api/v1/restaurants/admin" &&
-      getModulePermission(result.user, "restaurantFrontDesk", "view") === true;
+      (getModulePermission(result.user, "restaurantFrontDesk", "view") === true ||
+        getModulePermission(result.user, "restaurantOrders", "view") === true);
     const canUploadResourceImage = req.method === "POST" && /\/images\/?$/.test(req.path) &&
       resourceModule !== undefined &&
       (getModulePermission(result.user, resourceModule, "create") === true ||
@@ -201,11 +207,11 @@ export async function operationsAccessControl(req: Request, res: Response, next:
 
     if (!isAdmin && req.method === "GET" && listModule &&
       getModulePermission(result.user, listModule, "view") === false &&
-      !restaurantFrontDeskListAccess) {
+      !restaurantOperationsListAccess) {
       return res.status(403).json({ message: "View access required for this resource" });
     }
 
-    const hasModuleAccess = modulePermission === true || canUploadResourceImage || restaurantFrontDeskListAccess;
+    const hasModuleAccess = modulePermission === true || canUploadResourceImage || restaurantOperationsListAccess;
     if (role === "CUSTOMER" || (!STAFF_ROLES.has(role) && !hasModuleAccess)) {
       return res.status(403).json({ message: "Staff access required" });
     }

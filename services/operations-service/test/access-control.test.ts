@@ -429,6 +429,26 @@ test("restaurant front-desk view can load only its assigned hotel's restaurants"
   assert.equal((res.locals.authUser as { hotelId?: string }).hotelId, "assigned-hotel");
 });
 
+test("restaurant order view can load only its assigned hotel's restaurants", async () => {
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    valid: true,
+    user: {
+      id: "restaurant-user",
+      role: "CUSTOM",
+      hotelId: "assigned-hotel",
+      permissions: { restaurantOrders: { view: true } },
+    },
+  }), { status: 200 });
+
+  const req = createRequest("GET", "/api/v1/restaurants/admin");
+  const res = createResponse();
+  let nextCalled = false;
+  await operationsAccessControl(req, res, () => { nextCalled = true; });
+
+  assert.equal(nextCalled, true);
+  assert.equal(req.query.hotelId, "assigned-hotel");
+});
+
 test("employees can only use authenticated self-service HR routes", async () => {
   globalThis.fetch = async () => new Response(JSON.stringify({
     valid: true,

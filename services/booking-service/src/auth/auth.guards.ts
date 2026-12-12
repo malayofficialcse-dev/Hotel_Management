@@ -21,6 +21,7 @@ export type BookingPermissionModule =
   | "rooms"
   | "restaurants"
   | "restaurantFrontDesk"
+  | "restaurantOrders"
   | "payments";
 export type BookingPermissionAction = "view" | "edit";
 
@@ -44,6 +45,7 @@ const ROLE_PERMISSION_PRESETS: Record<
     rooms: { view: true },
     restaurants: { view: true, edit: true },
     restaurantFrontDesk: { view: true, edit: true },
+    restaurantOrders: { view: true, edit: true },
     payments: { view: true },
   },
   FRONT_DESK: {
@@ -52,15 +54,18 @@ const ROLE_PERMISSION_PRESETS: Record<
     rooms: { view: true },
     restaurants: { view: true },
     restaurantFrontDesk: { view: true, edit: true },
+    restaurantOrders: { view: false, edit: false },
     payments: { view: true },
   },
   RESTAURANT_MANAGER: {
     restaurants: { view: true, edit: true },
     restaurantFrontDesk: { view: true, edit: true },
+    restaurantOrders: { view: true, edit: true },
   },
   RESTAURANT_STAFF: {
     restaurants: { view: true, edit: true },
     restaurantFrontDesk: { view: true, edit: true },
+    restaurantOrders: { view: true, edit: true },
   },
   HOUSEKEEPING_SUPERVISOR: {
     housekeeping: { view: true, edit: true },
@@ -154,7 +159,7 @@ export class BookingPermissionGuard implements CanActivate {
       if (isRecord(directPermissions) && Object.keys(directPermissions).length > 0) {
         const modulePermissions = directPermissions[permission.module];
         if (isRecord(modulePermissions) && modulePermissions[permission.action] === true) return true;
-        return permission.module === "restaurantFrontDesk" &&
+        return (permission.module === "restaurantFrontDesk" || permission.module === "restaurantOrders") &&
           !Object.prototype.hasOwnProperty.call(directPermissions, permission.module) &&
           ROLE_PERMISSION_PRESETS[role]?.[permission.module]?.[permission.action] === true;
       }

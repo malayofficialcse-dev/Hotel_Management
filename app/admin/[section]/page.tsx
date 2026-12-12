@@ -27,6 +27,7 @@ const sections: AdminSection[] = [
   "restaurants",
   "restaurant-dining",
   "restaurant-front-desk",
+  "restaurant-orders",
   "reports",
   "notifications",
   "audit",

@@ -199,7 +199,7 @@ export class RestaurantPaymentService {
       } catch {
         throw new ServiceUnavailableException("Could not finalize the paid restaurant order");
       }
-    } else if (!["NEW", "ACCEPTED", "PREPARING", "READY", "COMPLETED"].includes(order.status)) {
+    } else if (!["NEW", "ACCEPTED", "PREPARING", "READY", "SERVED", "COMPLETED"].includes(order.status)) {
       throw new ConflictException("Restaurant order cannot be finalized");
     }
 

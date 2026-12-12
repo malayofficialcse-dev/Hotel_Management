@@ -187,6 +187,22 @@ export class RestaurantDiningController {
 
   @UseGuards(AuthGuard, BookingPermissionGuard)
   @RequireAnyBookingPermission(
+    { module: "restaurantOrders", action: "view" },
+    { module: "restaurants", action: "view" },
+  )
+  @Get("api/v1/bookings/restaurant-dining/admin/orders")
+  async adminDiningOrders(
+    @Query("restaurantId") restaurantId: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return success(await this.dining.listAdminDiningOrders(
+      validId(restaurantId ?? "", "restaurant ID"),
+      userFrom(request),
+    ));
+  }
+
+  @UseGuards(AuthGuard, BookingPermissionGuard)
+  @RequireAnyBookingPermission(
     { module: "restaurants", action: "view" },
     { module: "restaurantFrontDesk", action: "view" },
   )
@@ -318,7 +334,10 @@ export class RestaurantDiningController {
   }
 
   @UseGuards(AuthGuard, BookingPermissionGuard)
-  @RequireBookingPermission("restaurants", "edit")
+  @RequireAnyBookingPermission(
+    { module: "restaurantOrders", action: "edit" },
+    { module: "restaurants", action: "edit" },
+  )
   @Patch("api/v1/bookings/restaurant-dining/admin/orders/:id/status")
   async updateOrderStatus(
     @Param("id") id: string,
@@ -330,6 +349,11 @@ export class RestaurantDiningController {
     }
     const status = (body as Record<string, unknown>).status;
     if (typeof status !== "string") throw new BadRequestException("An order status is required");
-    return success(await this.dining.updateOrderStatus(validId(id, "order ID"), status, userFrom(request)));
+    return success(await this.dining.updateOrderStatus(
+      validId(id, "order ID"),
+      bodyRestaurantId(body),
+      status,
+      userFrom(request),
+    ));
   }
 }

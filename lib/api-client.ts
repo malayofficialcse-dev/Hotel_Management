@@ -575,10 +575,21 @@ export interface DiningOrder {
   user_id?: string | null;
   items: Array<{ menuItemId: string; name: string; quantity: number; unitPrice: number; lineTotal: number }>;
   total: number | string;
-  status: "PENDING_PAYMENT" | "NEW" | "ACCEPTED" | "PREPARING" | "READY" | "COMPLETED" | "REJECTED" | "CANCELLED";
+  status: "PENDING_PAYMENT" | "NEW" | "ACCEPTED" | "PREPARING" | "READY" | "SERVED" | "COMPLETED" | "REJECTED" | "CANCELLED";
   paid_at?: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface AdminDiningOrder extends DiningOrder {
+  guest_name: string;
+  guest_phone: string;
+  reservation_code: string;
+  reservation_starts_at: string;
+  reservation_ends_at: string;
+  guest_type: DiningReservation["guest_type"];
+  party_size: number;
+  table_number: string;
 }
 
 export interface HotelReviewStats {
@@ -1393,6 +1404,16 @@ export const api = {
   getAdminDiningOverview(restaurantId?: string) {
     const query = restaurantId ? `?restaurantId=${encodeURIComponent(restaurantId)}` : "";
     return bookingRequest<{ reservations: DiningReservation[]; orders: DiningOrder[] }>(`/bookings/restaurant-dining/admin${query}`);
+  },
+  getAdminDiningOrders(restaurantId: string) {
+    const query = new URLSearchParams({ restaurantId });
+    return bookingRequest<AdminDiningOrder[]>(`/bookings/restaurant-dining/admin/orders?${query.toString()}`);
+  },
+  updateAdminDiningOrderStatus(id: string, restaurantId: string, status: DiningOrder["status"]) {
+    return bookingRequest<DiningOrder>(`/bookings/restaurant-dining/admin/orders/${encodeURIComponent(id)}/status`, {
+      method: "PATCH",
+      body: JSON.stringify({ restaurantId, status }),
+    });
   },
   getAdminDiningFloorPlan(restaurantId: string) {
     const query = new URLSearchParams({ restaurantId });

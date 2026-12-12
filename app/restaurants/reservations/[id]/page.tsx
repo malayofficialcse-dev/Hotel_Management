@@ -12,6 +12,14 @@ import type { Hotel } from "@/lib/data";
 
 const money = (value: number) => `₹${value.toLocaleString("en-IN")}`;
 const formatDateTime = (value: string) => new Date(value).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
+const ORDER_PROGRESS: Array<{ status: DiningOrder["status"]; label: string }> = [
+  { status: "NEW", label: "Paid" },
+  { status: "ACCEPTED", label: "Accepted" },
+  { status: "PREPARING", label: "Preparing" },
+  { status: "READY", label: "Ready" },
+  { status: "SERVED", label: "Served" },
+  { status: "COMPLETED", label: "Complete" },
+];
 
 export default function DiningReservationDetailsPage() {
   const params = useParams<{ id: string }>();
@@ -23,6 +31,7 @@ export default function DiningReservationDetailsPage() {
   const [hotel, setHotel] = useState<Hotel | null>(null);
   const [hotelError, setHotelError] = useState("");
   const [cart, setCart] = useState<Record<string, number>>({});
+  const [menuCategory, setMenuCategory] = useState("All");
   const [orders, setOrders] = useState<DiningOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [placing, setPlacing] = useState(false);
@@ -86,9 +95,21 @@ export default function DiningReservationDetailsPage() {
       return sum + (item.isAvailable ? item.price * quantity : 0);
     }, 0);
   }, [cart, restaurant]);
+  const availableMenuItems = useMemo(
+    () => restaurant?.menuItems.filter((item): item is typeof item & { _id: string } => item.isAvailable && Boolean(item._id)) || [],
+    [restaurant],
+  );
+  const menuCategories = useMemo(
+    () => ["All", ...new Set(availableMenuItems.map((item) => item.category).filter(Boolean))],
+    [availableMenuItems],
+  );
+  const visibleMenuItems = useMemo(
+    () => menuCategory === "All" ? availableMenuItems : availableMenuItems.filter((item) => item.category === menuCategory),
+    [availableMenuItems, menuCategory],
+  );
 
   async function submitOrder() {
-    if (!reservation || !Object.keys(cart).length) return;
+    if (!reservation || reservation.status !== "CHECKED_IN" || !Object.values(cart).some(Boolean)) return;
     setPlacing(true);
     setError("");
     try {
@@ -172,27 +193,91 @@ export default function DiningReservationDetailsPage() {
               {reservation.status === "CHECKED_IN" ? (
                 <Surface className="p-5">
                   <div className="flex flex-wrap items-end justify-between gap-3">
-                    <div><h2 className="text-base font-semibold">Order from the menu</h2><p className="mt-1 text-xs text-muted">Your order is checked against the live restaurant menu and paid through StayEase checkout.</p></div>
+                    <div><h2 className="text-base font-semibold">Order from the menu</h2><p className="mt-1 text-xs text-muted">Available dishes from {restaurant?.name || "your restaurant"}. Your order is checked against the live menu and paid through StayEase checkout.</p></div>
                     <span className="text-xs font-semibold text-forest">{money(total)}</span>
                   </div>
-                  {restaurant?.menuItems?.length ? (
-                    <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                      {restaurant.menuItems.filter((item): item is typeof item & { _id: string } => item.isAvailable && Boolean(item._id)).map((item) => (
-                        <article key={item._id} className="flex items-center justify-between gap-3 rounded-lg border border-line p-3">
-                          <div className="min-w-0"><h3 className="text-xs font-semibold">{item.name}</h3><p className="mt-1 text-[10px] text-muted">{item.category} · {money(item.price)}</p></div>
-                          <div className="flex items-center gap-2">
-                            <button type="button" aria-label={`Remove one ${item.name}`} onClick={() => setCart((current) => ({ ...current, [item._id!]: Math.max(0, (current[item._id!] || 0) - 1) }))} className="h-7 w-7 rounded-full border border-line text-sm">−</button>
-                            <span className="w-4 text-center text-xs">{cart[item._id] || 0}</span>
-                            <button type="button" aria-label={`Add one ${item.name}`} onClick={() => setCart((current) => ({ ...current, [item._id!]: (current[item._id!] || 0) + 1 }))} className="h-7 w-7 rounded-full border border-forest text-sm text-forest">+</button>
-                          </div>
-                        </article>
-                      ))}
-                    </div>
-                  ) : <p className="mt-4 text-xs text-muted">This restaurant has no available menu items.</p>}
+                  {availableMenuItems.length ? (
+                    <>
+                      <div className="mt-4 flex gap-2 overflow-x-auto pb-1">
+                        {menuCategories.map((category) => (
+                          <button
+                            key={category}
+                            type="button"
+                            aria-pressed={menuCategory === category}
+                            onClick={() => setMenuCategory(category)}
+                            className={`shrink-0 rounded-full border px-3 py-1.5 text-[10px] font-semibold ${menuCategory === category ? "border-forest bg-forest text-white" : "border-line bg-white text-muted"}`}
+                          >
+                            {category}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                        {visibleMenuItems.map((item) => (
+                          <article key={item._id} className="overflow-hidden rounded-lg border border-line bg-white">
+                            <div className="grid grid-cols-[96px_minmax(0,1fr)]">
+                              {item.image ? (
+                                <img src={item.image} alt={item.name} loading="lazy" className="h-full min-h-[112px] w-full object-cover" />
+                              ) : (
+                                <div aria-hidden="true" className="grid min-h-[112px] place-items-center bg-mist text-2xl">🍽</div>
+                              )}
+                              <div className="flex min-w-0 flex-col justify-between gap-2 p-3">
+                                <div className="min-w-0">
+                                  <div className="flex items-start justify-between gap-2">
+                                    <h3 className="text-xs font-semibold">{item.name}</h3>
+                                    <span className="shrink-0 text-[10px] font-bold text-forest">{money(item.price)}</span>
+                                  </div>
+                                  <p className="mt-1 text-[9px] text-muted">{item.category}</p>
+                                  {item.description && <p className="mt-1 line-clamp-2 text-[9px] leading-4 text-muted">{item.description}</p>}
+                                  {item.dietaryTags?.length ? <p className="mt-1 text-[8px] font-medium text-forest">{item.dietaryTags.join(" · ")}</p> : null}
+                                </div>
+                                <div className="flex items-center justify-end gap-2">
+                                  <button type="button" aria-label={`Remove one ${item.name}`} onClick={() => setCart((current) => ({ ...current, [item._id]: Math.max(0, (current[item._id] || 0) - 1) }))} className="h-7 w-7 rounded-full border border-line text-sm">−</button>
+                                  <span className="w-4 text-center text-xs">{cart[item._id] || 0}</span>
+                                  <button type="button" aria-label={`Add one ${item.name}`} onClick={() => setCart((current) => ({ ...current, [item._id]: (current[item._id] || 0) + 1 }))} className="h-7 w-7 rounded-full border border-forest text-sm text-forest">+</button>
+                                </div>
+                              </div>
+                            </div>
+                          </article>
+                        ))}
+                      </div>
+                    </>
+                  ) : <p className="mt-4 text-xs text-muted">This restaurant has no available menu items right now.</p>}
                   {orders.length > 0 && (
                     <div className="mt-5 border-t border-line pt-4">
-                      <h3 className="text-xs font-semibold">Recent order status</h3>
-                      <div className="mt-2 space-y-2">{orders.map((order) => <p key={order.id} className="flex justify-between gap-2 text-[10px]"><span>{order.order_code}</span><strong>{order.status.replaceAll("_", " ")}</strong></p>)}</div>
+                      <h3 className="text-xs font-semibold">Your restaurant orders</h3>
+                      <div className="mt-2 space-y-3">
+                        {orders.map((order) => (
+                          <article key={order.id} className="rounded-lg border border-line p-3">
+                            <div className="flex flex-wrap items-start justify-between gap-2">
+                              <div>
+                                <p className="text-[10px] font-semibold">{order.order_code}</p>
+                                <p className="mt-1 text-[9px] text-muted">{formatDateTime(order.created_at)}</p>
+                              </div>
+                              <span className="rounded-full bg-mint px-2 py-1 text-[8px] font-bold text-forest">{order.status.replaceAll("_", " ")}</span>
+                            </div>
+                            {order.status !== "PENDING_PAYMENT" && ORDER_PROGRESS.some((step) => step.status === order.status) && (
+                              <ol aria-label={`Order progress: ${order.status.replaceAll("_", " ")}`} className="mt-3 grid grid-cols-6 gap-1">
+                                {ORDER_PROGRESS.map((step, index) => {
+                                  const currentStep = ORDER_PROGRESS.findIndex((item) => item.status === order.status);
+                                  const complete = index <= currentStep;
+                                  return (
+                                    <li key={step.status} className={`rounded px-1 py-1.5 text-center text-[7px] font-semibold ${complete ? "bg-mint text-forest" : "bg-mist text-muted"}`}>
+                                      {step.label}
+                                    </li>
+                                  );
+                                })}
+                              </ol>
+                            )}
+                            <div className="mt-2 space-y-1">
+                              {order.items.map((item) => <p key={`${order.id}-${item.menuItemId}`} className="flex justify-between gap-2 text-[9px] text-muted"><span>{item.quantity} × {item.name}</span><span>{money(Number(item.lineTotal))}</span></p>)}
+                            </div>
+                            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2">
+                              <span className="text-[9px] font-semibold">Total {money(Number(order.total))}{order.paid_at ? ` · Paid ${formatDateTime(order.paid_at)}` : ""}</span>
+                              {order.status === "PENDING_PAYMENT" && <Link href={`/booking/payment?restaurantOrder=${encodeURIComponent(order.id)}`} className="text-[9px] font-semibold text-forest underline">Complete payment</Link>}
+                            </div>
+                          </article>
+                        ))}
+                      </div>
                     </div>
                   )}
                   <Button type="button" onClick={() => void submitOrder()} disabled={!Object.values(cart).some(Boolean)} loading={placing} className="mt-4 w-full">Continue to payment · {money(total)}</Button>
