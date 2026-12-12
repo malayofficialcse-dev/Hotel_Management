@@ -35,7 +35,7 @@ export default function MyDiningReservationsPage() {
       }
     };
     void refreshReservations();
-    const interval = window.setInterval(() => void refreshReservations(), 15_000);
+    const interval = window.setInterval(() => void refreshReservations(), 3_000);
     window.addEventListener("focus", refreshReservations);
     api.getHotels()
       .then((rows) => { if (active) setHotels(rows); })

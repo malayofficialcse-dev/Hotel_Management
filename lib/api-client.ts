@@ -1513,6 +1513,12 @@ export const api = {
       body: JSON.stringify({ restaurantId }),
     });
   },
+  updateAdminDiningReservation(id: string, data: { restaurantId: string; tableId: string; startsAt: string; partySize: number; guestName: string; guestEmail: string; guestPhone: string }) {
+    return bookingRequest<DiningReservation>(`/bookings/restaurant-dining/admin/reservations/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(data) });
+  },
+  cancelAdminDiningReservation(id: string, restaurantId: string) {
+    return bookingRequest<DiningReservation>(`/bookings/restaurant-dining/admin/reservations/${encodeURIComponent(id)}/cancel`, { method: "POST", body: JSON.stringify({ restaurantId }) });
+  },
   checkOutAdminDiningReservation(id: string, restaurantId: string) {
     return bookingRequest<DiningReservation>(`/bookings/restaurant-dining/admin/reservations/${encodeURIComponent(id)}/check-out`, {
       method: "POST",

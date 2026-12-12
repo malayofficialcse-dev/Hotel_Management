@@ -574,9 +574,22 @@ export class RestaurantDiningService {
 
   async updateMyReservation(id: string, input: unknown, user: AuthenticatedUser, authorization: string) {
     if (user.role.trim().toUpperCase() !== "CUSTOMER") throw new ForbiddenException("Only the reservation owner can edit it");
+    return this.updateReservation(id, input, user, authorization, user.id);
+  }
+
+  async updateAdminReservation(id: string, input: unknown, user: AuthenticatedUser, authorization: string) {
+    if (!isRecord(input)) throw new BadRequestException("Invalid reservation payload");
+    const restaurantId = requiredText(input.restaurantId, "Restaurant ID", 64);
+    const current = await this.getReservationById(id);
+    this.assertStaffHotel(user, current.hotel_id);
+    if (current.restaurant_id !== restaurantId) throw new NotFoundException("Restaurant reservation not found");
+    return this.updateReservation(id, input, user, authorization, null);
+  }
+
+  private async updateReservation(id: string, input: unknown, user: AuthenticatedUser, authorization: string, ownerId: string | null) {
     if (!isRecord(input)) throw new BadRequestException("Invalid reservation payload");
     const current = await this.getReservationById(id);
-    if (current.user_id !== user.id) throw new NotFoundException("Restaurant reservation not found");
+    if (ownerId && current.user_id !== ownerId) throw new NotFoundException("Restaurant reservation not found");
     if (current.status !== "CONFIRMED" || new Date(current.starts_at).getTime() <= Date.now()) {
       throw new ConflictException("Only a future confirmed reservation can be changed");
     }
@@ -612,9 +625,9 @@ export class RestaurantDiningService {
         `UPDATE restaurant_dining_reservations
          SET table_id = $2, starts_at = $3, ends_at = $4, party_size = $5,
              guest_name = $6, guest_email = $7, guest_phone = $8, qr_nonce = $9, updated_at = NOW()
-         WHERE id = $1 AND user_id = $10 AND status = 'CONFIRMED' AND starts_at > NOW()
+         WHERE id = $1 AND ($10::uuid IS NULL OR user_id = $10::uuid) AND status = 'CONFIRMED' AND starts_at > NOW()
          RETURNING id`,
-        [id, tableId, startsAt.toISOString(), endsAt.toISOString(), partySize, guestName, guestEmail, guestPhone, newRestaurantQrNonce(), user.id],
+        [id, tableId, startsAt.toISOString(), endsAt.toISOString(), partySize, guestName, guestEmail, guestPhone, newRestaurantQrNonce(), ownerId],
       );
       if (!result.rows[0]) throw new ConflictException("This reservation can no longer be changed");
       await client.query("COMMIT");
@@ -640,6 +653,21 @@ export class RestaurantDiningService {
       if (!current.rows[0]) throw new NotFoundException("Restaurant reservation not found");
       throw new ConflictException("Only a future confirmed reservation can be cancelled");
     }
+    return this.getReservationById(id);
+  }
+
+  async cancelAdminReservation(id: string, input: unknown, user: AuthenticatedUser) {
+    if (!isRecord(input)) throw new BadRequestException("A restaurant ID is required");
+    const restaurantId = requiredText(input.restaurantId, "Restaurant ID", 64);
+    const current = await this.getReservationById(id);
+    this.assertStaffHotel(user, current.hotel_id);
+    if (current.restaurant_id !== restaurantId) throw new NotFoundException("Restaurant reservation not found");
+    const result = await this.database.query(
+      `UPDATE restaurant_dining_reservations SET status = 'CANCELLED', qr_nonce = $3, updated_at = NOW()
+       WHERE id = $1 AND restaurant_id = $2 AND status = 'CONFIRMED' AND starts_at > NOW() RETURNING id`,
+      [id, restaurantId, newRestaurantQrNonce()],
+    );
+    if (!result.rows[0]) throw new ConflictException("Only a future confirmed reservation can be cancelled");
     return this.getReservationById(id);
   }
 

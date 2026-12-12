@@ -165,7 +165,7 @@ export default function DiningReservationDetailsPage() {
       void loadReservation().catch((cause: unknown) => {
         setError(cause instanceof Error ? cause.message : "Could not refresh this restaurant reservation.");
       });
-    }, 15_000);
+    }, 3_000);
     return () => window.clearInterval(timer);
   }, [reservationId, reservation?.status]);
 

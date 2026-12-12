@@ -324,6 +324,27 @@ export class RestaurantDiningController {
   }
 
   @UseGuards(AuthGuard, BookingPermissionGuard)
+  @RequireAnyBookingPermission(
+    { module: "restaurants", action: "edit" },
+    { module: "restaurantFrontDesk", action: "edit" },
+  )
+  @Patch("api/v1/bookings/restaurant-dining/admin/reservations/:id")
+  async updateAdminReservation(@Param("id") id: string, @Body() body: unknown, @Req() request: AuthenticatedRequest) {
+    return success(await this.dining.updateAdminReservation(validId(id, "reservation ID"), body, userFrom(request), request.header("authorization") ?? ""));
+  }
+
+  @UseGuards(AuthGuard, BookingPermissionGuard)
+  @RequireAnyBookingPermission(
+    { module: "restaurants", action: "edit" },
+    { module: "restaurantFrontDesk", action: "edit" },
+  )
+  @Post("api/v1/bookings/restaurant-dining/admin/reservations/:id/cancel")
+  @HttpCode(HttpStatus.OK)
+  async cancelAdminReservation(@Param("id") id: string, @Body() body: unknown, @Req() request: AuthenticatedRequest) {
+    return success(await this.dining.cancelAdminReservation(validId(id, "reservation ID"), body, userFrom(request)));
+  }
+
+  @UseGuards(AuthGuard, BookingPermissionGuard)
   @RequireBookingPermission("restaurantFrontDesk", "edit")
   @Post("api/v1/bookings/restaurant-dining/admin/reservations/:id/check-in")
   @HttpCode(HttpStatus.OK)

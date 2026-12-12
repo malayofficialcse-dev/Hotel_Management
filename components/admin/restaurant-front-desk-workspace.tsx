@@ -26,6 +26,14 @@ export function RestaurantFrontDeskWorkspace() {
   const [reservationSearch, setReservationSearch] = useState("");
   const [reservationStatusFilter, setReservationStatusFilter] = useState("ALL");
   const [showWalkInForm, setShowWalkInForm] = useState(false);
+  const [editingReservation, setEditingReservation] = useState<DiningReservation | null>(null);
+  const [editTableId, setEditTableId] = useState("");
+  const [editStartsAt, setEditStartsAt] = useState("");
+  const [editPartySize, setEditPartySize] = useState(2);
+  const [editGuestName, setEditGuestName] = useState("");
+  const [editGuestPhone, setEditGuestPhone] = useState("");
+  const [editGuestEmail, setEditGuestEmail] = useState("");
+  const [editAvailableTables, setEditAvailableTables] = useState<DiningTable[]>([]);
   const [walkInGuestName, setWalkInGuestName] = useState("");
   const [walkInGuestPhone, setWalkInGuestPhone] = useState("");
   const [walkInGuestEmail, setWalkInGuestEmail] = useState("");
@@ -42,6 +50,15 @@ export function RestaurantFrontDeskWorkspace() {
 
   const canEditFrontDesk = canPerform(user, "restaurantFrontDesk", "edit");
   const selectedRestaurant = restaurants.find((item) => item._id === restaurantId) || null;
+
+  useEffect(() => {
+    if (!editingReservation || !editStartsAt || !restaurantId) { setEditAvailableTables([]); return; }
+    let active = true;
+    api.getDiningTables(restaurantId, new Date(editStartsAt).toISOString(), 90, editPartySize, editingReservation.id)
+      .then((rows) => { if (active) setEditAvailableTables(rows); })
+      .catch((cause: unknown) => { if (active) setError(cause instanceof Error ? cause.message : "Could not load available tables."); });
+    return () => { active = false; };
+  }, [editingReservation?.id, editStartsAt, editPartySize, restaurantId]);
 
   useEffect(() => {
     let active = true;
@@ -71,23 +88,27 @@ export function RestaurantFrontDeskWorkspace() {
 
     let active = true;
     let inFlight = false;
-    const refresh = async () => {
+    const refresh = async (includeLayout = true) => {
       if (inFlight) return;
       inFlight = true;
       try {
-        const [tableRows, plan, overview] = await Promise.all([
-          api.getAdminDiningTables(restaurantId),
-          api.getAdminDiningFloorPlan(restaurantId),
-          api.getAdminDiningOverview(restaurantId),
-        ]);
+        const overview = includeLayout
+          ? await Promise.all([
+              api.getAdminDiningTables(restaurantId),
+              api.getAdminDiningFloorPlan(restaurantId),
+              api.getAdminDiningOverview(restaurantId),
+            ]).then(([tableRows, plan, overview]) => {
+              if (active) {
+                const activeTables = tableRows.filter((table) => table.active);
+                setTables(activeTables);
+                setFloorPlan(plan);
+                setSelectedTableId((current) => activeTables.some((table) => table.id === current) ? current : activeTables[0]?.id || "");
+              }
+              return overview;
+            })
+          : await api.getAdminDiningOverview(restaurantId);
         if (!active) return;
-        const activeTables = tableRows.filter((table) => table.active);
-        setTables(activeTables);
-        setFloorPlan(plan);
         setReservations(overview.reservations);
-        setSelectedTableId((current) =>
-          activeTables.some((table) => table.id === current) ? current : activeTables[0]?.id || "",
-        );
         setSelectedReservationId((current) =>
           overview.reservations.some((reservation) => reservation.id === current) ? current : "",
         );
@@ -102,12 +123,13 @@ export function RestaurantFrontDeskWorkspace() {
 
     setLoading(true);
     void refresh();
-    const interval = window.setInterval(() => void refresh(), 10_000);
-    window.addEventListener("focus", refresh);
+    const interval = window.setInterval(() => void refresh(false), 3_000);
+    const refreshOnFocus = () => void refresh();
+    window.addEventListener("focus", refreshOnFocus);
     return () => {
       active = false;
       window.clearInterval(interval);
-      window.removeEventListener("focus", refresh);
+      window.removeEventListener("focus", refreshOnFocus);
     };
   }, [restaurantId, refreshVersion]);
 
@@ -185,6 +207,44 @@ export function RestaurantFrontDeskWorkspace() {
     });
     setSelectedTableId(updated.table_id);
     setSelectedReservationId(updated.id);
+  }
+
+  function startEditingReservation(reservation: DiningReservation) {
+    setEditingReservation(reservation);
+    setEditTableId(reservation.table_id);
+    setEditStartsAt(toLocalDateTimeInput(new Date(reservation.starts_at)));
+    setEditPartySize(reservation.party_size);
+    setEditGuestName(reservation.guest_name);
+    setEditGuestPhone(reservation.guest_phone);
+    setEditGuestEmail(reservation.guest_email || "");
+    setError("");
+    setNotice("");
+  }
+
+  async function saveAdminReservation(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!editingReservation || !restaurantId || !editTableId) return;
+    setBusy(`save-${editingReservation.id}`); setError(""); setNotice("");
+    try {
+      const updated = await api.updateAdminDiningReservation(editingReservation.id, {
+        restaurantId, tableId: editTableId, startsAt: new Date(editStartsAt).toISOString(), partySize: editPartySize,
+        guestName: editGuestName.trim(), guestPhone: editGuestPhone.trim(), guestEmail: editGuestEmail.trim(),
+      });
+      applyReservation(updated); setEditingReservation(null); setRefreshVersion((version) => version + 1);
+      setNotice(`Reservation ${updated.reservation_code} was updated. Guest availability and the table plan are refreshed.`);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not update this reservation."); }
+    finally { setBusy(""); }
+  }
+
+  async function cancelAdminReservation(reservation: DiningReservation) {
+    if (!restaurantId || !window.confirm(`Cancel reservation ${reservation.reservation_code} for ${reservation.guest_name}?`)) return;
+    setBusy(`cancel-${reservation.id}`); setError(""); setNotice("");
+    try {
+      const updated = await api.cancelAdminDiningReservation(reservation.id, restaurantId);
+      applyReservation(updated); setEditingReservation(null); setRefreshVersion((version) => version + 1);
+      setNotice(`Reservation ${updated.reservation_code} was cancelled. Its table is available again.`);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not cancel this reservation."); }
+    finally { setBusy(""); }
   }
 
   async function lookupReservation(event: React.FormEvent<HTMLFormElement>) {
@@ -431,6 +491,25 @@ export function RestaurantFrontDeskWorkspace() {
             </Surface>
           )}
 
+          {editingReservation && canEditFrontDesk && (
+            <Surface className="p-4">
+              <div className="flex items-center justify-between gap-3 border-b border-line pb-3">
+                <div><h2 className="text-sm font-semibold">Edit reservation {editingReservation.reservation_code}</h2><p className="mt-1 text-[10px] text-muted">Changes update the guest booking, table availability, front desk, and QR pass.</p></div>
+                <button type="button" onClick={() => setEditingReservation(null)} className="text-xs font-semibold text-muted underline">Close</button>
+              </div>
+              <form onSubmit={(event) => void saveAdminReservation(event)} className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                <label className="text-[10px] font-semibold text-muted">GUEST NAME<input required maxLength={120} value={editGuestName} onChange={(event) => setEditGuestName(event.target.value)} className="mt-1.5 h-10 w-full rounded-lg border border-line bg-white px-3 text-xs text-ink" /></label>
+                <label className="text-[10px] font-semibold text-muted">PHONE<input required type="tel" maxLength={32} value={editGuestPhone} onChange={(event) => setEditGuestPhone(event.target.value)} className="mt-1.5 h-10 w-full rounded-lg border border-line bg-white px-3 text-xs text-ink" /></label>
+                <label className="text-[10px] font-semibold text-muted">EMAIL<input type="email" maxLength={160} value={editGuestEmail} onChange={(event) => setEditGuestEmail(event.target.value)} className="mt-1.5 h-10 w-full rounded-lg border border-line bg-white px-3 text-xs text-ink" /></label>
+                <label className="text-[10px] font-semibold text-muted">PARTY SIZE<select value={editPartySize} onChange={(event) => setEditPartySize(Number(event.target.value))} className="mt-1.5 h-10 w-full rounded-lg border border-line bg-white px-3 text-xs text-ink">{Array.from({ length: 24 }, (_, index) => index + 1).map((count) => <option key={count} value={count}>{count} {count === 1 ? "guest" : "guests"}</option>)}</select></label>
+                <label className="text-[10px] font-semibold text-muted">DATE &amp; TIME<input required type="datetime-local" min={toLocalDateTimeInput(new Date(Date.now() + 15 * 60_000))} value={editStartsAt} onChange={(event) => setEditStartsAt(event.target.value)} className="mt-1.5 h-10 w-full rounded-lg border border-line bg-white px-3 text-xs text-ink" /></label>
+                <label className="text-[10px] font-semibold text-muted">TABLE<select required value={editTableId} onChange={(event) => setEditTableId(event.target.value)} className="mt-1.5 h-10 w-full rounded-lg border border-line bg-white px-3 text-xs text-ink"><option value="">Choose available table</option>{editAvailableTables.filter((table) => table.available).map((table) => <option key={table.id} value={table.id}>Table {table.table_number} · {table.capacity} seats</option>)}</select></label>
+                <div className="flex items-end gap-2 sm:col-span-2 xl:col-span-2"><Button type="submit" loading={busy === `save-${editingReservation.id}`} disabled={Boolean(busy) || !editAvailableTables.some((table) => table.id === editTableId && table.available)}>Save changes</Button><Button type="button" variant="outline" onClick={() => setEditingReservation(null)} disabled={Boolean(busy)}>Discard</Button></div>
+              </form>
+              <p className="mt-3 text-[10px] text-muted">The reservation duration remains 90 minutes. Editing refreshes the check-in QR pass.</p>
+            </Surface>
+          )}
+
           <Surface className="overflow-hidden">
             <div className="flex flex-wrap items-end justify-between gap-3 border-b border-line p-4">
               <div>
@@ -518,6 +597,12 @@ export function RestaurantFrontDeskWorkspace() {
                         </span>
                       </td>
                       <td className="px-4 py-3">
+                        {canEditFrontDesk && reservation.status === "CONFIRMED" && new Date(reservation.starts_at).getTime() > Date.now() && (
+                          <div className="flex flex-wrap gap-1.5">
+                            <Button type="button" variant="outline" className="min-h-8 whitespace-nowrap px-2 text-[9px]" disabled={Boolean(busy)} onClick={() => startEditingReservation(reservation)}>Edit</Button>
+                            <Button type="button" variant="outline" className="min-h-8 whitespace-nowrap border-red-300 px-2 text-[9px] text-red-700" disabled={Boolean(busy)} loading={busy === `cancel-${reservation.id}`} onClick={() => void cancelAdminReservation(reservation)}>Cancel</Button>
+                          </div>
+                        )}
                         {canEditFrontDesk && reservation.status === "CONFIRMED" && (
                           <Button
                             type="button"
