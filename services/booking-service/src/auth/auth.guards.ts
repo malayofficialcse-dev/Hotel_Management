@@ -15,12 +15,22 @@ export interface AuthenticatedRequest extends Request {
   user?: AuthenticatedUser;
 }
 
-export type BookingPermissionModule = "reservations" | "housekeeping" | "rooms" | "restaurants" | "payments";
+export type BookingPermissionModule =
+  | "reservations"
+  | "housekeeping"
+  | "rooms"
+  | "restaurants"
+  | "restaurantFrontDesk"
+  | "payments";
 export type BookingPermissionAction = "view" | "edit";
 
-interface RequiredBookingPermission {
+export interface RequiredBookingPermission {
   module: BookingPermissionModule;
   action: BookingPermissionAction;
+}
+
+interface AnyBookingPermission {
+  any: RequiredBookingPermission[];
 }
 
 const REQUIRED_BOOKING_PERMISSION = "booking:required-permission";
@@ -33,20 +43,24 @@ const ROLE_PERMISSION_PRESETS: Record<
     housekeeping: { view: true, edit: true },
     rooms: { view: true },
     restaurants: { view: true, edit: true },
+    restaurantFrontDesk: { view: true, edit: true },
     payments: { view: true },
   },
   FRONT_DESK: {
     reservations: { view: true, edit: true },
     housekeeping: { view: true, edit: true },
     rooms: { view: true },
-    restaurants: { view: true, edit: true },
+    restaurants: { view: true },
+    restaurantFrontDesk: { view: true, edit: true },
     payments: { view: true },
   },
   RESTAURANT_MANAGER: {
     restaurants: { view: true, edit: true },
+    restaurantFrontDesk: { view: true, edit: true },
   },
   RESTAURANT_STAFF: {
     restaurants: { view: true, edit: true },
+    restaurantFrontDesk: { view: true, edit: true },
   },
   HOUSEKEEPING_SUPERVISOR: {
     housekeeping: { view: true, edit: true },
@@ -69,6 +83,10 @@ export function RequireBookingPermission(
   action: BookingPermissionAction,
 ) {
   return SetMetadata(REQUIRED_BOOKING_PERMISSION, { module, action });
+}
+
+export function RequireAnyBookingPermission(...permissions: RequiredBookingPermission[]) {
+  return SetMetadata(REQUIRED_BOOKING_PERMISSION, { any: permissions } satisfies AnyBookingPermission);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -117,13 +135,14 @@ export class BookingPermissionGuard implements CanActivate {
     const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
     const user = request.user;
     const role = user?.role.trim().toUpperCase() ?? "";
-    const required = this.reflector.get<RequiredBookingPermission>(
+    const requirement = this.reflector.get<RequiredBookingPermission | AnyBookingPermission>(
       REQUIRED_BOOKING_PERMISSION,
       context.getHandler(),
     );
-    if (!required) {
+    if (!requirement) {
       throw new ForbiddenException("Booking permission requirement is not configured");
     }
+    const requiredPermissions = "any" in requirement ? requirement.any : [requirement];
 
     if (["ADMIN", "SUPER_ADMIN", "HOTEL_HEAD"].includes(role)) return true;
     if (!role || role === "CUSTOMER") {
@@ -131,17 +150,20 @@ export class BookingPermissionGuard implements CanActivate {
     }
 
     const directPermissions = user?.permissions;
-    if (isRecord(directPermissions) && Object.keys(directPermissions).length > 0) {
-      const modulePermissions = directPermissions[required.module];
-      if (isRecord(modulePermissions) && modulePermissions[required.action] === true) {
-        return true;
+    const hasPermission = (permission: RequiredBookingPermission) => {
+      if (isRecord(directPermissions) && Object.keys(directPermissions).length > 0) {
+        const modulePermissions = directPermissions[permission.module];
+        if (isRecord(modulePermissions) && modulePermissions[permission.action] === true) return true;
+        return permission.module === "restaurantFrontDesk" &&
+          !Object.prototype.hasOwnProperty.call(directPermissions, permission.module) &&
+          ROLE_PERMISSION_PRESETS[role]?.[permission.module]?.[permission.action] === true;
       }
-    } else if (ROLE_PERMISSION_PRESETS[role]?.[required.module]?.[required.action]) {
-      return true;
-    }
+      return ROLE_PERMISSION_PRESETS[role]?.[permission.module]?.[permission.action] === true;
+    };
+    if (requiredPermissions.some(hasPermission)) return true;
 
     throw new ForbiddenException(
-      `Missing ${required.module}.${required.action} permission`,
+      `Missing ${requiredPermissions.map(({ module, action }) => `${module}.${action}`).join(" or ")} permission`,
     );
   }
 }

@@ -20,6 +20,7 @@ import {
   AuthenticatedRequest,
   BookingPermissionGuard,
   OptionalAuthGuard,
+  RequireAnyBookingPermission,
   RequireBookingPermission,
 } from "../auth/auth.guards";
 import { AuthenticatedUser } from "../auth/auth.service";
@@ -36,6 +37,15 @@ function validId(value: string, label: string): string {
   const isMongoId = /^[0-9a-f]{24}$/i.test(trimmed);
   if (!isUuid && !isMongoId) throw new BadRequestException(`Invalid ${label}`);
   return trimmed;
+}
+
+function bodyRestaurantId(body: unknown): string {
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    throw new BadRequestException("A restaurant ID is required");
+  }
+  const restaurantId = (body as Record<string, unknown>).restaurantId;
+  if (typeof restaurantId !== "string") throw new BadRequestException("A restaurant ID is required");
+  return validId(restaurantId, "restaurant ID");
 }
 
 function success<T>(data: T): { success: true; data: T } {
@@ -163,7 +173,10 @@ export class RestaurantDiningController {
   }
 
   @UseGuards(AuthGuard, BookingPermissionGuard)
-  @RequireBookingPermission("restaurants", "view")
+  @RequireAnyBookingPermission(
+    { module: "restaurants", action: "view" },
+    { module: "restaurantFrontDesk", action: "view" },
+  )
   @Get("api/v1/bookings/restaurant-dining/admin")
   async adminOverview(
     @Query("restaurantId") restaurantId: string | undefined,
@@ -173,13 +186,32 @@ export class RestaurantDiningController {
   }
 
   @UseGuards(AuthGuard, BookingPermissionGuard)
-  @RequireBookingPermission("restaurants", "view")
+  @RequireAnyBookingPermission(
+    { module: "restaurants", action: "view" },
+    { module: "restaurantFrontDesk", action: "view" },
+  )
   @Get("api/v1/bookings/restaurant-dining/admin/tables")
   async adminTables(
     @Query("restaurantId") restaurantId: string | undefined,
     @Req() request: AuthenticatedRequest,
   ) {
     return success(await this.dining.listAdminTables(restaurantId, userFrom(request)));
+  }
+
+  @UseGuards(AuthGuard, BookingPermissionGuard)
+  @RequireAnyBookingPermission(
+    { module: "restaurants", action: "view" },
+    { module: "restaurantFrontDesk", action: "view" },
+  )
+  @Get("api/v1/bookings/restaurant-dining/admin/floor-plan")
+  async adminFloorPlan(
+    @Query("restaurantId") restaurantId: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return success(await this.dining.getAdminDiningFloorPlan(
+      validId(restaurantId ?? "", "restaurant ID"),
+      userFrom(request),
+    ));
   }
 
   @UseGuards(AuthGuard, BookingPermissionGuard)
@@ -207,7 +239,10 @@ export class RestaurantDiningController {
   }
 
   @UseGuards(AuthGuard, BookingPermissionGuard)
-  @RequireBookingPermission("restaurants", "edit")
+  @RequireAnyBookingPermission(
+    { module: "restaurants", action: "edit" },
+    { module: "restaurantFrontDesk", action: "edit" },
+  )
   @Post("api/v1/bookings/restaurant-dining/admin/walk-ins")
   @HttpCode(HttpStatus.CREATED)
   async createWalkIn(@Body() body: unknown, @Req() request: AuthenticatedRequest) {
@@ -219,7 +254,7 @@ export class RestaurantDiningController {
   }
 
   @UseGuards(AuthGuard, BookingPermissionGuard)
-  @RequireBookingPermission("restaurants", "edit")
+  @RequireBookingPermission("restaurantFrontDesk", "edit")
   @Post("api/v1/bookings/restaurant-dining/admin/verify-qr")
   @HttpCode(HttpStatus.OK)
   async verifyQr(@Body() body: unknown, @Req() request: AuthenticatedRequest) {
@@ -228,11 +263,15 @@ export class RestaurantDiningController {
     }
     const token = (body as Record<string, unknown>).token;
     if (typeof token !== "string" || !token.trim()) throw new BadRequestException("A QR token is required");
-    return success(await this.dining.checkInByQr(token.trim(), userFrom(request)));
+    return success(await this.dining.checkInByQr(
+      token.trim(),
+      bodyRestaurantId(body),
+      userFrom(request),
+    ));
   }
 
   @UseGuards(AuthGuard, BookingPermissionGuard)
-  @RequireBookingPermission("restaurants", "view")
+  @RequireBookingPermission("restaurantFrontDesk", "view")
   @Post("api/v1/bookings/restaurant-dining/admin/reservations/lookup")
   @HttpCode(HttpStatus.OK)
   async lookupAdminReservation(@Body() body: unknown, @Req() request: AuthenticatedRequest) {
@@ -241,28 +280,39 @@ export class RestaurantDiningController {
     }
     return success(await this.dining.lookupAdminReservation(
       (body as Record<string, unknown>).reference,
+      bodyRestaurantId(body),
       userFrom(request),
     ));
   }
 
   @UseGuards(AuthGuard, BookingPermissionGuard)
-  @RequireBookingPermission("restaurants", "edit")
+  @RequireBookingPermission("restaurantFrontDesk", "edit")
   @Post("api/v1/bookings/restaurant-dining/admin/reservations/:id/check-in")
   @HttpCode(HttpStatus.OK)
-  async checkInAdminReservation(@Param("id") id: string, @Req() request: AuthenticatedRequest) {
+  async checkInAdminReservation(
+    @Param("id") id: string,
+    @Body() body: unknown,
+    @Req() request: AuthenticatedRequest,
+  ) {
     return success(await this.dining.checkInAdminReservation(
       validId(id, "reservation ID"),
+      bodyRestaurantId(body),
       userFrom(request),
     ));
   }
 
   @UseGuards(AuthGuard, BookingPermissionGuard)
-  @RequireBookingPermission("restaurants", "edit")
+  @RequireBookingPermission("restaurantFrontDesk", "edit")
   @Post("api/v1/bookings/restaurant-dining/admin/reservations/:id/check-out")
   @HttpCode(HttpStatus.OK)
-  async checkOutReservation(@Param("id") id: string, @Req() request: AuthenticatedRequest) {
+  async checkOutReservation(
+    @Param("id") id: string,
+    @Body() body: unknown,
+    @Req() request: AuthenticatedRequest,
+  ) {
     return success(await this.dining.checkOutReservation(
       validId(id, "reservation ID"),
+      bodyRestaurantId(body),
       userFrom(request),
     ));
   }

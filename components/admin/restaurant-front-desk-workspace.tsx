@@ -1,75 +1,50 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { QRCodeSVG } from "qrcode.react";
-import Link from "next/link";
-import { api, type DiningOrder, type DiningReservation, type DiningTable, type Restaurant, type UserSession } from "@/lib/api-client";
-import type { Hotel } from "@/lib/data";
+import { useEffect, useMemo, useState } from "react";
+import { api, type DiningFloorPlan, type DiningReservation, type DiningTable, type Restaurant, type UserSession } from "@/lib/api-client";
 import { canPerform } from "@/lib/rbac";
 import { Button, Surface } from "@/components/ui";
+import { RestaurantFloorPlan } from "@/components/restaurant-floor-plan";
 import { RestaurantQrCamera } from "@/components/admin/restaurant-qr-camera";
 
 const formatDateTime = (value: string) =>
   new Date(value).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
 
-function localDateKey(date: Date) {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-}
-
-function walkInTime() {
-  const date = new Date(Date.now() + 20 * 60_000);
-  date.setMinutes(Math.ceil(date.getMinutes() / 15) * 15, 0, 0);
-  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
-}
-
-function localInstant(date: string, time: string) {
-  const value = new Date(`${date}T${time}:00`);
-  return Number.isFinite(value.getTime()) ? value.toISOString() : "";
-}
-
-function orderActions(status: DiningOrder["status"]): DiningOrder["status"][] {
-  if (status === "NEW") return ["ACCEPTED", "REJECTED"];
-  if (status === "ACCEPTED") return ["PREPARING"];
-  if (status === "PREPARING") return ["READY"];
-  if (status === "READY") return ["COMPLETED"];
-  return [];
-}
+const toLocalDateTimeInput = (value: Date) =>
+  new Date(value.getTime() - value.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 
 export function RestaurantFrontDeskWorkspace() {
   const [user, setUser] = useState<UserSession | null>(null);
   const [restaurants, setRestaurants] = useState<Restaurant[]>([]);
   const [restaurantId, setRestaurantId] = useState("");
-  const [hotels, setHotels] = useState<Hotel[]>([]);
+  const [tables, setTables] = useState<DiningTable[]>([]);
+  const [floorPlan, setFloorPlan] = useState<DiningFloorPlan | null>(null);
   const [reservations, setReservations] = useState<DiningReservation[]>([]);
-  const [orders, setOrders] = useState<DiningOrder[]>([]);
-  const [reservation, setReservation] = useState<DiningReservation | null>(null);
+  const [selectedTableId, setSelectedTableId] = useState("");
+  const [selectedReservationId, setSelectedReservationId] = useState("");
   const [reference, setReference] = useState("");
-  const [orderCart, setOrderCart] = useState<Record<string, number>>({});
-  const [walkInDate, setWalkInDate] = useState("");
-  const [walkInTimeText, setWalkInTimeText] = useState("");
-  const [walkInParty, setWalkInParty] = useState(2);
+  const [reservationSearch, setReservationSearch] = useState("");
+  const [reservationStatusFilter, setReservationStatusFilter] = useState("ALL");
+  const [showWalkInForm, setShowWalkInForm] = useState(false);
+  const [walkInGuestName, setWalkInGuestName] = useState("");
+  const [walkInGuestPhone, setWalkInGuestPhone] = useState("");
+  const [walkInGuestEmail, setWalkInGuestEmail] = useState("");
+  const [walkInPartySize, setWalkInPartySize] = useState(2);
   const [walkInTableId, setWalkInTableId] = useState("");
-  const [walkInName, setWalkInName] = useState("");
-  const [walkInPhone, setWalkInPhone] = useState("");
-  const [walkInEmail, setWalkInEmail] = useState("");
-  const [walkInAvailable, setWalkInAvailable] = useState<DiningTable[]>([]);
-  const [walkInQr, setWalkInQr] = useState("");
-  const [today, setToday] = useState("");
+  const [walkInStartsAt, setWalkInStartsAt] = useState("");
+  const [walkInDuration, setWalkInDuration] = useState(90);
+  const [walkInNote, setWalkInNote] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const canEdit = canPerform(user, "restaurants", "edit");
+
+  const canEditFrontDesk = canPerform(user, "restaurantFrontDesk", "edit");
   const selectedRestaurant = restaurants.find((item) => item._id === restaurantId) || null;
-  const reservationRestaurant = restaurants.find((item) => item._id === reservation?.restaurant_id) || null;
 
   useEffect(() => {
     let active = true;
-    const localToday = localDateKey(new Date());
-    setToday(localToday);
-    setWalkInDate(localToday);
-    setWalkInTimeText(walkInTime());
     setUser(api.getUser());
     api.getAdminRestaurants()
       .then((rows) => {
@@ -81,41 +56,53 @@ export function RestaurantFrontDeskWorkspace() {
         if (active) setError(cause instanceof Error ? cause.message : "Could not load restaurant access.");
       })
       .finally(() => { if (active) setLoading(false); });
-    api.getHotels()
-      .then((rows) => { if (active) setHotels(rows); })
-      .catch((cause: unknown) => {
-        if (active) setError(cause instanceof Error ? cause.message : "Could not load hotel details.");
-      });
     return () => { active = false; };
   }, []);
 
   useEffect(() => {
     if (!restaurantId) {
+      setTables([]);
       setReservations([]);
-      setOrders([]);
+      setFloorPlan(null);
+      setSelectedTableId("");
+      setSelectedReservationId("");
       return;
     }
+
     let active = true;
     let inFlight = false;
     const refresh = async () => {
       if (inFlight) return;
       inFlight = true;
       try {
-        const overview = await api.getAdminDiningOverview(restaurantId);
+        const [tableRows, plan, overview] = await Promise.all([
+          api.getAdminDiningTables(restaurantId),
+          api.getAdminDiningFloorPlan(restaurantId),
+          api.getAdminDiningOverview(restaurantId),
+        ]);
         if (!active) return;
+        const activeTables = tableRows.filter((table) => table.active);
+        setTables(activeTables);
+        setFloorPlan(plan);
         setReservations(overview.reservations);
-        setOrders(overview.orders);
-        setReservation((current) => current
-          ? overview.reservations.find((item) => item.id === current.id) || current
-          : null);
+        setSelectedTableId((current) =>
+          activeTables.some((table) => table.id === current) ? current : activeTables[0]?.id || "",
+        );
+        setSelectedReservationId((current) =>
+          overview.reservations.some((reservation) => reservation.id === current) ? current : "",
+        );
+        setError("");
       } catch (cause) {
-        if (active) setError(cause instanceof Error ? cause.message : "Could not load restaurant reservations.");
+        if (active) setError(cause instanceof Error ? cause.message : "Could not load this restaurant's table view.");
       } finally {
         inFlight = false;
+        if (active) setLoading(false);
       }
     };
+
+    setLoading(true);
     void refresh();
-    const interval = window.setInterval(() => void refresh(), 15_000);
+    const interval = window.setInterval(() => void refresh(), 10_000);
     window.addEventListener("focus", refresh);
     return () => {
       active = false;
@@ -124,53 +111,93 @@ export function RestaurantFrontDeskWorkspace() {
     };
   }, [restaurantId, refreshVersion]);
 
-  useEffect(() => {
-    if (!selectedRestaurant || !walkInDate || !walkInTimeText) return;
-    const startsAt = localInstant(walkInDate, walkInTimeText);
-    if (!startsAt) return;
-    let active = true;
-    let inFlight = false;
-    const refreshAvailability = async () => {
-      if (!active || inFlight || document.visibilityState === "hidden") return;
-      inFlight = true;
-      try {
-        const rows = await api.getDiningTables(selectedRestaurant._id, startsAt, 90, walkInParty);
-        if (!active) return;
-        const available = rows.filter((table) => table.available && table.capacity >= walkInParty);
-        setWalkInAvailable(available);
-        setWalkInTableId((current) => available.some((table) => table.id === current)
-          ? current
-          : available[0]?.id || "");
-      } catch (cause) {
-        if (active) setError(cause instanceof Error ? cause.message : "Could not refresh walk-in table availability.");
-      } finally {
-        inFlight = false;
-      }
-    };
-    void refreshAvailability();
-    const interval = window.setInterval(() => void refreshAvailability(), 3000);
-    window.addEventListener("focus", refreshAvailability);
-    document.addEventListener("visibilitychange", refreshAvailability);
-    return () => {
-      active = false;
-      window.clearInterval(interval);
-      window.removeEventListener("focus", refreshAvailability);
-      document.removeEventListener("visibilitychange", refreshAvailability);
-    };
-  }, [selectedRestaurant, walkInDate, walkInTimeText, walkInParty]);
+  const reservationsByTable = useMemo(() => {
+    const grouped = new Map<string, DiningReservation[]>();
+    for (const reservation of reservations) {
+      const current = grouped.get(reservation.table_id) || [];
+      current.push(reservation);
+      grouped.set(reservation.table_id, current);
+    }
+    return grouped;
+  }, [reservations]);
+
+  const tableLabels = useMemo(() => {
+    const labels: Record<string, string> = {};
+    for (const table of tables) {
+      const activeReservations = (reservationsByTable.get(table.id) || [])
+        .filter((reservation) => reservation.status === "CONFIRMED" || reservation.status === "CHECKED_IN")
+        .sort((first, second) => new Date(first.starts_at).getTime() - new Date(second.starts_at).getTime());
+      const currentReservation = activeReservations.find((reservation) => reservation.status === "CHECKED_IN")
+        || activeReservations[0];
+      labels[table.id] = currentReservation
+        ? `${currentReservation.guest_name}${activeReservations.length > 1 ? ` +${activeReservations.length - 1}` : ""}`
+        : "Open";
+    }
+    return labels;
+  }, [reservationsByTable, tables]);
+
+  const floorPlanTables = useMemo(() => tables.map((table) => ({
+    ...table,
+    available: tableLabels[table.id] === "Open",
+  })), [tableLabels, tables]);
+
+  const selectedTable = tables.find((table) => table.id === selectedTableId) || null;
+  const selectedTableReservations = (reservationsByTable.get(selectedTableId) || [])
+    .slice()
+    .sort((first, second) => new Date(second.starts_at).getTime() - new Date(first.starts_at).getTime());
+  const availableWalkInTables = useMemo(() => {
+    const startsAt = new Date(walkInStartsAt).getTime();
+    if (!Number.isFinite(startsAt)) return [];
+    const endsAt = startsAt + walkInDuration * 60_000;
+    return tables.filter((table) => {
+      if (table.capacity < walkInPartySize) return false;
+      return !(reservationsByTable.get(table.id) || []).some((reservation) =>
+        (reservation.status === "CONFIRMED" || reservation.status === "CHECKED_IN") &&
+        new Date(reservation.starts_at).getTime() < endsAt &&
+        new Date(reservation.ends_at).getTime() > startsAt,
+      );
+    });
+  }, [reservationsByTable, tables, walkInDuration, walkInPartySize, walkInStartsAt]);
+  const filteredReservations = useMemo(() => {
+    const query = reservationSearch.trim().toLowerCase();
+    return reservations
+      .filter((reservation) => {
+        if (reservationStatusFilter !== "ALL" && reservation.status !== reservationStatusFilter) return false;
+        if (!query) return true;
+        return [
+          reservation.reservation_code,
+          reservation.guest_name,
+          reservation.guest_phone,
+          reservation.guest_email,
+          reservation.restaurant_name,
+          reservation.table_number,
+        ].some((value) => value?.toLowerCase().includes(query));
+      })
+      .sort((first, second) => new Date(second.starts_at).getTime() - new Date(first.starts_at).getTime());
+  }, [reservationSearch, reservationStatusFilter, reservations]);
+
+  function applyReservation(updated: DiningReservation) {
+    setReservations((current) => {
+      const existing = current.some((item) => item.id === updated.id);
+      return existing
+        ? current.map((item) => item.id === updated.id ? updated : item)
+        : [updated, ...current];
+    });
+    setSelectedTableId(updated.table_id);
+    setSelectedReservationId(updated.id);
+  }
 
   async function lookupReservation(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const value = reference.trim();
-    if (!value) return;
+    if (!value || !restaurantId) return;
     setBusy("lookup");
     setError("");
     setNotice("");
     try {
-      const record = await api.lookupAdminDiningReservation(value);
-      setReservation(record);
+      const record = await api.lookupAdminDiningReservation(value, restaurantId);
+      applyReservation(record);
       setReference(record.reservation_code);
-      setOrderCart({});
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not find this restaurant reservation.");
     } finally {
@@ -179,14 +206,14 @@ export function RestaurantFrontDeskWorkspace() {
   }
 
   async function scanReservation(token: string) {
+    if (!restaurantId) return;
     setBusy("check-in");
     setError("");
     setNotice("");
     try {
-      const record = await api.verifyDiningQr(token);
-      setReservation(record);
+      const record = await api.verifyDiningQr(token, restaurantId);
+      applyReservation(record);
       setReference(record.reservation_code);
-      setOrderCart({});
       setNotice(`${record.guest_name} checked in at table ${record.table_number}.`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not check in this restaurant pass.");
@@ -195,138 +222,86 @@ export function RestaurantFrontDeskWorkspace() {
     }
   }
 
-  async function updateCheckIn(status: "check-in" | "check-out") {
-    if (!reservation || !canEdit) return;
-    setBusy(status);
+  async function updateReservationStatus(reservation: DiningReservation, action: "check-in" | "check-out") {
+    if (!canEditFrontDesk || !restaurantId) return;
+    setBusy(`${action}-${reservation.id}`);
     setError("");
     setNotice("");
-    let updated: DiningReservation;
     try {
-      updated = status === "check-in"
-        ? await api.checkInAdminDiningReservation(reservation.id)
-        : await api.checkOutAdminDiningReservation(reservation.id);
+      const updated = action === "check-in"
+        ? await api.checkInAdminDiningReservation(reservation.id, restaurantId)
+        : await api.checkOutAdminDiningReservation(reservation.id, restaurantId);
+      applyReservation(updated);
+      setNotice(action === "check-in"
+        ? `${updated.guest_name} checked in at table ${updated.table_number}.`
+        : `${updated.guest_name} checked out. Table ${updated.table_number} is now open unless another reservation is active.`);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : `Could not ${status} this reservation.`);
-      setBusy("");
-      return;
-    }
-    setReservation(updated);
-    setNotice(status === "check-in"
-      ? `${updated.guest_name} checked in at table ${updated.table_number}.`
-      : `${updated.guest_name} checked out from table ${updated.table_number}.`);
-    setBusy("");
-    if (restaurantId) {
-      try {
-        const overview = await api.getAdminDiningOverview(restaurantId);
-        setReservations(overview.reservations);
-        setOrders(overview.orders);
-      } catch (cause) {
-        setError(cause instanceof Error
-          ? `Reservation updated, but the list could not refresh: ${cause.message}`
-          : "Reservation updated, but the list could not refresh.");
-      }
-    }
-  }
-
-  async function createStaffOrder() {
-    if (!reservation || !canEdit) return;
-    const items = Object.entries(orderCart)
-      .filter(([, quantity]) => quantity > 0)
-      .map(([menuItemId, quantity]) => ({ menuItemId, quantity }));
-    if (!items.length) return;
-    setBusy("order");
-    setError("");
-    let order: DiningOrder;
-    try {
-      order = await api.createAdminDiningOrder(reservation.id, items);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not create this restaurant order.");
-      return;
+      setError(cause instanceof Error ? cause.message : `Could not ${action} this reservation.`);
     } finally {
       setBusy("");
     }
-    setOrderCart({});
-    setNotice(`${order.order_code} created. Continue to payment before sending it to the kitchen.`);
-    try {
-      const overview = await api.getAdminDiningOverview(restaurantId);
-      setOrders(overview.orders);
-    } catch (cause) {
-      setError(cause instanceof Error
-        ? `Order created, but the queue could not refresh: ${cause.message}`
-        : "Order created, but the queue could not refresh.");
-    }
   }
 
-  async function advanceOrder(order: DiningOrder, status: DiningOrder["status"]) {
-    setBusy(order.id);
+  function openWalkInForm() {
+    setWalkInStartsAt(toLocalDateTimeInput(new Date()));
+    setWalkInTableId(selectedTableId);
+    setShowWalkInForm(true);
     setError("");
-    try {
-      await api.updateDiningOrderStatus(order.id, status);
-      setNotice(`${order.order_code} moved to ${status.toLowerCase().replaceAll("_", " ")}.`);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not update order status.");
-      setBusy("");
-      return;
-    }
-    setBusy("");
-    try {
-      const overview = await api.getAdminDiningOverview(restaurantId);
-      setOrders(overview.orders);
-    } catch (cause) {
-      setError(cause instanceof Error
-        ? `Order updated, but the queue could not refresh: ${cause.message}`
-        : "Order updated, but the queue could not refresh.");
-    }
+    setNotice("");
   }
 
   async function createWalkIn(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!selectedRestaurant || !walkInTableId) return;
+    if (!restaurantId || !canEditFrontDesk) return;
+    const startsAt = new Date(walkInStartsAt);
+    if (!Number.isFinite(startsAt.getTime())) {
+      setError("Choose a valid walk-in time.");
+      return;
+    }
+    if (startsAt.getTime() > Date.now() + 30 * 60_000) {
+      setError("Walk-in start time must be within the next 30 minutes.");
+      return;
+    }
+
     setBusy("walk-in");
     setError("");
     setNotice("");
-    setWalkInQr("");
-    let created = false;
     try {
-      const result = await api.createDiningWalkIn({
-        restaurantName: selectedRestaurant.name,
+      const created = await api.createDiningWalkIn({
+        restaurantId,
         tableId: walkInTableId,
-        startsAt: localInstant(walkInDate, walkInTimeText),
-        durationMinutes: 90,
-        partySize: walkInParty,
-        guestName: walkInName,
-        guestEmail: walkInEmail,
-        guestPhone: walkInPhone,
+        startsAt: startsAt.toISOString(),
+        durationMinutes: walkInDuration,
+        partySize: walkInPartySize,
+        guestName: walkInGuestName.trim(),
+        guestPhone: walkInGuestPhone.trim(),
+        guestEmail: walkInGuestEmail.trim() || undefined,
+        note: walkInNote.trim() || undefined,
       });
-      setWalkInQr(result.qrToken);
-      setReservation(result.reservation);
-      setReference(result.reservation.reservation_code);
-      setNotice(`${result.reservation.reservation_code} confirmed for table ${result.reservation.table_number}.`);
-      setWalkInName("");
-      setWalkInPhone("");
-      setWalkInEmail("");
-      created = true;
+      applyReservation(created.reservation);
+      setShowWalkInForm(false);
+      setWalkInGuestName("");
+      setWalkInGuestPhone("");
+      setWalkInGuestEmail("");
+      setWalkInPartySize(2);
+      setWalkInTableId("");
+      setWalkInNote("");
+
+      try {
+        const checkedIn = await api.checkInAdminDiningReservation(created.reservation.id, restaurantId);
+        applyReservation(checkedIn);
+        setNotice(`Walk-in reservation ${checkedIn.reservation_code} created and checked in at table ${checkedIn.table_number}.`);
+      } catch (cause) {
+        setError(cause instanceof Error
+          ? `Walk-in reservation ${created.reservation.reservation_code} was created, but check-in failed: ${cause.message}`
+          : "Walk-in reservation was created, but check-in failed. Use the Check in guest button.");
+      }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not create walk-in reservation.");
+      setError(cause instanceof Error ? cause.message : "Could not create the walk-in reservation.");
     } finally {
       setBusy("");
     }
-    if (created && selectedRestaurant) {
-      try {
-        const overview = await api.getAdminDiningOverview(selectedRestaurant._id);
-        setReservations(overview.reservations);
-        setOrders(overview.orders);
-      } catch (cause) {
-        setError(cause instanceof Error
-          ? `Walk-in reservation was confirmed, but the list could not refresh: ${cause.message}`
-          : "Walk-in reservation was confirmed, but the list could not refresh.");
-      }
-    }
   }
-
-  const hotelName = reservation
-    ? hotels.find((hotel) => hotel.id === reservation.hotel_id)?.name || reservation.hotel_id
-    : "";
 
   return (
     <div className="space-y-5">
@@ -334,7 +309,7 @@ export function RestaurantFrontDeskWorkspace() {
         <div>
           <p className="text-[10px] font-bold tracking-[1.4px] text-forest">RESTAURANT OPERATIONS</p>
           <h1 className="mt-1 text-xl font-bold">Restaurant front desk</h1>
-          <p className="mt-1 text-xs text-muted">Manage walk-ins and website bookings, scan passes, record check-in and checkout, and process guest orders.</p>
+          <p className="mt-1 text-xs text-muted">Saved table layout with live guest reservations, check-in, and checkout.</p>
         </div>
         <Button type="button" variant="outline" disabled={!restaurantId || Boolean(busy)} onClick={() => setRefreshVersion((version) => version + 1)}>
           Refresh
@@ -348,11 +323,9 @@ export function RestaurantFrontDeskWorkspace() {
             value={restaurantId}
             onChange={(event) => {
               setRestaurantId(event.target.value);
-              setReservation(null);
+              setSelectedTableId("");
+              setSelectedReservationId("");
               setReference("");
-              setOrderCart({});
-              setWalkInTableId("");
-              setWalkInQr("");
             }}
             className="mt-1.5 h-10 w-full rounded-lg border border-line bg-white px-3 text-xs text-ink"
           >
@@ -363,208 +336,332 @@ export function RestaurantFrontDeskWorkspace() {
         </label>
       )}
       {!restaurants.length && !loading && (
-        <Surface className="p-5 text-sm text-muted">No restaurants are available for your assigned property.</Surface>
+        <Surface className="p-5 text-sm text-muted">No restaurants are assigned to your account.</Surface>
       )}
-      {loading && <Surface className="p-5 text-sm text-muted">Loading restaurant access…</Surface>}
       {error && <p role="alert" className="rounded-lg bg-blush p-3 text-xs text-red-800">{error}</p>}
       {notice && <p role="status" className="rounded-lg bg-mint p-3 text-xs text-forest">{notice}</p>}
 
       {restaurantId && (
-        <div className="grid gap-5 xl:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
-          <div className="space-y-5">
-            <Surface className="p-5">
-              <h2 className="text-sm font-semibold">Find a reservation</h2>
-              <p className="mt-1 text-[10px] text-muted">Use the booking reference or reservation ID shown in the guest&apos;s confirmation.</p>
-              <form onSubmit={(event) => void lookupReservation(event)} className="mt-3 flex gap-2">
+        <>
+          <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(280px,0.55fr)]">
+            <Surface className="p-4">
+              <form onSubmit={(event) => void lookupReservation(event)} className="flex gap-2">
                 <input
                   required
                   value={reference}
                   onChange={(event) => setReference(event.target.value)}
-                  placeholder="Reservation code or ID"
+                  placeholder="Reservation code or booking ID"
+                  aria-label="Reservation code or booking ID"
                   className="h-10 min-w-0 flex-1 rounded-lg border border-line bg-white px-3 text-xs"
                 />
-                <Button type="submit" loading={busy === "lookup"} disabled={!reference.trim()}>Find</Button>
+                <Button type="submit" loading={busy === "lookup"} disabled={!reference.trim()}>Find booking</Button>
               </form>
             </Surface>
-
-            <Surface className="p-5">
-              <h2 className="text-sm font-semibold">Create a walk-in reservation</h2>
-              <p className="mt-1 text-[10px] text-muted">Choose an available table, then show or print the guest&apos;s QR pass.</p>
-              <form onSubmit={(event) => void createWalkIn(event)} className="mt-3 space-y-2.5">
-                <fieldset disabled={!canEdit || Boolean(busy)} className="space-y-2.5 disabled:opacity-60">
-                  <div className="grid grid-cols-2 gap-2">
-                    <label className="text-[10px] font-medium">Date
-                      <input required type="date" min={today} value={walkInDate} onChange={(event) => setWalkInDate(event.target.value)} className="mt-1 h-9 w-full rounded-lg border border-line bg-white px-2 text-xs" />
-                    </label>
-                    <label className="text-[10px] font-medium">Time
-                      <input required type="time" value={walkInTimeText} onChange={(event) => setWalkInTimeText(event.target.value)} className="mt-1 h-9 w-full rounded-lg border border-line bg-white px-2 text-xs" />
-                    </label>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <label className="text-[10px] font-medium">Party size
-                      <select value={walkInParty} onChange={(event) => setWalkInParty(Number(event.target.value))} className="mt-1 h-9 w-full rounded-lg border border-line bg-white px-2 text-xs">
-                        {Array.from({ length: 12 }, (_, index) => index + 1).map((count) => <option key={count} value={count}>{count}</option>)}
-                      </select>
-                    </label>
-                    <label className="text-[10px] font-medium">Available table
-                      <select required value={walkInTableId} onChange={(event) => setWalkInTableId(event.target.value)} className="mt-1 h-9 w-full rounded-lg border border-line bg-white px-2 text-xs">
-                        <option value="">Select</option>
-                        {walkInAvailable.map((table) => <option key={table.id} value={table.id}>{table.table_number} · {table.capacity} seats</option>)}
-                      </select>
-                    </label>
-                  </div>
-                  <label className="block text-[10px] font-medium">Guest name
-                    <input required value={walkInName} onChange={(event) => setWalkInName(event.target.value)} className="mt-1 h-9 w-full rounded-lg border border-line bg-white px-2 text-xs" />
-                  </label>
-                  <div className="grid grid-cols-2 gap-2">
-                    <label className="text-[10px] font-medium">Phone
-                      <input required type="tel" value={walkInPhone} onChange={(event) => setWalkInPhone(event.target.value)} className="mt-1 h-9 w-full rounded-lg border border-line bg-white px-2 text-xs" />
-                    </label>
-                    <label className="text-[10px] font-medium">Email (optional)
-                      <input type="email" value={walkInEmail} onChange={(event) => setWalkInEmail(event.target.value)} className="mt-1 h-9 w-full rounded-lg border border-line bg-white px-2 text-xs" />
-                    </label>
-                  </div>
-                  <Button type="submit" variant="outline" className="w-full" loading={busy === "walk-in"} disabled={!walkInTableId}>
-                    Confirm walk-in
-                  </Button>
-                </fieldset>
-              </form>
-              {walkInQr && (
-                <div className="mt-4 rounded-lg border border-line p-4 text-center">
-                  <p className="mb-3 text-[10px] font-semibold text-forest">Guest check-in QR pass</p>
-                  <div className="inline-flex bg-white p-2"><QRCodeSVG value={walkInQr} size={180} level="Q" includeMargin /></div>
-                  <button type="button" onClick={() => window.print()} className="mt-3 block w-full text-[10px] font-semibold text-forest underline">Print QR pass</button>
-                </div>
-              )}
-            </Surface>
-
-            <Surface className="p-5">
-              <h2 className="text-sm font-semibold">Scan guest QR pass</h2>
-              <p className="mt-1 text-[10px] text-muted">Scanning a valid reservation pass records the check-in time.</p>
-              <div className="mt-3">
-                <RestaurantQrCamera disabled={!canEdit || Boolean(busy)} onScan={(token) => void scanReservation(token)} />
-              </div>
+            <Surface className="p-4">
+              <RestaurantQrCamera
+                disabled={!canEditFrontDesk || Boolean(busy) || !restaurantId}
+                onScan={(token) => void scanReservation(token)}
+              />
             </Surface>
           </div>
 
-          <Surface className="p-5">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <h2 className="text-sm font-semibold">Reservation details</h2>
-                <p className="mt-1 text-[10px] text-muted">{reservations.length} reservations for this restaurant</p>
-              </div>
-              <span className="text-[10px] text-muted">Updates every 15 seconds</span>
-            </div>
-
-            {reservation ? (
-              <div className="mt-4 rounded-xl border border-line p-4">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <p className="text-base font-semibold">{reservation.guest_name}</p>
-                    <p className="mt-1 text-[10px] text-muted">{reservation.guest_email || "No email"} · {reservation.guest_phone}</p>
-                  </div>
-                  <span className="rounded-full bg-mist px-2.5 py-1 text-[9px] font-bold">{reservation.status.replaceAll("_", " ")}</span>
+          {canEditFrontDesk && (
+            <Surface className="p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-semibold">Walk-in customers</h2>
+                  <p className="mt-1 text-[10px] text-muted">Create a reservation for arriving guests and check them in at the selected table.</p>
                 </div>
-                <dl className="mt-4 grid gap-3 border-t border-line pt-4 sm:grid-cols-2">
-                  <div><dt className="text-[9px] font-bold tracking-wider text-muted">HOTEL</dt><dd className="mt-1 text-xs font-semibold">{hotelName}</dd></div>
-                  <div><dt className="text-[9px] font-bold tracking-wider text-muted">RESTAURANT</dt><dd className="mt-1 text-xs font-semibold">{reservation.restaurant_name}</dd></div>
-                  <div><dt className="text-[9px] font-bold tracking-wider text-muted">TABLE / PARTY</dt><dd className="mt-1 text-xs font-semibold">{reservation.table_number} · {reservation.capacity} seats · {reservation.shape.toLowerCase()} · {reservation.party_size} guests</dd></div>
-                  <div><dt className="text-[9px] font-bold tracking-wider text-muted">RESERVATION</dt><dd className="mt-1 break-all text-xs font-semibold">{reservation.reservation_code}</dd></div>
-                  <div><dt className="text-[9px] font-bold tracking-wider text-muted">GUEST TYPE</dt><dd className="mt-1 text-xs font-semibold">{reservation.guest_type === "INTERNAL" ? "Hotel guest" : "Outside guest"}</dd></div>
-                  {reservation.room_booking_id && <div><dt className="text-[9px] font-bold tracking-wider text-muted">ROOM BOOKING</dt><dd className="mt-1 break-all text-xs font-semibold">{reservation.room_booking_id}</dd></div>}
-                  <div className="sm:col-span-2"><dt className="text-[9px] font-bold tracking-wider text-muted">BOOKING TIME</dt><dd className="mt-1 text-xs font-semibold">{formatDateTime(reservation.starts_at)} – {formatDateTime(reservation.ends_at)}</dd></div>
-                  {reservation.checked_in_at && <div><dt className="text-[9px] font-bold tracking-wider text-muted">CHECKED IN</dt><dd className="mt-1 text-xs font-semibold">{formatDateTime(reservation.checked_in_at)}</dd></div>}
-                  {reservation.checked_out_at && <div><dt className="text-[9px] font-bold tracking-wider text-muted">CHECKED OUT</dt><dd className="mt-1 text-xs font-semibold">{formatDateTime(reservation.checked_out_at)}</dd></div>}
-                </dl>
-                {reservation.status === "CONFIRMED" && (
-                  <Button type="button" className="mt-4 w-full" loading={busy === "check-in"} disabled={!canEdit} onClick={() => void updateCheckIn("check-in")}>
-                    Check in guest
-                  </Button>
-                )}
-                {reservation.status === "CHECKED_IN" && (
-                  <div className="mt-4 space-y-4">
-                    <Button type="button" className="w-full" loading={busy === "check-out"} disabled={!canEdit} onClick={() => void updateCheckIn("check-out")}>
-                      Check out guest
+                <Button type="button" variant={showWalkInForm ? "outline" : "primary"} onClick={() => {
+                  if (showWalkInForm) setShowWalkInForm(false);
+                  else openWalkInForm();
+                }}>
+                  {showWalkInForm ? "Close form" : "Add walk-in"}
+                </Button>
+              </div>
+              {showWalkInForm && (
+                <form onSubmit={(event) => void createWalkIn(event)} className="mt-4 grid gap-3 border-t border-line pt-4 sm:grid-cols-2 xl:grid-cols-4">
+                  <label className="text-[10px] font-semibold text-muted">
+                    GUEST NAME
+                    <input required maxLength={120} value={walkInGuestName} onChange={(event) => setWalkInGuestName(event.target.value)} className="mt-1.5 h-10 w-full rounded-lg border border-line bg-white px-3 text-xs text-ink" />
+                  </label>
+                  <label className="text-[10px] font-semibold text-muted">
+                    PHONE
+                    <input required type="tel" maxLength={32} value={walkInGuestPhone} onChange={(event) => setWalkInGuestPhone(event.target.value)} className="mt-1.5 h-10 w-full rounded-lg border border-line bg-white px-3 text-xs text-ink" />
+                  </label>
+                  <label className="text-[10px] font-semibold text-muted">
+                    EMAIL (OPTIONAL)
+                    <input type="email" maxLength={160} value={walkInGuestEmail} onChange={(event) => setWalkInGuestEmail(event.target.value)} className="mt-1.5 h-10 w-full rounded-lg border border-line bg-white px-3 text-xs text-ink" />
+                  </label>
+                  <label className="text-[10px] font-semibold text-muted">
+                    PARTY SIZE
+                    <input required type="number" min={1} max={24} value={walkInPartySize} onChange={(event) => setWalkInPartySize(Number(event.target.value))} className="mt-1.5 h-10 w-full rounded-lg border border-line bg-white px-3 text-xs text-ink" />
+                  </label>
+                  <label className="text-[10px] font-semibold text-muted">
+                    TABLE
+                    <select required value={walkInTableId} onChange={(event) => setWalkInTableId(event.target.value)} className="mt-1.5 h-10 w-full rounded-lg border border-line bg-white px-3 text-xs text-ink">
+                      <option value="">Select available table</option>
+                      {availableWalkInTables.map((table) => (
+                        <option key={table.id} value={table.id}>{table.table_number} · {table.capacity} seats</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="text-[10px] font-semibold text-muted">
+                    START TIME
+                    <input required type="datetime-local" max={toLocalDateTimeInput(new Date(Date.now() + 30 * 60_000))} value={walkInStartsAt} onChange={(event) => setWalkInStartsAt(event.target.value)} className="mt-1.5 h-10 w-full rounded-lg border border-line bg-white px-3 text-xs text-ink" />
+                  </label>
+                  <label className="text-[10px] font-semibold text-muted">
+                    DURATION
+                    <select value={walkInDuration} onChange={(event) => setWalkInDuration(Number(event.target.value))} className="mt-1.5 h-10 w-full rounded-lg border border-line bg-white px-3 text-xs text-ink">
+                      {[60, 90, 120, 180].map((minutes) => <option key={minutes} value={minutes}>{minutes} minutes</option>)}
+                    </select>
+                  </label>
+                  <label className="text-[10px] font-semibold text-muted sm:col-span-2 xl:col-span-3">
+                    NOTE (OPTIONAL)
+                    <input maxLength={500} value={walkInNote} onChange={(event) => setWalkInNote(event.target.value)} className="mt-1.5 h-10 w-full rounded-lg border border-line bg-white px-3 text-xs text-ink" />
+                  </label>
+                  <div className="flex items-end sm:col-span-2 xl:col-span-4">
+                    {availableWalkInTables.length === 0 && <p className="mr-auto text-[10px] text-red-700">No active table is available for this party and time.</p>}
+                    <Button type="submit" className="ml-auto" loading={busy === "walk-in"} disabled={!walkInTableId || !availableWalkInTables.some((table) => table.id === walkInTableId)}>
+                      Create and check in
                     </Button>
-                    {reservationRestaurant?.menuItems.some((item) => item.isAvailable && item._id) && (
-                      <div className="border-t border-line pt-4">
-                        <h3 className="text-xs font-semibold">Create a guest order</h3>
-                        <div className="mt-2 space-y-2">
-                          {reservationRestaurant.menuItems.filter((item) => item.isAvailable && item._id).map((item) => (
-                            <label key={item._id} className="flex items-center justify-between gap-2 text-[10px]">
-                              <span>{item.name} · ₹{item.price.toLocaleString("en-IN")}</span>
-                              <input
-                                type="number"
-                                min={0}
-                                max={20}
-                                value={orderCart[item._id!] || 0}
-                                onChange={(event) => setOrderCart((current) => ({ ...current, [item._id!]: Number(event.target.value) }))}
-                                className="h-8 w-16 rounded border border-line px-2 text-xs"
-                              />
-                            </label>
-                          ))}
-                        </div>
-                        <Button type="button" variant="outline" className="mt-3 w-full" loading={busy === "order"} disabled={!canEdit || !Object.values(orderCart).some((quantity) => quantity > 0)} onClick={() => void createStaffOrder()}>
-                          Create order
-                        </Button>
-                      </div>
-                    )}
                   </div>
+                </form>
+              )}
+            </Surface>
+          )}
+
+          <Surface className="overflow-hidden">
+            <div className="flex flex-wrap items-end justify-between gap-3 border-b border-line p-4">
+              <div>
+                <h2 className="text-sm font-semibold">Restaurant reservations</h2>
+                <p className="mt-1 text-[10px] text-muted">
+                  Showing {filteredReservations.length} of {reservations.length} reservations for {selectedRestaurant?.name || "this restaurant"}.
+                </p>
+              </div>
+              <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+                <input
+                  type="search"
+                  value={reservationSearch}
+                  onChange={(event) => setReservationSearch(event.target.value)}
+                  placeholder="Search code, guest, phone, table"
+                  aria-label="Search restaurant reservations"
+                  className="h-9 min-w-[220px] flex-1 rounded-lg border border-line bg-white px-3 text-[10px] sm:flex-none"
+                />
+                <select
+                  value={reservationStatusFilter}
+                  onChange={(event) => setReservationStatusFilter(event.target.value)}
+                  aria-label="Filter restaurant reservations by status"
+                  className="h-9 rounded-lg border border-line bg-white px-3 text-[10px]"
+                >
+                  <option value="ALL">All statuses</option>
+                  <option value="CONFIRMED">Confirmed</option>
+                  <option value="CHECKED_IN">Checked in</option>
+                  <option value="COMPLETED">Completed</option>
+                  <option value="CANCELLED">Cancelled</option>
+                </select>
+              </div>
+            </div>
+            <div className="max-h-[520px] overflow-auto">
+              <table className="min-w-[960px] w-full border-collapse text-left">
+                <thead className="sticky top-0 z-10 bg-mist text-[9px] font-bold uppercase tracking-wide text-muted">
+                  <tr>
+                    <th className="px-4 py-3">Reservation</th>
+                    <th className="px-4 py-3">Guest</th>
+                    <th className="px-4 py-3">Table</th>
+                    <th className="px-4 py-3">Date &amp; time</th>
+                    <th className="px-4 py-3">Party</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line">
+                  {filteredReservations.map((reservation) => (
+                    <tr
+                      key={reservation.id}
+                      className={`text-[10px] transition-colors hover:bg-mist/70 ${reservation.id === selectedReservationId ? "bg-mint/30" : "bg-white"}`}
+                    >
+                      <td className="px-4 py-3">
+                        <button
+                          type="button"
+                          className="font-semibold text-forest underline-offset-2 hover:underline"
+                          onClick={() => {
+                            setSelectedTableId(reservation.table_id);
+                            setSelectedReservationId(reservation.id);
+                          }}
+                        >
+                          {reservation.reservation_code}
+                        </button>
+                        {!reservation.user_id && <span className="ml-2 rounded-full bg-butter px-2 py-0.5 text-[8px] font-bold text-charcoal">WALK-IN</span>}
+                      </td>
+                      <td className="px-4 py-3">
+                        <p className="font-semibold text-ink">{reservation.guest_name}</p>
+                        <p className="mt-0.5 text-[9px] text-muted">{reservation.guest_phone}</p>
+                      </td>
+                      <td className="px-4 py-3">
+                        <p className="font-semibold">{reservation.table_number}</p>
+                        <p className="mt-0.5 text-[9px] text-muted">{reservation.restaurant_name}</p>
+                      </td>
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        <p>{formatDateTime(reservation.starts_at)}</p>
+                        <p className="mt-0.5 text-[9px] text-muted">Until {formatDateTime(reservation.ends_at)}</p>
+                      </td>
+                      <td className="px-4 py-3 whitespace-nowrap">{reservation.party_size} guests</td>
+                      <td className="px-4 py-3">
+                        <span className={`inline-flex rounded-full px-2 py-1 text-[8px] font-bold ${
+                          reservation.status === "CONFIRMED" ? "bg-mint text-forest"
+                            : reservation.status === "CHECKED_IN" ? "bg-butter text-charcoal"
+                              : reservation.status === "COMPLETED" ? "bg-mist text-muted"
+                                : "bg-blush text-red-800"
+                        }`}>
+                          {reservation.status.replaceAll("_", " ")}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3">
+                        {canEditFrontDesk && reservation.status === "CONFIRMED" && (
+                          <Button
+                            type="button"
+                            className="min-h-8 whitespace-nowrap px-2 text-[9px]"
+                            disabled={Boolean(busy)}
+                            loading={busy === `check-in-${reservation.id}`}
+                            onClick={() => void updateReservationStatus(reservation, "check-in")}
+                          >
+                            Check in
+                          </Button>
+                        )}
+                        {canEditFrontDesk && reservation.status === "CHECKED_IN" && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            className="min-h-8 whitespace-nowrap px-2 text-[9px]"
+                            disabled={Boolean(busy)}
+                            loading={busy === `check-out-${reservation.id}`}
+                            onClick={() => void updateReservationStatus(reservation, "check-out")}
+                          >
+                            Check out
+                          </Button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                  {!filteredReservations.length && (
+                    <tr>
+                      <td colSpan={7} className="px-4 py-10 text-center text-xs text-muted">
+                        {loading ? "Loading restaurant reservations…" : "No reservations match these filters."}
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </Surface>
+
+          <div className="grid gap-5 xl:grid-cols-[minmax(0,1.35fr)_minmax(360px,0.8fr)]">
+            <Surface className="p-5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-semibold">{selectedRestaurant?.name || "Restaurant"} · Saved table layout</h2>
+                  <p className="mt-1 text-[10px] text-muted">{tables.length} active tables · Reservations appear on their saved tables.</p>
+                </div>
+                <div className="flex gap-3 text-[9px] text-muted">
+                  <span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-forest" />Open</span>
+                  <span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-gray-400" />Reserved / occupied</span>
+                </div>
+              </div>
+              {loading ? (
+                <div role="status" className="mt-4 grid h-[360px] place-items-center rounded-xl border border-line bg-mist text-xs text-muted">Loading saved table layout…</div>
+              ) : floorPlan ? (
+                tables.length ? (
+                  <div className="mt-4">
+                    <RestaurantFloorPlan
+                      plan={floorPlan}
+                      tables={floorPlanTables}
+                      tableLabels={tableLabels}
+                      selectedTableId={selectedTableId}
+                      editable={false}
+                      onSelectTable={(tableId) => {
+                        setSelectedTableId(tableId);
+                        setSelectedReservationId("");
+                      }}
+                    />
+                  </div>
+                ) : <p className="mt-4 rounded-lg bg-mist p-5 text-xs text-muted">No active saved tables are available for this restaurant.</p>
+              ) : <p className="mt-4 rounded-lg bg-mist p-5 text-xs text-muted">No saved floor plan is available.</p>}
+            </Surface>
+
+            <Surface className="p-5">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-semibold">{selectedTable ? `Table ${selectedTable.table_number}` : "Table reservations"}</h2>
+                  <p className="mt-1 text-[10px] text-muted">
+                    {selectedRestaurant?.name || "Restaurant"} · {selectedRestaurant?.hotelId || "Hotel"}
+                  </p>
+                </div>
+                {selectedTable && (
+                  <span className={`rounded-full px-2.5 py-1 text-[9px] font-bold ${tableLabels[selectedTable.id] === "Open" ? "bg-mint text-forest" : "bg-butter text-charcoal"}`}>
+                    {tableLabels[selectedTable.id] === "Open" ? "OPEN" : "RESERVED / OCCUPIED"}
+                  </span>
                 )}
               </div>
-            ) : (
-              <p className="mt-4 rounded-lg bg-mist p-4 text-xs text-muted">Search for a guest reservation or select one from the list.</p>
-            )}
 
-            <div className="mt-4 max-h-[360px] space-y-2 overflow-auto border-t border-line pt-4">
-              {reservations.length ? reservations.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => { setReservation(item); setReference(item.reservation_code); setOrderCart({}); setError(""); }}
-                  className={`w-full rounded-lg border p-3 text-left transition ${reservation?.id === item.id ? "border-forest bg-mint/30" : "border-line hover:border-forest/50"}`}
-                >
-                  <span className="flex items-center justify-between gap-2">
-                    <strong className="text-[11px]">{item.guest_name} · Table {item.table_number}</strong>
-                    <span className="rounded-full bg-mist px-2 py-1 text-[8px] font-bold">{item.status.replaceAll("_", " ")}</span>
-                  </span>
-                  <span className="mt-1 block text-[9px] text-muted">{item.reservation_code} · {formatDateTime(item.starts_at)} · {item.party_size} guests</span>
-                </button>
-              )) : <p className="py-4 text-center text-[10px] text-muted">No reservations found for this restaurant.</p>}
-            </div>
-          </Surface>
-          <Surface className="p-5 xl:col-span-2">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <h2 className="text-sm font-semibold">Kitchen order queue</h2>
-                <p className="mt-1 text-[10px] text-muted">Orders remain out of the kitchen queue until payment is confirmed.</p>
-              </div>
-              <span className="text-[10px] text-muted">{orders.length} orders</span>
-            </div>
-            <div className="mt-3 space-y-2">
-              {orders.length ? orders.map((order) => (
-                <article key={order.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line p-3">
-                  <div>
-                    <p className="text-[11px] font-semibold">{order.order_code} · {order.status.replaceAll("_", " ")}</p>
-                    <p className="mt-1 text-[9px] text-muted">{order.items.map((item) => `${item.quantity}× ${item.name}`).join(" · ")} · ₹{Number(order.total).toLocaleString("en-IN")}</p>
+              {selectedTable ? (
+                <div className="mt-4 space-y-3">
+                  <div className="rounded-lg bg-mist p-3 text-[10px]">
+                    <p className="font-semibold">{selectedTable.capacity} seats · {selectedTable.shape.toLowerCase()} table</p>
+                    <p className="mt-1 text-muted">{selectedTableReservations.length} reservation records</p>
                   </div>
-                  <div className="flex flex-wrap gap-2">
-                    {order.status === "PENDING_PAYMENT" && (
-                      <Link href={`/booking/payment?restaurantOrder=${encodeURIComponent(order.id)}`} className="rounded-lg border border-forest px-3 py-1.5 text-[9px] font-semibold text-forest">
-                        Collect payment
-                      </Link>
-                    )}
-                    {orderActions(order.status).map((status) => (
-                      <Button key={status} type="button" variant="outline" className="min-h-8 px-3 text-[9px]" loading={busy === order.id} disabled={!canEdit} onClick={() => void advanceOrder(order, status)}>
-                        {status === "REJECTED" ? "Reject" : status.replaceAll("_", " ")}
-                      </Button>
-                    ))}
-                  </div>
-                </article>
-              )) : <p className="py-5 text-center text-[10px] text-muted">No orders have been placed.</p>}
-            </div>
-          </Surface>
-        </div>
+                  {selectedTableReservations.length ? selectedTableReservations.map((reservation) => (
+                    <article
+                      key={reservation.id}
+                      className={`rounded-lg border p-3 ${reservation.id === selectedReservationId ? "border-forest bg-mint/20" : "border-line"}`}
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold">{reservation.guest_name} · {reservation.party_size} guests</p>
+                          <p className="mt-1 break-all text-[9px] text-muted">{reservation.reservation_code}</p>
+                        </div>
+                        <span className="rounded-full bg-mist px-2 py-1 text-[8px] font-bold">{reservation.status.replaceAll("_", " ")}</span>
+                      </div>
+                      <dl className="mt-3 grid gap-2 border-t border-line pt-3 sm:grid-cols-2">
+                        <div><dt className="text-[8px] font-bold tracking-wider text-muted">GUEST CONTACT</dt><dd className="mt-1 break-all text-[10px]">{reservation.guest_phone}{reservation.guest_email ? ` · ${reservation.guest_email}` : ""}</dd></div>
+                        <div><dt className="text-[8px] font-bold tracking-wider text-muted">GUEST TYPE</dt><dd className="mt-1 text-[10px]">{reservation.guest_type === "INTERNAL" ? "Hotel guest" : "Outside guest"}</dd></div>
+                        <div className="sm:col-span-2"><dt className="text-[8px] font-bold tracking-wider text-muted">BOOKING TIME</dt><dd className="mt-1 text-[10px]">{formatDateTime(reservation.starts_at)} – {formatDateTime(reservation.ends_at)}</dd></div>
+                        {reservation.checked_in_at && <div><dt className="text-[8px] font-bold tracking-wider text-muted">CHECKED IN</dt><dd className="mt-1 text-[10px]">{formatDateTime(reservation.checked_in_at)}</dd></div>}
+                        {reservation.checked_out_at && <div><dt className="text-[8px] font-bold tracking-wider text-muted">CHECKED OUT</dt><dd className="mt-1 text-[10px]">{formatDateTime(reservation.checked_out_at)}</dd></div>}
+                        {reservation.room_booking_id && <div className="sm:col-span-2"><dt className="text-[8px] font-bold tracking-wider text-muted">ROOM BOOKING</dt><dd className="mt-1 break-all text-[10px]">{reservation.room_booking_id}</dd></div>}
+                        {reservation.note && <div className="sm:col-span-2"><dt className="text-[8px] font-bold tracking-wider text-muted">GUEST NOTE</dt><dd className="mt-1 whitespace-pre-wrap text-[10px]">{reservation.note}</dd></div>}
+                      </dl>
+                      {reservation.status === "CONFIRMED" && (
+                        <Button
+                          type="button"
+                          className="mt-3 w-full"
+                          disabled={!canEditFrontDesk}
+                          loading={busy === `check-in-${reservation.id}`}
+                          onClick={() => void updateReservationStatus(reservation, "check-in")}
+                        >
+                          Check in guest
+                        </Button>
+                      )}
+                      {reservation.status === "CHECKED_IN" && (
+                        <Button
+                          type="button"
+                          className="mt-3 w-full"
+                          disabled={!canEditFrontDesk}
+                          loading={busy === `check-out-${reservation.id}`}
+                          onClick={() => void updateReservationStatus(reservation, "check-out")}
+                        >
+                          Check out guest
+                        </Button>
+                      )}
+                    </article>
+                  )) : <p className="rounded-lg bg-mist p-4 text-xs text-muted">No reservations are associated with this table.</p>}
+                </div>
+              ) : (
+                <p className="mt-4 rounded-lg bg-mist p-4 text-xs text-muted">Select a table on the saved floor plan to see its reservation details.</p>
+              )}
+            </Surface>
+          </div>
+        </>
       )}
     </div>
   );

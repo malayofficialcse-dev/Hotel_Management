@@ -16,6 +16,7 @@ type Props = {
   plan: DiningFloorPlan;
   tables: DiningTable[];
   selectedTableId?: string;
+  tableLabels?: Record<string, string>;
   onSelectTable?: (tableId: string) => void;
   editable?: boolean;
   onMoveTable?: (table: DiningTable, position: Position) => Promise<void>;
@@ -57,6 +58,7 @@ export function RestaurantFloorPlan({
   plan,
   tables,
   selectedTableId,
+  tableLabels,
   onSelectTable,
   editable = false,
   onMoveTable,
@@ -262,6 +264,7 @@ export function RestaurantFloorPlan({
         const position = previewPositions[key] ?? { x: Number(table.layout_x), y: Number(table.layout_y) };
         const selected = table.id === selectedTableId;
         const unavailable = table.available === false;
+        const tableLabel = tableLabels?.[table.id];
         const seatCount = Math.max(1, Math.min(24, Number(table.capacity) || 1));
         return (
           <div
@@ -284,15 +287,16 @@ export function RestaurantFloorPlan({
             })}
             <button
               type="button"
-              disabled={!editable && unavailable}
+              disabled={!editable && unavailable && !onSelectTable}
               aria-pressed={selected}
-              aria-label={`Table ${table.table_number}, ${table.capacity} seats${unavailable ? ", unavailable" : ""}${editable ? ", drag to reposition" : ""}`}
+              aria-label={`Table ${table.table_number}, ${table.capacity} seats${tableLabel ? `, ${tableLabel}` : ""}${unavailable ? ", unavailable" : ""}${editable ? ", drag to reposition" : ""}`}
               onPointerDown={(event) => startDrag(event, key)}
               onClick={() => onSelectTable?.(table.id)}
-              className={`absolute left-1/2 top-1/2 flex h-[50px] w-[58px] -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center border text-[9px] font-bold shadow-md transition ${table.shape === "ROUND" ? "rounded-full" : "rounded-xl"} ${selected ? "z-10 border-amber-500 bg-amber-100 text-amber-950 ring-2 ring-amber-300" : unavailable ? "border-gray-300 bg-gray-200 text-gray-500" : "border-forest/40 bg-white text-forest hover:bg-mint"} ${editable ? "cursor-grab active:cursor-grabbing" : ""}`}
+              className={`absolute left-1/2 top-1/2 flex ${tableLabel ? "h-[68px] w-[100px]" : "h-[50px] w-[58px]"} -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center border px-1 text-[9px] font-bold shadow-md transition ${table.shape === "ROUND" ? "rounded-full" : "rounded-xl"} ${selected ? "z-10 border-amber-500 bg-amber-100 text-amber-950 ring-2 ring-amber-300" : unavailable ? "border-gray-300 bg-gray-200 text-gray-500" : "border-forest/40 bg-white text-forest hover:bg-mint"} ${editable ? "cursor-grab active:cursor-grabbing" : ""}`}
             >
-              <span>{table.table_number}</span>
+              <span className="truncate">{table.table_number}</span>
               <span className="mt-0.5 font-normal">{table.capacity} seats</span>
+              {tableLabel && <span className="mt-0.5 max-w-full truncate text-[8px] font-semibold">{tableLabel}</span>}
             </button>
           </div>
         );

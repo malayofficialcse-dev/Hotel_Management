@@ -12,6 +12,7 @@ export type AdminModule =
   | "offers"
   | "reviews"
   | "restaurants"
+  | "restaurantFrontDesk"
   | "reports";
 
 export interface ModulePermission {
@@ -38,6 +39,7 @@ export const ADMIN_MODULES: { id: AdminModule; label: string; description: strin
   { id: "offers", label: "Offers", description: "Discounts, promotional codes, and package deals" },
   { id: "reviews", label: "Reviews", description: "Guest ratings, testimonials, and review moderation" },
   { id: "restaurants", label: "Restaurants", description: "Restaurant profiles, menus, pricing, and restaurant reviews" },
+  { id: "restaurantFrontDesk", label: "Restaurant Front Desk", description: "Restaurant reservation check-in, checkout, and table occupancy" },
   { id: "reports", label: "Reports", description: "Financial audits and reservation data summaries" },
 ];
 
@@ -55,6 +57,7 @@ export const FULL_PERMISSIONS: PermissionMatrix = {
   offers: { view: true, create: true, edit: true, delete: true },
   reviews: { view: true, create: true, edit: true, delete: true },
   restaurants: { view: true, create: true, edit: true, delete: true },
+  restaurantFrontDesk: { view: true, create: true, edit: true, delete: true },
   reports: { view: true, create: true, edit: true, delete: true },
 };
 
@@ -72,6 +75,7 @@ export const NO_PERMISSIONS: PermissionMatrix = {
   offers: { view: false, create: false, edit: false, delete: false },
   reviews: { view: false, create: false, edit: false, delete: false },
   restaurants: { view: false, create: false, edit: false, delete: false },
+  restaurantFrontDesk: { view: false, create: false, edit: false, delete: false },
   reports: { view: false, create: false, edit: false, delete: false },
 };
 
@@ -106,6 +110,7 @@ export const ROLE_PRESETS: Record<string, { label: string; description: string; 
       offers: { view: true, create: true, edit: true, delete: true },
       reviews: { view: true, create: false, edit: true, delete: false },
       restaurants: { view: true, create: true, edit: true, delete: false },
+      restaurantFrontDesk: { view: true, create: false, edit: true, delete: false },
       reports: { view: true, create: false, edit: false, delete: false },
     },
   },
@@ -126,6 +131,7 @@ export const ROLE_PRESETS: Record<string, { label: string; description: string; 
       offers: { view: true, create: false, edit: false, delete: false },
       reviews: { view: true, create: false, edit: false, delete: false },
       restaurants: { view: true, create: false, edit: false, delete: false },
+      restaurantFrontDesk: { view: true, create: false, edit: true, delete: false },
       reports: { view: false, create: false, edit: false, delete: false },
     },
   },
@@ -146,6 +152,7 @@ export const ROLE_PRESETS: Record<string, { label: string; description: string; 
       offers: { view: false, create: false, edit: false, delete: false },
       reviews: { view: false, create: false, edit: false, delete: false },
       restaurants: { view: false, create: false, edit: false, delete: false },
+      restaurantFrontDesk: { view: false, create: false, edit: false, delete: false },
       reports: { view: false, create: false, edit: false, delete: false },
     },
   },
@@ -166,6 +173,7 @@ export const ROLE_PRESETS: Record<string, { label: string; description: string; 
       offers: { view: false, create: false, edit: false, delete: false },
       reviews: { view: false, create: false, edit: false, delete: false },
       restaurants: { view: false, create: false, edit: false, delete: false },
+      restaurantFrontDesk: { view: false, create: false, edit: false, delete: false },
       reports: { view: false, create: false, edit: false, delete: false },
     },
   },
@@ -186,6 +194,7 @@ export const ROLE_PRESETS: Record<string, { label: string; description: string; 
       offers: { view: true, create: false, edit: false, delete: false },
       reviews: { view: true, create: false, edit: false, delete: false },
       restaurants: { view: true, create: false, edit: false, delete: false },
+      restaurantFrontDesk: { view: false, create: false, edit: false, delete: false },
       reports: { view: true, create: false, edit: false, delete: false },
     },
   },
@@ -195,6 +204,7 @@ export const ROLE_PRESETS: Record<string, { label: string; description: string; 
     permissions: {
       ...NO_PERMISSIONS,
       restaurants: { view: true, create: false, edit: true, delete: false },
+      restaurantFrontDesk: { view: true, create: false, edit: true, delete: false },
     },
   },
   RESTAURANT_STAFF: {
@@ -203,6 +213,7 @@ export const ROLE_PRESETS: Record<string, { label: string; description: string; 
     permissions: {
       ...NO_PERMISSIONS,
       restaurants: { view: true, create: false, edit: true, delete: false },
+      restaurantFrontDesk: { view: true, create: false, edit: true, delete: false },
     },
   },
 };
@@ -222,6 +233,18 @@ function normalizePermissions(value: Record<string, unknown>): PermissionMatrix 
       edit: view && permission.edit === true,
       delete: view && permission.delete === true,
     };
+  }
+  return matrix;
+}
+
+function addFrontDeskRoleFallback(
+  matrix: PermissionMatrix,
+  permissions: Record<string, unknown>,
+  role: string,
+): PermissionMatrix {
+  const preset = ROLE_PRESETS[role.toUpperCase()]?.permissions.restaurantFrontDesk;
+  if (!Object.prototype.hasOwnProperty.call(permissions, "restaurantFrontDesk") && preset) {
+    matrix.restaurantFrontDesk = preset;
   }
   return matrix;
 }
@@ -285,7 +308,11 @@ export function getEffectivePermissions(
   // 1. Direct permissions object on employeeRecord or user session
   const directPermissions = employeeRecord?.permissions || user.permissions;
   if (directPermissions && typeof directPermissions === "object" && Object.keys(directPermissions).length > 0) {
-    return normalizePermissions(directPermissions);
+    return addFrontDeskRoleFallback(
+      normalizePermissions(directPermissions),
+      directPermissions,
+      String(employeeRecord?.role || user.role || ""),
+    );
   }
 
   // 2. Look up in local storage cache by email or id (saved by Roles & Permissions modal)
@@ -296,7 +323,11 @@ export function getEffectivePermissions(
     const match = (userEmail ? saved[userEmail] : undefined) || (userId ? saved[userId] : undefined);
     if (match && typeof match === "object") {
       if (match.matrix && typeof match.matrix === "object") {
-        return normalizePermissions(match.matrix as Record<string, unknown>);
+        return addFrontDeskRoleFallback(
+          normalizePermissions(match.matrix as Record<string, unknown>),
+          match.matrix as Record<string, unknown>,
+          String(match.role || employeeRecord?.role || user.role || ""),
+        );
       }
       if (match.role && ROLE_PRESETS[match.role]) {
         return ROLE_PRESETS[match.role].permissions;

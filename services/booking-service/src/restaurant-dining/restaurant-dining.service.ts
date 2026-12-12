@@ -113,7 +113,11 @@ export class RestaurantDiningService {
     const permissions = user.permissions;
     if (isRecord(permissions) && Object.keys(permissions).length > 0) {
       const restaurantPermissions = permissions.restaurants;
-      if (isRecord(restaurantPermissions) && restaurantPermissions.view === true) return;
+      const frontDeskPermissions = permissions.restaurantFrontDesk;
+      if (
+        (isRecord(restaurantPermissions) && restaurantPermissions.view === true) ||
+        (isRecord(frontDeskPermissions) && frontDeskPermissions.view === true)
+      ) return;
       throw new ForbiddenException("Missing restaurants.view permission");
     }
     if (["HOTEL_MANAGER", "FRONT_DESK", "RESTAURANT_MANAGER", "RESTAURANT_STAFF", "AUDITOR"].includes(role)) return;
@@ -189,6 +193,33 @@ export class RestaurantDiningService {
     return result.rows[0] ?? {
       restaurant_id: restaurantId,
       hotel_id: "",
+      floor_label: "Ground floor",
+      setting: "INDOOR",
+      view_label: "Dining room view",
+      width_m: 12,
+      length_m: 8,
+      walkway_start_x: 50,
+      walkway_start_y: 91,
+      walkway_end_x: 50,
+      walkway_end_y: 50,
+      features: DEFAULT_FLOOR_FEATURES,
+      updated_at: null,
+    };
+  }
+
+  async getAdminDiningFloorPlan(restaurantId: string, user: AuthenticatedUser) {
+    const hotelId = this.adminHotelId(user);
+    const result = await this.database.query(
+      `SELECT restaurant_id, hotel_id, floor_label, setting, view_label,
+              width_m, length_m, walkway_start_x, walkway_start_y, walkway_end_x, walkway_end_y,
+              features, updated_at
+       FROM restaurant_dining_floor_plans
+       WHERE restaurant_id = $1 AND ($2::text IS NULL OR hotel_id = $2)`,
+      [restaurantId, hotelId],
+    );
+    return result.rows[0] ?? {
+      restaurant_id: restaurantId,
+      hotel_id: hotelId ?? "",
       floor_label: "Ground floor",
       setting: "INDOOR",
       view_label: "Dining room view",
@@ -356,15 +387,26 @@ export class RestaurantDiningService {
     let table = await this.getTable(tableId);
     const tableRestaurantId = table.restaurant_id;
     const tableHotelId = table.hotel_id;
-    if (staffCreated && user) this.assertStaffHotel(user, table.hotel_id);
+    if (staffCreated) {
+      if (user) this.assertStaffHotel(user, table.hotel_id);
+      if (requiredText(input.restaurantId, "Restaurant ID", 64) !== table.restaurant_id) {
+        throw new NotFoundException("Restaurant table not found");
+      }
+    }
     const restaurant = await this.fetchRestaurant(table.restaurant_id, table.hotel_id, authorization);
     const partySize = boundedInteger(input.partySize, "Party size", 1, Number(table.capacity));
     const startsAt = parseInstant(input.startsAt, "Start time");
     const durationMinutes = boundedInteger(input.durationMinutes ?? 90, "Duration", 60, 180);
     const endsAt = new Date(startsAt.getTime() + durationMinutes * 60_000);
     const now = Date.now();
-    if (startsAt.getTime() < now + 15 * 60_000 || startsAt.getTime() > now + 90 * 86_400_000) {
-      throw new BadRequestException("Choose a time at least 15 minutes from now and within 90 days");
+    const earliestStart = staffCreated ? now - 5 * 60_000 : now + 15 * 60_000;
+    const latestStart = staffCreated ? now + 30 * 60_000 : now + 90 * 86_400_000;
+    if (startsAt.getTime() < earliestStart || startsAt.getTime() > latestStart) {
+      throw new BadRequestException(
+        staffCreated
+          ? "Choose a walk-in time within the last 5 minutes or within the next 30 minutes"
+          : "Choose a time at least 15 minutes from now and within 90 days",
+      );
     }
     const guestName = requiredText(input.guestName, "Guest name", 120);
     const guestEmail = typeof input.guestEmail === "string"
@@ -480,7 +522,11 @@ export class RestaurantDiningService {
     return result.rows[0];
   }
 
-  private async getReservationByReference(reference: string, user: AuthenticatedUser) {
+  private async getReservationByReference(
+    reference: string,
+    restaurantId: string,
+    user: AuthenticatedUser,
+  ) {
     this.assertRestaurantView(user);
     if (!isSystemAdmin(user.role) && !user.hotelId) {
       throw new ForbiddenException("Hotel assignment required");
@@ -491,8 +537,9 @@ export class RestaurantDiningService {
        JOIN restaurant_dining_tables t ON t.id = r.table_id
        WHERE (UPPER(r.reservation_code) = UPPER($1) OR r.id::text = $1)
          AND ($2::text IS NULL OR r.hotel_id = $2)
+         AND r.restaurant_id = $3
        LIMIT 1`,
-      [reference, isSystemAdmin(user.role) ? null : user.hotelId],
+      [reference, isSystemAdmin(user.role) ? null : user.hotelId, restaurantId],
     );
     if (!result.rows[0]) throw new NotFoundException("Restaurant reservation not found");
     return result.rows[0];
@@ -528,9 +575,9 @@ export class RestaurantDiningService {
     return { reservation, token: this.qrToken(reservation) };
   }
 
-  async lookupAdminReservation(reference: unknown, user: AuthenticatedUser) {
+  async lookupAdminReservation(reference: unknown, restaurantId: string, user: AuthenticatedUser) {
     const normalizedReference = requiredText(reference, "Reservation code or ID", 80);
-    const reservation = await this.getReservationByReference(normalizedReference, user);
+    const reservation = await this.getReservationByReference(normalizedReference, restaurantId, user);
     this.assertStaffHotel(user, reservation.hotel_id);
     return reservation;
   }
@@ -539,9 +586,13 @@ export class RestaurantDiningService {
     reservation: QueryResultRow,
     user: AuthenticatedUser,
     nonce: string,
+    restaurantId: string,
   ) {
     this.assertRestaurantView(user);
     this.assertStaffHotel(user, reservation.hotel_id);
+    if (reservation.restaurant_id !== restaurantId) {
+      throw new NotFoundException("Restaurant reservation not found");
+    }
     if (nonce !== reservation.qr_nonce) {
       throw new BadRequestException("Restaurant QR pass does not match this reservation");
     }
@@ -568,12 +619,12 @@ export class RestaurantDiningService {
     return this.getReservationById(result.rows[0].id);
   }
 
-  async checkInAdminReservation(id: string, user: AuthenticatedUser) {
+  async checkInAdminReservation(id: string, restaurantId: string, user: AuthenticatedUser) {
     const reservation = await this.getReservationById(id);
-    return this.checkInReservation(reservation, user, reservation.qr_nonce);
+    return this.checkInReservation(reservation, user, reservation.qr_nonce, restaurantId);
   }
 
-  async checkInByQr(token: string, user: AuthenticatedUser) {
+  async checkInByQr(token: string, restaurantId: string, user: AuthenticatedUser) {
     let claims;
     try {
       claims = verifyRestaurantQr(this.qrSecret, token);
@@ -584,13 +635,16 @@ export class RestaurantDiningService {
     if (claims.hotelId !== reservation.hotel_id) {
       throw new BadRequestException("Restaurant QR pass does not match this reservation");
     }
-    return this.checkInReservation(reservation, user, claims.nonce);
+    return this.checkInReservation(reservation, user, claims.nonce, restaurantId);
   }
 
-  async checkOutReservation(id: string, user: AuthenticatedUser) {
+  async checkOutReservation(id: string, restaurantId: string, user: AuthenticatedUser) {
     const reservation = await this.getReservationById(id);
     this.assertRestaurantView(user);
     this.assertStaffHotel(user, reservation.hotel_id);
+    if (reservation.restaurant_id !== restaurantId) {
+      throw new NotFoundException("Restaurant reservation not found");
+    }
     if (reservation.status !== "CHECKED_IN") {
       throw new ConflictException("Only a checked-in reservation can be checked out");
     }

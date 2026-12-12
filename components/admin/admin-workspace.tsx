@@ -742,8 +742,10 @@ export function AdminWorkspace({ section }: { section: AdminSection }) {
     ? "housekeeping"
     : isHrSection
       ? "employees"
-      : section === "restaurant-dining" || section === "restaurant-front-desk"
+      : section === "restaurant-dining"
         ? "restaurants"
+        : section === "restaurant-front-desk"
+          ? "restaurantFrontDesk"
         : section) as AdminModule] || {
     view: false,
     create: false,

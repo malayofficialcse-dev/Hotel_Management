@@ -4,11 +4,12 @@ import type { ExecutionContext } from "@nestjs/common";
 import type { Reflector } from "@nestjs/core";
 import {
   BookingPermissionGuard,
+  type BookingPermissionModule,
   type AuthenticatedRequest,
 } from "./auth.guards";
 import type { AuthenticatedUser } from "./auth.service";
 
-function createGuard(module: "reservations" | "housekeeping" | "rooms", action: "view" | "edit") {
+function createGuard(module: BookingPermissionModule, action: "view" | "edit") {
   const reflector = {
     get: () => ({ module, action }),
   } as unknown as Reflector;
@@ -61,6 +62,54 @@ test("the hotel manager preset grants its configured booking access", () => {
 
   assert.equal(guard.canActivate(context), true);
   assert.equal(createGuard("rooms", "view").canActivate(context), true);
+});
+
+test("legacy front-desk permissions inherit the new front-desk role preset", () => {
+  const context = createContext({
+    id: "front-desk-user",
+    email: "frontdesk@hotel.example",
+    role: "FRONT_DESK",
+    hotelId: "hotel-1",
+    permissions: { restaurants: { view: true } },
+  });
+
+  assert.equal(createGuard("restaurantFrontDesk", "edit").canActivate(context), true);
+});
+
+test("front-desk view access does not require restaurant table-edit permissions", () => {
+  const reflector = {
+    get: () => ({
+      any: [
+        { module: "restaurants", action: "view" },
+        { module: "restaurantFrontDesk", action: "view" },
+      ],
+    }),
+  } as unknown as Reflector;
+  const guard = new BookingPermissionGuard(reflector);
+  const context = createContext({
+    id: "front-desk-user",
+    email: "frontdesk@hotel.example",
+    role: "CUSTOM",
+    hotelId: "hotel-1",
+    permissions: { restaurantFrontDesk: { view: true } },
+  });
+
+  assert.equal(guard.canActivate(context), true);
+});
+
+test("an explicit front-desk denial overrides the role preset", () => {
+  const context = createContext({
+    id: "front-desk-user",
+    email: "frontdesk@hotel.example",
+    role: "FRONT_DESK",
+    hotelId: "hotel-1",
+    permissions: {
+      restaurants: { view: true },
+      restaurantFrontDesk: { view: true, edit: false },
+    },
+  });
+
+  assert.throws(() => createGuard("restaurantFrontDesk", "edit").canActivate(context), /restaurantFrontDesk\.edit/);
 });
 
 test("staff with an explicit rooms view permission can read room occupancy", () => {

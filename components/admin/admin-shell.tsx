@@ -102,8 +102,10 @@ export function AdminShell({ children }: { children: ReactNode }) {
         ? "employees"
         : secId === "guest-requests"
           ? "housekeeping"
-          : secId === "restaurant-dining" || secId === "restaurant-front-desk"
+          : secId === "restaurant-dining"
             ? "restaurants"
+            : secId === "restaurant-front-desk"
+              ? "restaurantFrontDesk"
             : secId) as AdminModule;
       const modPerm = effectivePermissions[moduleId];
       return Boolean(modPerm && modPerm.view);

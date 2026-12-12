@@ -1394,6 +1394,10 @@ export const api = {
     const query = restaurantId ? `?restaurantId=${encodeURIComponent(restaurantId)}` : "";
     return bookingRequest<{ reservations: DiningReservation[]; orders: DiningOrder[] }>(`/bookings/restaurant-dining/admin${query}`);
   },
+  getAdminDiningFloorPlan(restaurantId: string) {
+    const query = new URLSearchParams({ restaurantId });
+    return bookingRequest<DiningFloorPlan>(`/bookings/restaurant-dining/admin/floor-plan?${query.toString()}`);
+  },
   getAdminDiningTables(restaurantId?: string) {
     const query = restaurantId ? `?restaurantId=${encodeURIComponent(restaurantId)}` : "";
     return bookingRequest<DiningTable[]>(`/bookings/restaurant-dining/admin/tables${query}`);
@@ -1445,7 +1449,7 @@ export const api = {
     });
   },
   createDiningWalkIn(data: {
-    restaurantName: string;
+    restaurantId: string;
     tableId: string;
     startsAt: string;
     durationMinutes: number;
@@ -1460,26 +1464,28 @@ export const api = {
       body: JSON.stringify(data),
     });
   },
-  verifyDiningQr(token: string) {
+  verifyDiningQr(token: string, restaurantId: string) {
     return bookingRequest<DiningReservation>("/bookings/restaurant-dining/admin/verify-qr", {
       method: "POST",
-      body: JSON.stringify({ token }),
+      body: JSON.stringify({ token, restaurantId }),
     });
   },
-  lookupAdminDiningReservation(reference: string) {
+  lookupAdminDiningReservation(reference: string, restaurantId: string) {
     return bookingRequest<DiningReservation>("/bookings/restaurant-dining/admin/reservations/lookup", {
       method: "POST",
-      body: JSON.stringify({ reference }),
+      body: JSON.stringify({ reference, restaurantId }),
     });
   },
-  checkInAdminDiningReservation(id: string) {
+  checkInAdminDiningReservation(id: string, restaurantId: string) {
     return bookingRequest<DiningReservation>(`/bookings/restaurant-dining/admin/reservations/${encodeURIComponent(id)}/check-in`, {
       method: "POST",
+      body: JSON.stringify({ restaurantId }),
     });
   },
-  checkOutAdminDiningReservation(id: string) {
+  checkOutAdminDiningReservation(id: string, restaurantId: string) {
     return bookingRequest<DiningReservation>(`/bookings/restaurant-dining/admin/reservations/${encodeURIComponent(id)}/check-out`, {
       method: "POST",
+      body: JSON.stringify({ restaurantId }),
     });
   },
   updateDiningOrderStatus(id: string, status: DiningOrder["status"]) {
