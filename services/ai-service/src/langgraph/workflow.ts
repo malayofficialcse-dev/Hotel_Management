@@ -1,6 +1,7 @@
 import { langsmith } from "../observability/langsmith.tracer.js";
 import { housekeepingToolNode } from "./nodes/housekeeping-tool.node.js";
 import { itineraryNode } from "./nodes/itinerary.node.js";
+import { knowledgeRetrievalNode } from "./nodes/knowledge-retrieval.node.js";
 import { routerNode } from "./nodes/router.node.js";
 import { synthesizerNode } from "./nodes/synthesizer.node.js";
 import { vectorSearchNode } from "./nodes/vector-search.node.js";
@@ -28,6 +29,7 @@ export async function executeLangGraphPipeline(
       amenities: [],
     },
     retrievedHotels: [],
+    retrievedKnowledge: [],
     reply: "",
     traceId: trace.traceId,
   };
@@ -35,6 +37,9 @@ export async function executeLangGraphPipeline(
   try {
     const routerUpdate = await routerNode(state);
     Object.assign(state, routerUpdate);
+
+    const knowledgeUpdate = await knowledgeRetrievalNode(state);
+    Object.assign(state, knowledgeUpdate);
 
     switch (state.intent) {
       case "HOTEL_RECOMMENDATION": {
@@ -63,6 +68,7 @@ export async function executeLangGraphPipeline(
       intent: state.intent,
       reply: state.reply,
       retrievedHotelsCount: state.retrievedHotels.length,
+      retrievedKnowledgeCount: state.retrievedKnowledge.length,
       ticketCreated: Boolean(state.serviceTicket),
       destinationCity: state.destinationGuide?.city,
     });

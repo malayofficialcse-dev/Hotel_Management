@@ -5,17 +5,40 @@ import { localVectorStore } from "../vector/local-vector-store.js";
 import { langsmith } from "../observability/langsmith.tracer.js";
 import { env } from "../config/env.js";
 import { isPineconeCatalogSynced, refreshHotelCatalog } from "../vector/catalog-sync.service.js";
+import { PLATFORM_DOCUMENTS } from "../knowledge/platform-documents.js";
+
+function safeContext(value: unknown) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const record = value as Record<string, unknown>;
+  const fields = ["currentCity", "currentHotel", "roomNumber", "guestName", "userEmail", "bookingCode"] as const;
+  const result: Record<string, string> = {};
+  for (const field of fields) {
+    const candidate = record[field];
+    if (typeof candidate === "string" && candidate.trim()) result[field] = candidate.trim().slice(0, 160);
+  }
+  return result;
+}
+
+function safeHistory(value: unknown) {
+  if (!Array.isArray(value)) return [];
+  return value.slice(-6).flatMap((entry) => {
+    if (!entry || typeof entry !== "object") return [];
+    const item = entry as Record<string, unknown>;
+    if ((item.role !== "user" && item.role !== "assistant") || typeof item.content !== "string") return [];
+    return [{ role: item.role, content: item.content.slice(0, 1200) }];
+  });
+}
 
 export async function chatHandler(req: Request, res: Response) {
   try {
-    const { message, history = [], context } = req.body;
+      const { message, history, context } = req.body || {};
       if (!message || typeof message !== "string" || message.length > 2000) {
         res.status(400).json({ error: "Valid 'message' under 2000 characters is required" });
         return;
       }
 
       const authorization = req.header("authorization");
-      const state = await executeLangGraphPipeline(message, Array.isArray(history) ? history.slice(-6) : [], context, authorization);
+      const state = await executeLangGraphPipeline(message.trim(), safeHistory(history), safeContext(context), authorization);
       const trace = langsmith.getTrace(state.traceId);
 
       res.json({
@@ -39,6 +62,12 @@ export async function chatHandler(req: Request, res: Response) {
         ticket: state.serviceTicket,
         serviceError: state.serviceError,
         guide: state.destinationGuide,
+        sources: [
+          ...state.retrievedKnowledge.map(({ title, source }) => ({ title, source })),
+          ...(state.retrievedHotels.length ? [{ title: "Live active hotel catalog", source: "Operations Service" }] : []),
+          ...(state.destinationGuide ? [{ title: `${state.destinationGuide.city} destination guide`, source: "AI Concierge reviewed destination knowledge" }] : []),
+          ...(state.serviceTicket ? [{ title: "Submitted guest service request", source: "Booking Service" }] : []),
+        ].filter((source, index, list) => list.findIndex((candidate) => candidate.title === source.title && candidate.source === source.source) === index),
         traceId: state.traceId,
         trace: {
           latencyMs: trace?.latencyMs,
@@ -76,17 +105,21 @@ export async function syncVectorsHandler(_req: Request, res: Response) {
     const liveCatalogSynced = await refreshHotelCatalog();
     res.json({
       service: "ai-service",
-      status: "HEALTHY",
+      status: liveCatalogSynced ? "HEALTHY" : "DEGRADED",
       port: env.PORT,
       timestamp: new Date().toISOString(),
       pinecone: {
         configured: pineconeClient.isConfigured(),
         localCatalogCount: localVectorStore.size(),
         liveCatalogSynced,
+        catalogSource: "Operations Service live active hotels",
       },
       gemini: {
         configured: Boolean(env.GEMINI_API_KEY),
+        model: env.GEMINI_MODEL,
+        embeddingModel: env.GEMINI_EMBEDDING_MODEL,
       },
+      productKnowledge: { documents: PLATFORM_DOCUMENTS.length, retrieval: "hybrid lexical and dense" },
       langsmith: {
         configured: Boolean(env.LANGSMITH.API_KEY),
         project: env.LANGSMITH.PROJECT,

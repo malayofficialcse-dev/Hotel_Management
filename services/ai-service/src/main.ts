@@ -1,18 +1,15 @@
 import { createApp } from "./app.js";
 import { env } from "./config/env.js";
-import { CATALOG_DATASET } from "./vector/catalog-data.js";
 import { localVectorStore } from "./vector/local-vector-store.js";
 import { refreshHotelCatalog } from "./vector/catalog-sync.service.js";
 
 async function bootstrap() {
   const app = createApp();
 
-  // Pre-seed local vector store for zero-delay instant response
-  console.log("[AI Service] Initializing semantic vector store...");
+  console.log("[AI Service] Loading the live hotel catalog...");
   try {
-    await localVectorStore.replaceHotels(CATALOG_DATASET);
     const liveSynced = await refreshHotelCatalog(true);
-    console.log(`[AI Service] Loaded ${localVectorStore.size()} hotels (${liveSynced ? "live Operations catalog" : "local fallback catalog"})`);
+    console.log(`[AI Service] Loaded ${localVectorStore.size()} live hotels (${liveSynced ? "catalog current" : "using last available catalog"})`);
   } catch (err) {
     console.warn("[AI Service] Note during vector bootstrap:", err);
   }

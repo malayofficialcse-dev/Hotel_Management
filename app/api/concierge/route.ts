@@ -55,6 +55,7 @@ export async function POST(req: Request) {
       recommendations: data.hotels || [],
       serviceTicket: data.ticket,
       itinerary: data.guide,
+      sources: data.sources || [],
       trace: {
         traceId: data.traceId,
         ...data.trace,

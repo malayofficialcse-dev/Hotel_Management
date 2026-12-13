@@ -1,5 +1,6 @@
 import type { PineconeMatch } from "../config/pinecone.config.js";
 import type { DestinationGuide } from "../knowledge/destination-guides.js";
+import type { PlatformMatch } from "../knowledge/platform-retriever.js";
 
 export interface GuestContext {
   currentCity?: string;
@@ -38,6 +39,7 @@ export interface ConciergeState {
     time?: string;
   };
   retrievedHotels: PineconeMatch[];
+  retrievedKnowledge: PlatformMatch[];
   serviceTicket?: ServiceTicket;
   serviceError?: string;
   destinationGuide?: DestinationGuide;

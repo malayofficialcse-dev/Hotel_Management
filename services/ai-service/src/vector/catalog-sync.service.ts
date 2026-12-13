@@ -56,24 +56,28 @@ export async function refreshHotelCatalog(force = false): Promise<boolean> {
         ? payload
         : payload && typeof payload === "object" && Array.isArray((payload as { hotels?: unknown[] }).hotels)
           ? (payload as { hotels: unknown[] }).hotels
-          : [];
+          : null;
+      if (!rows) throw new Error("Hotel Service returned an unexpected catalog response");
       const hotels = rows
         .filter((row): row is Record<string, unknown> => Boolean(row && typeof row === "object"))
         .map(toCatalogHotel)
         .filter((hotel): hotel is CatalogHotel => hotel !== null);
-      if (!hotels.length) throw new Error("Hotel Service returned no usable hotel records");
-
+      if (rows.length > 0 && hotels.length === 0) {
+        throw new Error("Hotel Service returned records without usable hotel identifiers, names, and cities");
+      }
       const oldIds = new Set(localVectorStore.getRecords().map((record) => record.id));
       const records = await localVectorStore.replaceHotels(hotels);
       if (pineconeClient.isConfigured()) {
-        const synced = await pineconeClient.upsert(records);
+        const synced = records.length ? await pineconeClient.upsert(records) : true;
         const liveIds = new Set(records.map((record) => record.id));
         const staleIds = [...oldIds].filter((id) => !liveIds.has(id));
         const deleted = synced && await pineconeClient.delete(staleIds);
         lastPineconeSync = synced && deleted;
+        pineconeClient.setCatalogSynced(lastPineconeSync);
         if (!lastPineconeSync) console.warn("[AI Catalog] Pinecone sync failed; using live local catalog.");
       } else {
         lastPineconeSync = false;
+        pineconeClient.setCatalogSynced(false);
       }
       lastRefreshAt = Date.now();
       return true;

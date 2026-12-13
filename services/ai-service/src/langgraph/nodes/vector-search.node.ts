@@ -15,6 +15,7 @@ export async function vectorSearchNode(state: ConciergeState): Promise<Partial<C
       city: state.extractedEntities.city,
       maxPrice: state.extractedEntities.maxPrice,
       category: state.extractedEntities.category,
+      amenities: state.extractedEntities.amenities,
       topK: 4,
     });
 

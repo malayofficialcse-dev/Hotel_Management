@@ -4,21 +4,23 @@ const VECTOR_DIMENSION = 768;
 
 /**
  * Generates 768-dimensional normalized dense embedding vectors.
- * Calls Gemini text-embedding-004 if GEMINI_API_KEY is configured,
+ * Calls Gemini Embedding if GEMINI_API_KEY is configured,
  * or uses deterministic normalized semantic feature mapping.
  */
 export async function generateEmbedding(text: string): Promise<number[]> {
   if (env.GEMINI_API_KEY) {
     try {
       const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/text-embedding-004:embedContent?key=${env.GEMINI_API_KEY}`,
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(env.GEMINI_EMBEDDING_MODEL)}:embedContent`,
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY },
           body: JSON.stringify({
-            model: "models/text-embedding-004",
+            model: `models/${env.GEMINI_EMBEDDING_MODEL}`,
             content: { parts: [{ text }] },
+            outputDimensionality: VECTOR_DIMENSION,
           }),
+          signal: AbortSignal.timeout(8000),
         }
       );
       if (res.ok) {

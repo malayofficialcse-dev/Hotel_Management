@@ -9,7 +9,12 @@ export async function itineraryNode(state: ConciergeState): Promise<Partial<Conc
   });
 
   const cityKey = (state.extractedEntities.city || state.context?.currentCity || "Goa").toLowerCase();
-  const guide = DESTINATION_GUIDES[cityKey] || DESTINATION_GUIDES["goa"];
+  const guide = DESTINATION_GUIDES[cityKey];
+
+  if (!guide) {
+    langsmith.endSpan(state.traceId, spanId, { city: state.extractedEntities.city || state.context?.currentCity || null, found: false });
+    return {};
+  }
 
   langsmith.endSpan(state.traceId, spanId, {
     city: guide.city,
