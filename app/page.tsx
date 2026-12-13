@@ -97,7 +97,6 @@ export default function HomePage() {
   const [maximumPrice, setMaximumPrice] = useState<number | null>(null);
   const [rating, setRating] = useState("");
   const [selectedAmenities, setSelectedAmenities] = useState<string[]>([]);
-  const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
   const [availabilityByHotel, setAvailabilityByHotel] = useState<Record<string, boolean> | null>(null);
   const [availabilityLoading, setAvailabilityLoading] = useState(false);
   const [availabilityError, setAvailabilityError] = useState("");
@@ -212,13 +211,9 @@ export default function HomePage() {
         if (key && !labelsByKey.has(key)) labelsByKey.set(key, amenityLabel(key));
       }
     }
-    return Array.from(labelsByKey, ([key, label]) => ({ key, label })).sort((a, b) => a.label.localeCompare(b.label));
+    const preferredKeys = ["swimming pool", "free wi fi", "breakfast included", "spa wellness", "private beach", "fine dining"];
+    return preferredKeys.filter((key) => labelsByKey.has(key)).map((key) => ({ key, label: labelsByKey.get(key)! }));
   }, [catalog]);
-
-  const stayStyles = useMemo(
-    () => Array.from(new Set(catalog.map((hotel) => hotel.category).filter(Boolean))).sort(),
-    [catalog],
-  );
   const destinations = useMemo(
     () => Array.from(new Set(catalog.map((hotel) => hotel.city.trim()).filter(Boolean))).sort(),
     [catalog],
@@ -233,16 +228,15 @@ export default function HomePage() {
       const matchesRating = !rating || Number(hotel.rating) >= Number(rating);
       const hotelAmenities = new Set((hotel.features || []).map(amenityKey));
       const matchesAmenities = selectedAmenities.every((feature) => hotelAmenities.has(feature));
-      const matchesStyle = selectedCategories.length === 0 || selectedCategories.includes(hotel.category);
       const matchesAvailability = availabilityByHotel === null || availabilityByHotel[hotel.id] === true;
-      return matchesLocation && matchesPrice && matchesRating && matchesAmenities && matchesStyle && matchesAvailability;
+      return matchesLocation && matchesPrice && matchesRating && matchesAmenities && matchesAvailability;
     });
     if (sort === "Price: low to high") result = [...result].sort((a, b) => a.price - b.price);
     if (sort === "Price: high to low") result = [...result].sort((a, b) => b.price - a.price);
     if (sort === "Top rated") result = [...result].sort((a, b) => Number(b.rating) - Number(a.rating));
     if (sort === "Most reviewed") result = [...result].sort((a, b) => b.reviews - a.reviews);
     return result;
-  }, [catalog, searched, sort, minimumPrice, maximumPrice, priceBounds, rating, selectedAmenities, selectedCategories, availabilityByHotel]);
+  }, [catalog, searched, sort, minimumPrice, maximumPrice, priceBounds, rating, selectedAmenities, availabilityByHotel]);
 
   async function handleSearch(event: FormEvent<HTMLFormElement>, silentRefresh = false) {
     event.preventDefault();
@@ -341,7 +335,6 @@ export default function HomePage() {
     setMaximumPrice(null);
     setRating("");
     setSelectedAmenities([]);
-    setSelectedCategories([]);
     setAvailabilityByHotel(null);
     setAvailabilityLoading(false);
     setAvailabilityError("");
@@ -662,24 +655,6 @@ export default function HomePage() {
                       </label>
                     ))}
                     {amenityOptions.length === 0 && <p className="mt-3 text-[10px] text-[#879188]">No amenities listed for these stays.</p>}
-                  </fieldset>
-                  <fieldset className="mt-5 border-t border-[#edf0eb] pt-4">
-                    <legend className="text-[11px] font-semibold text-[#354b40]">Stay style</legend>
-                    {stayStyles.map((item) => (
-                      <label key={item} className="mt-3 flex items-center gap-2 text-[11px] text-[#68756d]">
-                        <input
-                          type="checkbox"
-                          checked={selectedCategories.includes(item)}
-                          onChange={(event) => setSelectedCategories((current) =>
-                            event.target.checked
-                              ? [...current, item]
-                              : current.filter((category) => category !== item),
-                          )}
-                          className="accent-[#496b59]"
-                        />
-                        {item}
-                      </label>
-                    ))}
                   </fieldset>
                 </div>
               </aside>
