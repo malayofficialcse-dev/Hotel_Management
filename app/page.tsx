@@ -110,6 +110,7 @@ export default function HomePage() {
   const [isPageLoading, setIsPageLoading] = useState(true);
   const [forceSkeleton, setForceSkeleton] = useState(false);
   const [mapVisible, setMapVisible] = useState(false);
+  const [mapAreaHotelIds, setMapAreaHotelIds] = useState<string[] | null>(null);
   const searchRequestId = useRef(0);
   const activeSlide = heroSlides[activeHeroSlide] || heroSlides[0];
 
@@ -219,7 +220,7 @@ export default function HomePage() {
     [catalog],
   );
 
-  const visibleHotels = useMemo(() => {
+  const mapSourceHotels = useMemo(() => {
     let result = catalog.filter((hotel) => {
       const locationText = `${hotel.name} ${hotel.location} ${hotel.city}`.toLowerCase();
       const searchTerms = searched.toLowerCase().split(/[,\s]+/).map((term) => term.trim()).filter((term) => term && term !== "india");
@@ -237,6 +238,10 @@ export default function HomePage() {
     if (sort === "Most reviewed") result = [...result].sort((a, b) => b.reviews - a.reviews);
     return result;
   }, [catalog, searched, sort, minimumPrice, maximumPrice, priceBounds, rating, selectedAmenities, availabilityByHotel]);
+  const visibleHotels = useMemo(
+    () => mapAreaHotelIds ? mapSourceHotels.filter((hotel) => mapAreaHotelIds.includes(hotel.id)) : mapSourceHotels,
+    [mapSourceHotels, mapAreaHotelIds],
+  );
 
   async function handleSearch(event: FormEvent<HTMLFormElement>, silentRefresh = false) {
     event.preventDefault();
@@ -335,6 +340,7 @@ export default function HomePage() {
     setMaximumPrice(null);
     setRating("");
     setSelectedAmenities([]);
+    setMapAreaHotelIds(null);
     setAvailabilityByHotel(null);
     setAvailabilityLoading(false);
     setAvailabilityError("");
@@ -674,7 +680,8 @@ export default function HomePage() {
                   </span>
                   <button type="button" onClick={() => setMapVisible((visible) => !visible)} className="rounded-full border border-[#dfe5dd] px-3 py-1.5 text-[10px] font-semibold text-[#385a49] hover:bg-[#f4f7f3]">{mapVisible ? "List view" : "Map view"}</button>
                 </div>
-                {mapVisible && <div className="mb-5"><HotelDiscoveryMap hotels={visibleHotels} /></div>}
+                <div className={mapVisible ? "grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_380px]" : ""}>
+                  {mapVisible && <div className="mb-5 xl:sticky xl:top-24"><HotelDiscoveryMap hotels={mapSourceHotels} onAreaSelect={setMapAreaHotelIds} /></div>}
                 {availabilityLoading ? (
                   <div className="space-y-4">
                     <div className="flex items-center gap-2 rounded-xl border border-[#cbe0d3] bg-[#edf3ee] px-4 py-3 text-xs font-medium text-[#2d5a43] shadow-sm">
@@ -684,7 +691,7 @@ export default function HomePage() {
                     <HotelGridSkeleton count={8} />
                   </div>
                 ) : visibleHotels.length ? (
-                  <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+                  <div className={`grid gap-5 ${mapVisible ? "sm:grid-cols-2" : "sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4"}`}>
                     {visibleHotels.map((hotel) => <HotelCard key={hotel.id} hotel={hotel} />)}
                   </div>
                 ) : (
@@ -695,6 +702,7 @@ export default function HomePage() {
                     <button type="button" onClick={resetAll} className="mt-5 rounded-lg bg-[#244b3e] px-4 py-2.5 text-[11px] font-semibold text-white hover:bg-[#193c32]">Clear all filters</button>
                   </div>
                 )}
+                </div>
               </div>
             </div>
           </section>
