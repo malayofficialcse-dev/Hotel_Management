@@ -18,7 +18,7 @@ export interface HoldRoomPayload {
   guestFirstName: string; guestLastName: string;
   guestEmail: string; guestPhone: string; specialRequests?: string;
 }
-export interface HoldRoomResponse { bookingId: string; bookingCode: string; expiresAt: string; holdSeconds: number; totalPrice: number; }
+export interface HoldRoomResponse { bookingId: string; bookingCode: string; expiresAt: string; holdSeconds: number; totalPrice: number; roomPricePerNight: number; cancellationPolicy: "FREE_24_HOURS" | "FREE_48_HOURS" | "NON_REFUNDABLE"; paymentPolicy: "PAY_NOW" | "PAY_AT_PROPERTY"; cancellationDeadline: string | null; }
 
 export interface AdminHotel {
   _id: string;
@@ -54,6 +54,8 @@ export interface AdminRoom {
   roomSize?: string;
   image?: string;
   isActive: boolean;
+  cancellationPolicy?: "FREE_24_HOURS" | "FREE_48_HOURS" | "NON_REFUNDABLE";
+  paymentPolicy?: "PAY_NOW" | "PAY_AT_PROPERTY";
 }
 
 export interface AdminRoomAvailability {
@@ -305,6 +307,9 @@ export interface AdminBooking {
   room_price_per_night?: number;
   taxes_and_fees?: number;
   total_price: number;
+  cancellation_policy?: "FREE_24_HOURS" | "FREE_48_HOURS" | "NON_REFUNDABLE";
+  payment_policy?: "PAY_NOW" | "PAY_AT_PROPERTY";
+  cancellation_deadline?: string | null;
   status: string;
   guest_first_name: string;
   guest_last_name: string;
@@ -328,6 +333,9 @@ export interface UserBooking {
   room_price_per_night?: number;
   taxes_and_fees?: number;
   total_price: number;
+  cancellation_policy?: "FREE_24_HOURS" | "FREE_48_HOURS" | "NON_REFUNDABLE";
+  payment_policy?: "PAY_NOW" | "PAY_AT_PROPERTY";
+  cancellation_deadline?: string | null;
   status: string;
   guest_first_name?: string;
   guest_last_name?: string;
@@ -388,6 +396,8 @@ export interface PublicRoom {
   image: string;
   capacity: number;
   totalInventory: number;
+  cancellationPolicy: "FREE_24_HOURS" | "FREE_48_HOURS" | "NON_REFUNDABLE";
+  paymentPolicy: "PAY_NOW" | "PAY_AT_PROPERTY";
 }
 
 export interface PublicReview {
@@ -1294,13 +1304,15 @@ export const api = {
       image: room.image || "",
       capacity: room.capacity,
       totalInventory: room.totalInventory,
+      cancellationPolicy: room.cancellationPolicy || "FREE_24_HOURS",
+      paymentPolicy: room.paymentPolicy || "PAY_NOW",
     }));
   },
   checkRoomAvailability(roomId: string, checkIn: string, checkOut: string, count = 1) { const params = new URLSearchParams({ checkIn, checkOut, count: String(count) }); return request<AdminRoomAvailability>(`/rooms/${encodeURIComponent(roomId)}/availability?${params}`); },
   async holdRoom(payload: HoldRoomPayload) {
     try {
       const result = await bookingRequest<{
-        booking: { id: string; booking_code: string; expires_at: string; total_price: number };
+        booking: { id: string; booking_code: string; expires_at: string; total_price: number; room_price_per_night: number; cancellation_policy: HoldRoomResponse["cancellationPolicy"]; payment_policy: HoldRoomResponse["paymentPolicy"]; cancellation_deadline: string | null };
         expires_in_seconds: number;
       }>("/bookings/hold", {
         method: "POST",
@@ -1329,6 +1341,10 @@ export const api = {
           expiresAt: result.booking.expires_at,
           holdSeconds: result.expires_in_seconds,
           totalPrice: result.booking.total_price,
+          roomPricePerNight: result.booking.room_price_per_night,
+          cancellationPolicy: result.booking.cancellation_policy,
+          paymentPolicy: result.booking.payment_policy,
+          cancellationDeadline: result.booking.cancellation_deadline,
         },
       };
     } catch (error) {

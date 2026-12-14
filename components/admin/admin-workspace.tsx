@@ -216,6 +216,8 @@ const createFields: Partial<Record<AdminSection, CreateField[]>> = {
     { name: "bedType", label: "Bed type", placeholder: "e.g. King" },
     { name: "roomSize", label: "Room size", placeholder: "e.g. 42 m²" },
     { name: "amenities", label: "Amenities (comma-separated)", type: "list", placeholder: "Balcony, Free Wi-Fi, Mini bar" },
+    { name: "cancellationPolicy", label: "Cancellation policy", options: [{ value: "FREE_24_HOURS", label: "Free cancellation until 24 hours before check-in" }, { value: "FREE_48_HOURS", label: "Free cancellation until 48 hours before check-in" }, { value: "NON_REFUNDABLE", label: "Non-refundable" }] },
+    { name: "paymentPolicy", label: "Payment timing", options: [{ value: "PAY_NOW", label: "Pay now" }, { value: "PAY_AT_PROPERTY", label: "Pay at the property" }] },
     { name: "isActive", label: "Status", options: [{ value: "true", label: "Active" }, { value: "false", label: "Inactive" }] },
     { name: "imageFile", label: "Room image", type: "file" },
   ],

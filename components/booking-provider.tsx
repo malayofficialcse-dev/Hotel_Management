@@ -13,7 +13,7 @@ type BookingState = {
   guestsCount: number;
   roomCount: number;
   selectedRoom?: PublicRoom;
-  booking?: { bookingId: string; bookingCode: string; totalPrice: number };
+  booking?: { bookingId: string; bookingCode: string; totalPrice: number; roomPricePerNight?: number; cancellationPolicy?: "FREE_24_HOURS" | "FREE_48_HOURS" | "NON_REFUNDABLE"; paymentPolicy?: "PAY_NOW" | "PAY_AT_PROPERTY"; cancellationDeadline?: string | null };
   savedHotelIds: string[];
   paymentMethod: string;
   setSelectedRoom: (room: PublicRoom) => void;

@@ -6,6 +6,7 @@ import { Surface } from "@/components/ui";
 import { useBooking } from "@/components/booking-provider";
 import { formatPrice, roomTypes } from "@/lib/data";
 import type { AdminBooking, UserBooking } from "@/lib/api-client";
+import { BookingPolicyCard } from "@/components/booking-policy-card";
 
 export function BookingSummary({ booking }: { booking?: AdminBooking | UserBooking | null }) {
   const { roomId, selectedRoom, checkInDate: ctxCheckIn, checkOutDate: ctxCheckOut, guestsCount: ctxGuests, roomCount: ctxRooms } = useBooking();
@@ -60,12 +61,7 @@ export function BookingSummary({ booking }: { booking?: AdminBooking | UserBooki
         </div>
         <p className="mt-2 text-[9px] text-muted">Includes all taxes. No hidden charges.</p>
       </Surface>
-      <div className="rounded-[4px] bg-mint p-3 text-[10px]">
-        <p className="flex items-center gap-2 font-semibold text-ink">
-          <FigmaIcon name="shield" className="h-3 w-3" /> Plans change. We understand.
-        </p>
-        <p className="mt-1 pl-5 text-muted">Cancellation terms depend on the selected room.</p>
-      </div>
+      <BookingPolicyCard room={booking ? { price: booking.room_price_per_night || 0, cancellationPolicy: booking.cancellation_policy || "FREE_24_HOURS", paymentPolicy: booking.payment_policy || "PAY_NOW" } : selectedRoom} checkInDate={checkInDate} checkOutDate={checkOutDate} roomCount={roomCount} totalAmount={total} compact policySnapshot={booking ? { cancellationPolicy: booking.cancellation_policy, paymentPolicy: booking.payment_policy, cancellationDeadline: booking.cancellation_deadline } : undefined} />
       <Link href="#help" className="flex items-center gap-2 text-[10px] text-ink">
         <FigmaIcon name="support" className="h-3 w-3" /> Need help? Call +91 800 123 4567
       </Link>

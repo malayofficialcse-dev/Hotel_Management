@@ -122,6 +122,9 @@ CREATE TABLE IF NOT EXISTS bookings (
     room_price_per_night NUMERIC(10, 2) NOT NULL,
     taxes_and_fees NUMERIC(10, 2) NOT NULL,
     total_price NUMERIC(10, 2) NOT NULL,
+    cancellation_policy VARCHAR(32) NOT NULL DEFAULT 'FREE_24_HOURS',
+    payment_policy VARCHAR(32) NOT NULL DEFAULT 'PAY_NOW',
+    cancellation_deadline TIMESTAMPTZ,
     status VARCHAR(32) NOT NULL,
     guest_first_name VARCHAR(64) NOT NULL,
     guest_last_name VARCHAR(64) NOT NULL,
@@ -132,6 +135,10 @@ CREATE TABLE IF NOT EXISTS bookings (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS cancellation_policy VARCHAR(32) NOT NULL DEFAULT 'FREE_24_HOURS';
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS payment_policy VARCHAR(32) NOT NULL DEFAULT 'PAY_NOW';
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS cancellation_deadline TIMESTAMPTZ;
 
 CREATE INDEX IF NOT EXISTS idx_bookings_availability ON bookings (room_type_id, status, check_in_date, check_out_date);
 CREATE INDEX IF NOT EXISTS idx_bookings_user_id ON bookings (user_id);

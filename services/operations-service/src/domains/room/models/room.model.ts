@@ -13,6 +13,8 @@ const roomSchema = new mongoose.Schema(
     bedType: { type: String, default: "" },
     roomSize: { type: String, default: "" },
     image: { type: String, default: "" },
+    cancellationPolicy: { type: String, enum: ["FREE_24_HOURS", "FREE_48_HOURS", "NON_REFUNDABLE"], default: "FREE_24_HOURS" },
+    paymentPolicy: { type: String, enum: ["PAY_NOW", "PAY_AT_PROPERTY"], default: "PAY_NOW" },
     isActive: { type: Boolean, default: true, index: true },
   },
   { timestamps: true, versionKey: false },

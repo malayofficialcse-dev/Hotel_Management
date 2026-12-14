@@ -10,13 +10,14 @@ import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { Button, PageHeading, Surface } from "@/components/ui";
 import { useBooking } from "@/components/booking-provider";
+import { BookingPolicyCard } from "@/components/booking-policy-card";
 
 export default function BookingReviewPage() {
   const router = useRouter();
-  const { guestDetails, checkInDate, checkOutDate, booking } = useBooking();
+  const { guestDetails, checkInDate, checkOutDate, booking, selectedRoom, roomCount, guestsCount } = useBooking();
   const guestName = `${guestDetails.firstName} ${guestDetails.lastName}`.trim();
   const guestAddress = [guestDetails.street, guestDetails.city, guestDetails.state, guestDetails.postalCode, guestDetails.country].filter(Boolean).join(", ");
-  const [agreed, setAgreed] = useState(true);
+  const [agreed, setAgreed] = useState(false);
   const [continuing, setContinuing] = useState(false);
   const [error, setError] = useState("");
   const navigationInFlight = useRef(false);
@@ -46,15 +47,14 @@ export default function BookingReviewPage() {
               <h2 className="text-sm font-semibold">Your stay</h2>
               <Button href="/booking/room" variant="outline" className="min-h-8 border-0 px-2" disabled={continuing}>Edit room &amp; dates</Button>
             </div>
-            <h3 className="mt-4 text-lg font-semibold">The Palm House, Goa</h3>
-            <p className="mt-2 text-[11px] text-muted">Candolim Beach Road, North Goa, India</p>
+            <h3 className="mt-4 text-lg font-semibold">Your selected stay</h3>
             <div className="mt-4 grid gap-3 rounded-[4px] bg-sky p-4 text-[10px] sm:grid-cols-3">
-              <div><p className="text-muted">CHECK-IN</p><p className="mt-1 font-semibold">{formatStayDate(checkInDate)}</p><p className="mt-1 text-muted">From 2:00 PM</p></div>
-              <div><p className="text-muted">CHECK-OUT</p><p className="mt-1 font-semibold">{formatStayDate(checkOutDate)}</p><p className="mt-1 text-muted">By 11:00 AM</p></div>
-              <div><p className="text-muted">YOUR STAY</p><p className="mt-1 font-semibold">3 nights</p><p className="mt-1 text-muted">2 adults · 1 room</p></div>
+              <div><p className="text-muted">CHECK-IN</p><p className="mt-1 font-semibold">{formatStayDate(checkInDate)}</p><p className="mt-1 text-muted">From 3:00 PM IST</p></div>
+              <div><p className="text-muted">CHECK-OUT</p><p className="mt-1 font-semibold">{formatStayDate(checkOutDate)}</p><p className="mt-1 text-muted">By 11:00 AM IST</p></div>
+              <div><p className="text-muted">YOUR STAY</p><p className="mt-1 font-semibold">{Math.max(1, (Date.parse(`${checkOutDate}T00:00:00Z`) - Date.parse(`${checkInDate}T00:00:00Z`)) / 86400000)} nights</p><p className="mt-1 text-muted">{guestsCount} guests · {roomCount} {roomCount === 1 ? "room" : "rooms"}</p></div>
             </div>
-            <p className="mt-4 text-[11px] font-semibold">Deluxe Room · 1 king bed · 32 m²</p>
-            <p className="mt-3 text-[10px] text-muted">Private balcony · Pool view · Breakfast included · Free Wi-Fi</p>
+            <p className="mt-4 text-[11px] font-semibold">{selectedRoom?.name || "Selected room"} · {selectedRoom?.beds || "Room details"}</p>
+            <p className="mt-3 text-[10px] text-muted">{selectedRoom?.inclusions || selectedRoom?.detail || "Room inclusions are listed with your selected rate."}</p>
           </Surface>
           <Surface className="mt-4 p-5">
             <div className="flex items-center justify-between">
@@ -75,9 +75,9 @@ export default function BookingReviewPage() {
             </div>
             <span className="text-xs font-semibold text-forest">− ₹2,400</span>
           </Surface>
-          <Surface className="mt-4 p-5">
-            <h2 className="text-sm font-semibold">Book with peace of mind</h2>
-            <p className="mt-3 text-[10px] leading-5 text-muted">Cancel for free before 15 Dec 2026, 2:00 PM (IST). After this time, a charge of ₹8,960 applies. No-shows are charged the full booking amount.</p>
+          <div className="mt-4"><BookingPolicyCard room={selectedRoom} checkInDate={checkInDate} checkOutDate={checkOutDate} roomCount={roomCount} totalAmount={booking?.totalPrice} policySnapshot={booking} /></div>
+          <Surface className="mt-3 p-5">
+            <h2 className="text-sm font-semibold">Confirm you’ve reviewed the rate terms</h2>
             <label className="mt-4 flex items-start gap-2 text-[10px] text-stone-700">
               <input type="checkbox" checked={agreed} onChange={(event) => setAgreed(event.target.checked)} className="mt-0.5 accent-[#486958]" />
               <span>

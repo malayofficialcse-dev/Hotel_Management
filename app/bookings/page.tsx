@@ -11,6 +11,7 @@ import { api, type GuestServiceRequest, type UserBooking } from "@/lib/api-clien
 import { formatPrice, type Hotel } from "@/lib/data";
 import { AdminPagination } from "@/components/admin/admin-pagination";
 import { BookingsSkeleton } from "@/components/skeletons/bookings-skeleton";
+import { BookingPolicyCard, cancellationDeadline, formatPolicyDeadline } from "@/components/booking-policy-card";
 
 type BookingGroup = "upcoming" | "completed" | "cancelled";
 
@@ -553,13 +554,43 @@ function BookingCard({
   }
 
   async function cancelReservation() {
-    if (!window.confirm(`Cancel reservation ${booking.booking_code}? The dates will be released for other guests.`)) return;
+    const cancellationPolicy = booking.cancellation_policy || "FREE_24_HOURS";
+    const deadline = booking.cancellation_deadline ? new Date(booking.cancellation_deadline) : cancellationDeadline(dateOnly(booking.check_in_date), cancellationPolicy);
+    const isBeforeDeadline = Boolean(deadline && Date.now() <= deadline.getTime());
+    const oneNightCharge = Math.round((booking.room_price_per_night || 0) * (booking.room_count || 1) * 1.12);
+    const refundIfPaid = booking.payment_policy === "PAY_AT_PROPERTY"
+      ? 0
+      : cancellationPolicy === "NON_REFUNDABLE"
+        ? 0
+        : isBeforeDeadline
+          ? booking.total_price
+          : Math.max(0, booking.total_price - oneNightCharge);
+    const refundMessage = booking.payment_policy === "PAY_AT_PROPERTY"
+      ? "No payment has been collected, so no refund is due."
+      : cancellationPolicy === "NON_REFUNDABLE"
+        ? "This rate is non-refundable."
+        : isBeforeDeadline
+          ? `Cancel by ${deadline ? formatPolicyDeadline(deadline) : "the free-cancellation deadline"} for a full refund of ${formatPrice(refundIfPaid)} if already paid.`
+          : `The free-cancellation deadline${deadline ? ` (${formatPolicyDeadline(deadline)})` : ""} has passed. One night (${formatPrice(oneNightCharge)}) is retained; the balance refund is ${formatPrice(refundIfPaid)} if already paid.`;
+    if (!window.confirm(`Cancel reservation ${booking.booking_code}?\n\n${refundMessage}\n\nThe dates will be released for other guests.`)) return;
     setCancelBusy(true);
     setEditMessage("");
     try {
       const result = await api.cancelBooking(booking.id);
       onBookingUpdated(result);
-      setEditMessage("Reservation cancelled. The room inventory is available again.");
+      let refundNotice = "";
+      if (refundIfPaid > 0) {
+        try {
+          const payment = await api.getPaymentByBookingCode(booking.booking_code);
+          if (payment?.id && payment.status === "SUCCESS") {
+            await api.refundPayment(payment.id, Math.min(refundIfPaid, Number(payment.amount) || refundIfPaid), `Cancellation refund for ${booking.booking_code}`);
+            refundNotice = ` Refund of ${formatPrice(Math.min(refundIfPaid, Number(payment.amount) || refundIfPaid))} requested.`;
+          }
+        } catch {
+          refundNotice = " The booking is cancelled, but we could not submit the refund automatically. Please contact support.";
+        }
+      }
+      setEditMessage(`Reservation cancelled. The room inventory is available again.${refundNotice}`);
       window.dispatchEvent(new Event("stayease-reservations-updated"));
     } catch (error) { setEditMessage(error instanceof Error ? error.message : "Could not cancel reservation."); }
     finally { setCancelBusy(false); }
@@ -629,6 +660,7 @@ function BookingCard({
           </Link>
         </div>
       </div>
+      <div className="mt-4"><BookingPolicyCard room={{ price: booking.room_price_per_night || 0, cancellationPolicy: booking.cancellation_policy || "FREE_24_HOURS", paymentPolicy: booking.payment_policy || "PAY_NOW" }} checkInDate={dateOnly(booking.check_in_date)} checkOutDate={dateOnly(booking.check_out_date)} roomCount={booking.room_count || 1} totalAmount={booking.total_price} policySnapshot={{ cancellationPolicy: booking.cancellation_policy, paymentPolicy: booking.payment_policy, cancellationDeadline: booking.cancellation_deadline }} compact /></div>
       {group === "completed" && <div className="mt-4 border-t border-line pt-4">
         <h3 className="text-xs font-semibold text-charcoal">Share your stay</h3>
         {!reviewLoaded ? <p className="mt-2 text-[10px] text-muted">Checking your review…</p> : existingReview ? (

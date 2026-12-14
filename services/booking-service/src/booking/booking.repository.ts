@@ -14,6 +14,7 @@ const BOOKING_COLUMNS = `
   check_in_date::text AS check_in_date, check_out_date::text AS check_out_date, total_nights,
   guests_count, room_count,
   room_price_per_night, taxes_and_fees, total_price,
+  cancellation_policy, payment_policy, cancellation_deadline,
   status,
   guest_first_name, guest_last_name, guest_email, guest_phone,
   special_requests, expires_at, created_at, updated_at`;
@@ -94,11 +95,12 @@ export class BookingRepository {
         check_in_date, check_out_date, total_nights,
         guests_count, room_count,
         room_price_per_night, taxes_and_fees, total_price,
+        cancellation_policy, payment_policy, cancellation_deadline,
         status, guest_first_name, guest_last_name, guest_email, guest_phone,
         special_requests, expires_at, created_at, updated_at
       ) VALUES (
         $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,
-        $16,$17,$18,$19,$20,$21,$22,$23,$24
+        $16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27
       )`,
       [
         booking.id,
@@ -116,6 +118,9 @@ export class BookingRepository {
         booking.room_price_per_night,
         booking.taxes_and_fees,
         booking.total_price,
+        booking.cancellation_policy,
+        booking.payment_policy,
+        booking.cancellation_deadline,
         booking.status,
         booking.guest_first_name,
         booking.guest_last_name,

@@ -14,6 +14,8 @@ const editableFields = [
   "bedType",
   "roomSize",
   "image",
+  "cancellationPolicy",
+  "paymentPolicy",
   "isActive",
 ];
 
@@ -27,6 +29,8 @@ export interface Availability {
   availableInventory: number;
   isAvailable: boolean;
   pricePerNight: number;
+  cancellationPolicy: "FREE_24_HOURS" | "FREE_48_HOURS" | "NON_REFUNDABLE";
+  paymentPolicy: "PAY_NOW" | "PAY_AT_PROPERTY";
 }
 
 export class RoomService {
@@ -88,6 +92,8 @@ export class RoomService {
       availableInventory,
       isAvailable: availableInventory >= count,
       pricePerNight: room.price,
+      cancellationPolicy: room.cancellationPolicy || "FREE_24_HOURS",
+      paymentPolicy: room.paymentPolicy || "PAY_NOW",
     };
   }
 

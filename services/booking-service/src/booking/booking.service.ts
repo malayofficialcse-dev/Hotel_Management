@@ -33,6 +33,16 @@ interface InventoryResponse {
   inventory: number;
   capacity: number;
   pricePerNight: number;
+  cancellationPolicy?: "FREE_24_HOURS" | "FREE_48_HOURS" | "NON_REFUNDABLE";
+  paymentPolicy?: "PAY_NOW" | "PAY_AT_PROPERTY";
+}
+
+function getCancellationDeadline(checkInDate: string, policy: InventoryResponse["cancellationPolicy"]): Date | null {
+  if (policy === "NON_REFUNDABLE") return null;
+  const hours = policy === "FREE_48_HOURS" ? 48 : 24;
+  const deadline = new Date(`${checkInDate}T15:00:00+05:30`);
+  deadline.setTime(deadline.getTime() - hours * 60 * 60 * 1000);
+  return deadline;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -327,6 +337,9 @@ export class BookingService implements OnModuleInit, OnModuleDestroy {
         room_price_per_night: inventory.pricePerNight,
         taxes_and_fees: taxesAndFees,
         total_price: subtotal + taxesAndFees,
+        cancellation_policy: inventory.cancellationPolicy || "FREE_24_HOURS",
+        payment_policy: inventory.paymentPolicy || "PAY_NOW",
+        cancellation_deadline: getCancellationDeadline(request.checkInDate, inventory.cancellationPolicy || "FREE_24_HOURS"),
         status: "PENDING_PAYMENT",
         guest_first_name: request.guestFirstName,
         guest_last_name: request.guestLastName,

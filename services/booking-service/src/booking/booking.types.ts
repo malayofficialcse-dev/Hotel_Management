@@ -22,6 +22,9 @@ export interface Booking {
   room_price_per_night: number;
   taxes_and_fees: number;
   total_price: number;
+  cancellation_policy: "FREE_24_HOURS" | "FREE_48_HOURS" | "NON_REFUNDABLE";
+  payment_policy: "PAY_NOW" | "PAY_AT_PROPERTY";
+  cancellation_deadline: Date | string | null;
   status: BookingStatus;
   guest_first_name: string;
   guest_last_name: string;

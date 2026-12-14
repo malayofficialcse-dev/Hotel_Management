@@ -14,6 +14,8 @@ import { useBooking } from "@/components/booking-provider";
 import { api, type UserSession } from "@/lib/api-client";
 import { getEffectivePermissions } from "@/lib/rbac";
 import { RestaurantOrderCheckout } from "@/components/restaurant-order-checkout";
+import { BookingPolicyCard } from "@/components/booking-policy-card";
+import { formatPrice } from "@/lib/data";
 
 const paymentMethods = [
   { id: "Credit / Debit card", label: "Credit / Debit Card", icon: "credit-card" as const },
@@ -35,7 +37,7 @@ const popularBanks = [
 const isDemoPaymentMode = process.env.NEXT_PUBLIC_PAYMENT_MODE === "demo";
 
 export default function PaymentPage() {
-  const { paymentMethod: ctxMethod, setPaymentMethod: setCtxMethod, booking: ctxBooking, setBooking, guestDetails } = useBooking();
+  const { paymentMethod: ctxMethod, setPaymentMethod: setCtxMethod, booking: ctxBooking, setBooking, guestDetails, selectedRoom } = useBooking();
   const router = useRouter();
 
   const [paymentMethod, setPaymentMethod] = useState<string>("Credit / Debit card");
@@ -80,6 +82,7 @@ export default function PaymentPage() {
   const [pricePerNight, setPricePerNight] = useState<number>(6800);
   const [taxesAndFees, setTaxesAndFees] = useState<number>(2448);
   const [totalPrice, setTotalPrice] = useState<number>(22848);
+  const [bookingPaymentPolicy, setBookingPaymentPolicy] = useState<"PAY_NOW" | "PAY_AT_PROPERTY">(selectedRoom?.paymentPolicy || "PAY_NOW");
 
   // Method specific state
   const [upiId, setUpiId] = useState("");
@@ -128,6 +131,7 @@ export default function PaymentPage() {
           setPricePerNight(b.room_price_per_night || 0);
           setTaxesAndFees(b.taxes_and_fees || 0);
           setTotalPrice(b.total_price || 0);
+          setBookingPaymentPolicy(b.payment_policy || selectedRoom?.paymentPolicy || "PAY_NOW");
         })
         .catch((err) => {
           setError(err instanceof Error ? err.message : "Could not load the reservation.");
@@ -146,6 +150,16 @@ export default function PaymentPage() {
       setError("No active reservation was found. Return to guest details and reserve a room before paying.");
     }
   }, [ctxBooking]);
+
+  useEffect(() => {
+    const requiredMethod = bookingPaymentPolicy === "PAY_AT_PROPERTY"
+      ? "Cash / Pay at Desk"
+      : paymentMethod === "Cash / Pay at Desk" ? "Credit / Debit card" : paymentMethod;
+    if (paymentMethod !== requiredMethod) {
+      setPaymentMethod(requiredMethod);
+      setCtxMethod(requiredMethod);
+    }
+  }, [bookingPaymentPolicy, paymentMethod, setCtxMethod]);
 
   useEffect(() => {
     const fullName = `${guestDetails.firstName} ${guestDetails.lastName}`.trim();
@@ -174,6 +188,14 @@ export default function PaymentPage() {
     try {
       if (!activeBookingId || !activeBookingCode) {
         throw new Error("No active reservation was found. Return to guest details and reserve a room before paying.");
+      }
+
+      if (bookingPaymentPolicy === "PAY_AT_PROPERTY") {
+        const confirmed = await api.confirmBooking(activeBookingId);
+        if (!confirmed) throw new Error("Your room hold could not be confirmed. Please retry or contact support.");
+        router.push(`/booking/confirmation?code=${encodeURIComponent(activeBookingCode)}`);
+        navigationStarted = true;
+        return;
       }
 
       // 1. Create or retrieve payment intent
@@ -296,8 +318,8 @@ export default function PaymentPage() {
       <main className="mx-auto grid max-w-[1160px] gap-6 px-5 py-8 lg:grid-cols-[minmax(0,1fr)_340px] lg:px-0">
         <div>
           <PageHeading
-            title="Complete Payment & Confirm Stay"
-            description="Select your preferred payment method below. An official sequential tax invoice will be generated upon confirmation."
+            title={bookingPaymentPolicy === "PAY_AT_PROPERTY" ? "Confirm your stay" : "Complete payment & confirm stay"}
+            description={bookingPaymentPolicy === "PAY_AT_PROPERTY" ? "Your reservation is confirmed now. Pay the property during check-in." : "Select your preferred payment method below. An official sequential tax invoice will be generated upon confirmation."}
           />
 
           {bookingCode && (
@@ -306,12 +328,16 @@ export default function PaymentPage() {
                 Paying for Reservation: <strong className="font-mono text-forest">{bookingCode}</strong>
               </span>
               <span className="rounded bg-butter px-2 py-0.5 text-[10px] font-semibold text-charcoal">
-                PENDING PAYMENT
+                {bookingPaymentPolicy === "PAY_AT_PROPERTY" ? "PAY AT PROPERTY" : "PENDING PAYMENT"}
               </span>
             </div>
           )}
 
-          {isDemoPaymentMode ? (
+          {bookingPaymentPolicy === "PAY_AT_PROPERTY" ? (
+            <div role="status" className="mt-4 rounded-[4px] border border-forest/30 bg-mint p-4 text-[11px] text-forest">
+              <strong>Pay at the property:</strong> confirm your reservation now and pay {formatPrice(totalPrice)} during check-in. No online payment is collected.
+            </div>
+          ) : isDemoPaymentMode ? (
             <div role="status" className="mt-4 rounded-[4px] border border-amber-300 bg-amber-50 p-4 text-[11px] text-amber-950">
               <strong>Local demo payment:</strong> clicking the button marks this reservation as paid for testing.
               No card is charged and no money is transferred.
@@ -327,6 +353,8 @@ export default function PaymentPage() {
             </div>
           )}
 
+          <div className="mt-4"><BookingPolicyCard room={selectedRoom ? { ...selectedRoom, paymentPolicy: bookingPaymentPolicy } : { price: pricePerNight, cancellationPolicy: "FREE_24_HOURS", paymentPolicy: bookingPaymentPolicy }} checkInDate={checkInDate} checkOutDate={checkOutDate} roomCount={rooms} totalAmount={totalPrice} /></div>
+
           <form onSubmit={submitPayment}>
             <fieldset disabled={processing} aria-busy={processing} className="m-0 min-w-0 border-0 p-0">
             <Surface className="mt-4 p-5">
@@ -338,7 +366,7 @@ export default function PaymentPage() {
                 <>
               {/* Payment Methods Tabs */}
               <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                {paymentMethods.map((method) => {
+                {paymentMethods.filter((method) => bookingPaymentPolicy === "PAY_AT_PROPERTY" ? method.id === "Cash / Pay at Desk" : method.id !== "Cash / Pay at Desk").map((method) => {
                   const selected = method.id === paymentMethod;
                   return (
                     <button
@@ -543,8 +571,10 @@ export default function PaymentPage() {
 
               <Button type="submit" loading={processing} disabled={!canSubmitPayment} className="mt-4 w-full">
                 {processing
-                  ? "Processing Payment & Generating Bill…"
-                  : isDemoPaymentMode
+                  ? bookingPaymentPolicy === "PAY_AT_PROPERTY" ? "Confirming reservation…" : "Processing Payment & Generating Bill…"
+                  : bookingPaymentPolicy === "PAY_AT_PROPERTY"
+                    ? "Confirm reservation · pay at property"
+                    : isDemoPaymentMode
                     ? "Complete Demo Payment & Get Bill"
                     : `Pay ₹${totalPrice.toLocaleString("en-IN")} & Get Bill`}
                 {!processing && <FigmaIcon name="lock" className="h-4 w-4" />}

@@ -113,7 +113,7 @@ export default function GuestDetailsPage() {
         setError(result.message || "We couldn't reserve that room. Please try again.");
         return;
       }
-      setBooking({ bookingId: result.data.bookingId, bookingCode: result.data.bookingCode, totalPrice: result.data.totalPrice });
+      setBooking({ bookingId: result.data.bookingId, bookingCode: result.data.bookingCode, totalPrice: result.data.totalPrice, roomPricePerNight: result.data.roomPricePerNight, cancellationPolicy: result.data.cancellationPolicy, paymentPolicy: result.data.paymentPolicy, cancellationDeadline: result.data.cancellationDeadline });
       router.push("/booking/review");
       navigationStarted = true;
     } catch (cause) {

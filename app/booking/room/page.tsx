@@ -12,6 +12,7 @@ import { useBooking } from "@/components/booking-provider";
 import { api, type AdminRoomAvailability, type PublicRoom } from "@/lib/api-client";
 import { formatPrice } from "@/lib/data";
 import { RoomAvailabilityCalendar } from "@/components/room-availability-calendar";
+import { BookingPolicyCard } from "@/components/booking-policy-card";
 
 export default function RoomSelectionPage() {
   const router = useRouter();
@@ -208,6 +209,7 @@ export default function RoomSelectionPage() {
                     <p className="mt-1 text-[10px] text-muted">{room.beds}</p>
                     <p className="mt-1 text-[10px] text-muted">{room.detail}</p>
                     <p className="mt-1 text-[10px] text-forest">{room.inclusions}</p>
+                    <div className="mt-3"><BookingPolicyCard room={room} checkInDate={checkInDate} checkOutDate={checkOutDate} roomCount={roomCount} compact /></div>
                     <p className="mt-1 text-[10px] text-muted">
                       {loadingAvailability
                         ? "Checking availability…"

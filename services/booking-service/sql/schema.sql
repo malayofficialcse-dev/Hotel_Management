@@ -30,6 +30,10 @@ CREATE TABLE IF NOT EXISTS bookings (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS cancellation_policy VARCHAR(32) NOT NULL DEFAULT 'FREE_24_HOURS';
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS payment_policy VARCHAR(32) NOT NULL DEFAULT 'PAY_NOW';
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS cancellation_deadline TIMESTAMPTZ;
+
 -- Compound index for fast overlapping availability queries during cart hold
 CREATE INDEX IF NOT EXISTS idx_bookings_availability ON bookings (room_type_id, status, check_in_date, check_out_date);
 
