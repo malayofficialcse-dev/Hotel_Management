@@ -40,6 +40,13 @@ export function ReservationsWorkspace() {
   const [notice, setNotice] = useState("");
   const [selectedCodes, setSelectedCodes] = useState<Set<string>>(new Set());
   const [cancellingCode, setCancellingCode] = useState("");
+  const [paymentBooking, setPaymentBooking] = useState<AdminBooking | null>(null);
+  const [adminPaymentFlow, setAdminPaymentFlow] = useState<"checkout" | "sms_link">("checkout");
+  const [adminPaymentBusy, setAdminPaymentBusy] = useState(false);
+  const [adminPaymentError, setAdminPaymentError] = useState("");
+  const [adminPaymentLink, setAdminPaymentLink] = useState<{
+    paymentId: string; paymentLinkId: string; shortUrl: string; smsStatus: string; expiresAt: string;
+  } | null>(null);
 
   // Filter States (All Multiple Selection)
   const [searchQuery, setSearchQuery] = useState("");
@@ -204,6 +211,98 @@ export function ReservationsWorkspace() {
       setRoomEditError(err.message || "Failed to update reservation rooms.");
     } finally {
       setRoomEditProcessing(false);
+    }
+  }
+
+  function openAdminPayment(booking: AdminBooking) {
+    setPaymentBooking(booking);
+    setAdminPaymentFlow("checkout");
+    setAdminPaymentError("");
+    setAdminPaymentLink(null);
+  }
+
+  async function runAdminPayment() {
+    if (!paymentBooking || adminPaymentBusy) return;
+    setAdminPaymentBusy(true);
+    setAdminPaymentError("");
+    try {
+      const booking = paymentBooking;
+      if (adminPaymentFlow === "sms_link") {
+        const link = await api.createRazorpayPaymentLink(booking.id, booking.booking_code);
+        setAdminPaymentLink(link);
+        return;
+      }
+
+      const intent = await api.createPaymentIntent(booking.id, booking.booking_code, booking.total_price, "Razorpay Checkout");
+      if (!intent.razorpayOrderId || !intent.razorpayKeyId) {
+        throw new Error("The payment service did not return a Razorpay order. Check Razorpay payment mode configuration.");
+      }
+      if (!(window as any).Razorpay) {
+        await new Promise<void>((resolve, reject) => {
+          const script = document.createElement("script");
+          script.src = "https://checkout.razorpay.com/v1/checkout.js";
+          script.onload = () => (window as any).Razorpay ? resolve() : reject(new Error("Razorpay Checkout did not initialize."));
+          script.onerror = () => reject(new Error("Could not load Razorpay Checkout."));
+          document.body.appendChild(script);
+        });
+      }
+
+      const checkoutResult = await new Promise<{ razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }>((resolve, reject) => {
+        const Razorpay = (window as any).Razorpay;
+        if (!Razorpay) return reject(new Error("Razorpay Checkout is unavailable."));
+        const checkout = new Razorpay({
+          key: intent.razorpayKeyId,
+          order_id: intent.razorpayOrderId,
+          amount: Math.round(Number(intent.amount) * 100),
+          currency: intent.currency || "INR",
+          name: "StayEase · Admin collection",
+          description: `Reservation ${booking.booking_code}`,
+          prefill: {
+            name: `${booking.guest_first_name} ${booking.guest_last_name}`.trim(),
+            email: booking.guest_email,
+            contact: booking.guest_phone || "",
+          },
+          handler: resolve,
+          modal: { ondismiss: () => reject(new Error("Payment was cancelled. The reservation is still pending.")) },
+          theme: { color: "#3f5b4b" },
+        });
+        checkout.open();
+      });
+
+      const confirmed = await api.confirmPaymentIntent({
+        paymentId: intent.paymentId,
+        razorpayOrderId: checkoutResult.razorpay_order_id,
+        razorpayPaymentId: checkoutResult.razorpay_payment_id,
+        razorpaySignature: checkoutResult.razorpay_signature,
+        paymentMethod: "Razorpay Checkout",
+      });
+      await loadData();
+      setNotice(`Payment received for ${booking.booking_code}${confirmed.billNumber ? ` · Bill ${confirmed.billNumber}` : ""}.`);
+      setPaymentBooking(null);
+    } catch (cause) {
+      setAdminPaymentError(cause instanceof Error ? cause.message : "Could not complete this reservation payment.");
+    } finally {
+      setAdminPaymentBusy(false);
+    }
+  }
+
+  async function checkAdminPaymentLink() {
+    if (!adminPaymentLink || !paymentBooking || adminPaymentBusy) return;
+    setAdminPaymentBusy(true);
+    setAdminPaymentError("");
+    try {
+      const result = await api.checkRazorpayPaymentLink(adminPaymentLink.paymentId, adminPaymentLink.paymentLinkId);
+      if (!result.paid) {
+        setAdminPaymentError("Razorpay has not recorded a completed payment yet. Ask the guest to finish the SMS link, then check again.");
+        return;
+      }
+      await loadData();
+      setNotice(`Payment received for ${paymentBooking.booking_code}${result.billNumber ? ` · Bill ${result.billNumber}` : ""}.`);
+      setPaymentBooking(null);
+    } catch (cause) {
+      setAdminPaymentError(cause instanceof Error ? cause.message : "Could not check Razorpay payment status.");
+    } finally {
+      setAdminPaymentBusy(false);
     }
   }
 
@@ -1486,13 +1585,13 @@ export function ReservationsWorkspace() {
                       <td style={{ textAlign: "right", paddingRight: "16px" }}>
                         <div style={{ display: "inline-flex", gap: "6px", alignItems: "center" }}>
                           {isPending ? (
-                            <Link
-                              href={`/booking/payment?code=${encodeURIComponent(row.booking_code)}`}
+                            <button
+                              type="button"
+                              onClick={() => void openAdminPayment(row)}
                               className="admin-primary-button"
                               style={{
                                 fontSize: "10px",
                                 padding: "4px 10px",
-                                textDecoration: "none",
                                 display: "inline-flex",
                                 alignItems: "center",
                                 gap: "4px",
@@ -1501,7 +1600,7 @@ export function ReservationsWorkspace() {
                             >
                               <CreditCardIcon size={11} />
                               <span>Pay</span>
-                            </Link>
+                            </button>
                           ) : (
                             <Link
                               href={`/booking/bill?code=${encodeURIComponent(row.booking_code)}`}
@@ -1566,6 +1665,65 @@ export function ReservationsWorkspace() {
       </section>
 
       {/* New Reservation Modal Dialog */}
+      {paymentBooking && (
+        <div className="admin-dialog-backdrop">
+          <div className="admin-dialog" style={{ maxWidth: "520px" }}>
+            <div className="admin-dialog-header">
+              <div>
+                <h3 className="admin-dialog-title">Collect reservation payment</h3>
+                <p className="admin-dialog-subtitle">Admin payment workspace · {paymentBooking.booking_code}</p>
+              </div>
+              <button type="button" className="admin-dialog-close" disabled={adminPaymentBusy} onClick={() => setPaymentBooking(null)}>×</button>
+            </div>
+
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px", marginTop: "16px", padding: "12px", background: "#f6f7f5", borderRadius: "6px", fontSize: "11px" }}>
+              <div><span style={{ display: "block", color: "#77857e" }}>Guest</span><strong>{paymentBooking.guest_first_name} {paymentBooking.guest_last_name}</strong></div>
+              <div><span style={{ display: "block", color: "#77857e" }}>Reservation total</span><strong>₹{paymentBooking.total_price.toLocaleString("en-IN")}</strong></div>
+              <div><span style={{ display: "block", color: "#77857e" }}>Property</span><strong>{paymentBooking.hotel_name}</strong></div>
+              <div><span style={{ display: "block", color: "#77857e" }}>Guest phone</span><strong>{paymentBooking.guest_phone || "Not provided"}</strong></div>
+            </div>
+
+            {!adminPaymentLink ? (
+              <div style={{ marginTop: "16px" }}>
+                <p style={{ fontSize: "11px", fontWeight: 600, marginBottom: "8px" }}>Choose how to collect payment</p>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
+                  <button type="button" onClick={() => { setAdminPaymentFlow("checkout"); setAdminPaymentError(""); }} aria-pressed={adminPaymentFlow === "checkout"} style={{ padding: "12px", textAlign: "left", borderRadius: "6px", cursor: "pointer", border: adminPaymentFlow === "checkout" ? "1.5px solid #166534" : "1px solid #d1d5db", background: adminPaymentFlow === "checkout" ? "#dcfce7" : "#fff" }}>
+                    <strong style={{ display: "block", fontSize: "11px" }}>Pay now</strong>
+                    <span style={{ display: "block", marginTop: "4px", fontSize: "10px", color: "#6b7280" }}>Open Razorpay Checkout in the admin workspace.</span>
+                  </button>
+                  <button type="button" disabled={!paymentBooking.guest_phone?.trim()} onClick={() => { setAdminPaymentFlow("sms_link"); setAdminPaymentError(""); }} aria-pressed={adminPaymentFlow === "sms_link"} style={{ padding: "12px", textAlign: "left", borderRadius: "6px", cursor: paymentBooking.guest_phone ? "pointer" : "not-allowed", opacity: paymentBooking.guest_phone ? 1 : 0.5, border: adminPaymentFlow === "sms_link" ? "1.5px solid #166534" : "1px solid #d1d5db", background: adminPaymentFlow === "sms_link" ? "#dcfce7" : "#fff" }}>
+                    <strong style={{ display: "block", fontSize: "11px" }}>Send payment link by SMS</strong>
+                    <span style={{ display: "block", marginTop: "4px", fontSize: "10px", color: "#6b7280" }}>{paymentBooking.guest_phone ? `Send to ${paymentBooking.guest_phone}.` : "Guest phone is required."}</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div role="status" style={{ marginTop: "16px", padding: "12px", border: "1px solid #bbf7d0", borderRadius: "6px", background: "#f0fdf4", fontSize: "11px" }}>
+                <strong>Payment link created</strong>
+                <p style={{ marginTop: "5px", color: "#64748b" }}>Razorpay SMS status: {adminPaymentLink.smsStatus}. In Test Mode, open this link directly if no SMS arrives.</p>
+                <p style={{ marginTop: "4px", color: "#64748b" }}>Expires with the room hold at {new Date(adminPaymentLink.expiresAt).toLocaleString()}.</p>
+                <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px", marginTop: "9px" }}>
+                  <a href={adminPaymentLink.shortUrl} target="_blank" rel="noreferrer" style={{ color: "#166534", wordBreak: "break-all" }}>{adminPaymentLink.shortUrl}</a>
+                  <button type="button" className="admin-secondary-button" onClick={() => void navigator.clipboard.writeText(adminPaymentLink.shortUrl).catch(() => setAdminPaymentError("Could not copy payment link."))}>Copy link</button>
+                </div>
+              </div>
+            )}
+
+            {adminPaymentError && <p role="alert" className="admin-dialog-error" style={{ marginTop: "12px" }}>{adminPaymentError}</p>}
+            <div className="admin-dialog-actions" style={{ marginTop: "18px" }}>
+              <button type="button" className="admin-secondary-button" disabled={adminPaymentBusy} onClick={() => setPaymentBooking(null)}>Close</button>
+              {adminPaymentLink ? (
+                <button type="button" className="admin-primary-button" disabled={adminPaymentBusy} onClick={() => void checkAdminPaymentLink()}>{adminPaymentBusy ? "Checking payment…" : "I’ve paid — check status"}</button>
+              ) : (
+                <button type="button" className="admin-primary-button" disabled={adminPaymentBusy || (adminPaymentFlow === "sms_link" && !paymentBooking.guest_phone?.trim())} onClick={() => void runAdminPayment()}>
+                  {adminPaymentBusy ? adminPaymentFlow === "sms_link" ? "Creating payment link…" : "Opening Razorpay…" : adminPaymentFlow === "sms_link" ? "Create & Send Payment Link" : `Collect ₹${paymentBooking.total_price.toLocaleString("en-IN")} with Razorpay`}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {createOpen && (
         <div
           className="admin-dialog-backdrop"
