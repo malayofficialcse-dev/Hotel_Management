@@ -1,5 +1,6 @@
 import { Injectable, OnModuleInit, OnModuleDestroy, Logger } from "@nestjs/common";
 import amqp from "amqplib";
+import axios from "axios";
 import { env } from "../config/env.js";
 
 @Injectable()
@@ -20,16 +21,17 @@ export class RabbitMQService implements OnModuleInit, OnModuleDestroy {
   }
 
   async publish(routingKey: string, payload: any) {
+    const event = { ...payload, event_type: payload.event_type || routingKey, timestamp: new Date().toISOString() };
+    void axios.post(`${env.NOTIFICATION_SERVICE_URL.replace(/\/+$/, "")}/events`, event, { timeout: 10000 }).catch((err: any) => {
+      this.logger.warn(`Email notification service unavailable for ${routingKey}: ${err.message}`);
+    });
+
     if (!this.channel) {
-      this.logger.warn(`RabbitMQ channel not ready. Dropping event ${routingKey}`);
       return;
     }
 
     try {
-      const data = Buffer.from(JSON.stringify({
-        ...payload,
-        timestamp: new Date().toISOString(),
-      }));
+      const data = Buffer.from(JSON.stringify(event));
 
       this.channel.publish("hotel_events", routingKey, data, { persistent: true });
       this.logger.log(`📤 Event published: ${routingKey}`);

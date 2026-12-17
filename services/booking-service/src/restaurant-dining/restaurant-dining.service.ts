@@ -13,6 +13,7 @@ import type { QueryResultRow } from "pg";
 import { AuthenticatedUser } from "../auth/auth.service";
 import { DatabaseService } from "../database/database.service";
 import { BookingService } from "../booking/booking.service";
+import { RabbitMqPublisherService } from "../infrastructure/rabbitmq-publisher.service";
 import { newRestaurantQrNonce, signRestaurantQr, verifyRestaurantQr } from "./restaurant-qr";
 
 const ACTIVE_RESERVATION_STATES = ["CONFIRMED", "CHECKED_IN"];
@@ -85,6 +86,7 @@ export class RestaurantDiningService {
   constructor(
     @Inject(DatabaseService) private readonly database: DatabaseService,
     @Inject(BookingService) private readonly bookings: BookingService,
+    @Inject(RabbitMqPublisherService) private readonly publisher: RabbitMqPublisherService,
   ) {}
 
   private get qrSecret(): string {
@@ -414,9 +416,7 @@ export class RestaurantDiningService {
       );
     }
     const guestName = requiredText(input.guestName, "Guest name", 120);
-    const guestEmail = typeof input.guestEmail === "string"
-      ? input.guestEmail.trim().slice(0, 160)
-      : "";
+    const guestEmail = (typeof input.guestEmail === "string" ? input.guestEmail.trim() : user?.email || "").slice(0, 160);
     const guestPhone = requiredText(input.guestPhone, "Guest phone", 32);
     if (!/^[+()\d\s.-]{7,32}$/.test(guestPhone)) throw new BadRequestException("Enter a valid contact phone");
 
@@ -485,6 +485,15 @@ export class RestaurantDiningService {
       );
       await client.query("COMMIT");
       const reservation = await this.getReservationById(id);
+      await this.publisher.publish("restaurant.reservation.created", {
+        event_type: "restaurant.reservation.created",
+        reservationCode: reservation.reservation_code,
+        guest_email: reservation.guest_email,
+        guest_name: reservation.guest_name,
+        restaurant_name: reservation.restaurant_name,
+        starts_at: reservation.starts_at,
+        party_size: reservation.party_size,
+      });
       return { reservation, qrToken: this.qrToken(reservation) };
     } catch (error) {
       await client.query("ROLLBACK");
@@ -830,12 +839,26 @@ export class RestaurantDiningService {
         user.id, JSON.stringify(items), total,
       ],
     );
-    return result.rows[0];
+    const order = result.rows[0];
+    await this.publisher.publish("restaurant.order.created", {
+      event_type: "restaurant.order.created",
+      orderCode: order.order_code,
+      guest_email: reservation.guest_email,
+      guest_name: reservation.guest_name,
+      restaurant_name: reservation.restaurant_name,
+      items,
+      total,
+      currency: "INR",
+    });
+    return order;
   }
 
   async getOrder(id: string, user: AuthenticatedUser) {
     const result = await this.database.query(
-      `SELECT * FROM restaurant_dining_orders WHERE id = $1`,
+      `SELECT o.*, r.guest_email, r.guest_name, r.restaurant_name
+       FROM restaurant_dining_orders o
+       JOIN restaurant_dining_reservations r ON r.id = o.reservation_id
+       WHERE o.id = $1`,
       [id],
     );
     const order = result.rows[0];

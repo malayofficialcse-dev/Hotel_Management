@@ -264,6 +264,7 @@ export class BookingService implements OnModuleInit, OnModuleDestroy {
     expires_in_seconds: number;
   }> {
     const request = normalizeHoldBooking(input);
+    if (!request.guestEmail && user?.email) request.guestEmail = user.email;
     const checkIn = parseDate(request.checkInDate, "check_in_date");
     const checkOut = parseDate(request.checkOutDate, "check_out_date");
     const nights = nightsBetween(checkIn, checkOut);

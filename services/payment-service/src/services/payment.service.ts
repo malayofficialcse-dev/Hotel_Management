@@ -555,11 +555,18 @@ export class PaymentService {
               Authorization: authorization,
               ...(env.INTERNAL_SERVICE_SECRET ? { "X-Internal-Service-Secret": env.INTERNAL_SERVICE_SECRET } : {}),
             },
-            timeout: 5000,
+            timeout: 15000,
           },
         );
         if (!confirmation.data?.success) throw new Error("Booking service did not confirm the reservation");
       } catch (error) {
+        if (axios.isAxiosError(error)) {
+          console.warn("[Payment Service] Booking confirmation request failed:", {
+            code: error.code,
+            status: error.response?.status,
+            message: error.response?.data?.message || error.message,
+          });
+        }
         if (axios.isAxiosError(error)) {
           const status = error.response?.status;
           const responseMessage = typeof error.response?.data?.message === "string"
@@ -656,6 +663,11 @@ export class PaymentService {
         currency: payment.currency,
         userId: payment.userId,
         paymentMode: demoMode ? "DEMO" : "STRIPE",
+        guest_email: authoritativeBooking?.guest_email || "",
+        guest_name: guestFullName,
+        hotel_name: authoritativeBooking?.hotel_name || "StayEase Luxury Hotel",
+        totalAmount,
+        receiptUrl: `${env.FRONTEND_URL}${receiptUrl}`,
       });
     } catch (e: any) {
       console.warn("[Payment Service] RabbitMQ publish skipped:", e.message);

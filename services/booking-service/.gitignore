@@ -15,4 +15,5 @@ booking-service
 node_modules/
 dist/
 *.tsbuildinfo
+.env.example
 

@@ -11,7 +11,7 @@ function createService(order: Record<string, unknown>) {
   const database = {
     query: async (statement: string) => {
       statements.push(statement);
-      if (statement.startsWith("SELECT * FROM restaurant_dining_orders")) {
+      if (statement.startsWith("SELECT o.*, r.guest_email")) {
         return { rows: [order] };
       }
       if (statement.startsWith("UPDATE restaurant_dining_orders")) {
@@ -23,6 +23,7 @@ function createService(order: Record<string, unknown>) {
   const service = new RestaurantDiningService(
     database as unknown as DatabaseService,
     {} as unknown as BookingService,
+    { publish: async () => undefined } as never,
   );
   const admin: AuthenticatedUser = {
     id: "admin",
@@ -101,6 +102,7 @@ test("restaurant payment order lookup is scoped to the user's assigned hotel", a
   const service = new RestaurantDiningService(
     database as unknown as DatabaseService,
     {} as unknown as BookingService,
+    { publish: async () => undefined } as never,
   );
   const manager: AuthenticatedUser = {
     id: "manager",

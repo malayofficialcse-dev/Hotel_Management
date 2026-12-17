@@ -12,6 +12,7 @@ import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { env } from "../config/env.js";
 import { PaymentRepository } from "../repository/payment.repository.js";
 import { StripeService } from "./stripe.service.js";
+import { RabbitMQService } from "./rabbitmq.service.js";
 
 type RestaurantOrder = {
   id: string;
@@ -20,6 +21,9 @@ type RestaurantOrder = {
   user_id?: string | null;
   total: number | string;
   status: string;
+  guest_email?: string;
+  guest_name?: string;
+  restaurant_name?: string;
   paid_at?: string | null;
   items: Array<{ name: string; quantity: number; lineTotal: number }>;
   restaurant_id: string;
@@ -60,6 +64,7 @@ export class RestaurantPaymentService {
   constructor(
     @Inject(PaymentRepository) private readonly repo: PaymentRepository,
     @Inject(StripeService) private readonly stripe: StripeService,
+    @Inject(RabbitMQService) private readonly rabbitmq: RabbitMQService,
   ) {}
 
   private async getOrder(orderId: string, authorization: string): Promise<RestaurantOrder> {
@@ -320,6 +325,17 @@ export class RestaurantPaymentService {
           paymentMode: demoMode ? "DEMO" : payment.provider,
         },
       },
+    });
+    await this.rabbitmq.publish("restaurant.bill.paid", {
+      event_type: "restaurant.bill.paid",
+      guest_email: order.guest_email || "",
+      guest_name: order.guest_name || "Guest",
+      restaurant_name: order.restaurant_name || "Restaurant",
+      orderCode: payment.orderCode,
+      billNumber,
+      amount: Number(payment.amount),
+      currency: payment.currency,
+      receiptUrl: `${env.FRONTEND_URL}${receiptUrl}`,
     });
     return {
       success: true,

@@ -182,6 +182,30 @@ container port to a different host port, set `NEXT_PUBLIC_BOOKING_API_URL` or
 This preserves the local database volume. To erase the local database and start
 from scratch, run `docker compose -f services/docker-compose.booking-payment.yml down -v`.
 
+## Free email notifications without Docker
+
+Email delivery runs as a normal Node.js process. It does not require Docker or
+RabbitMQ. Booking and payment services send notification events to
+`http://127.0.0.1:8010` and continue their main operation if that process is
+offline.
+
+1. Install Node.js if it is not already installed.
+2. In a terminal, go to `services/notification-service` and run `npm install`.
+3. Add `SMTP_USER`, `SMTP_PASS`, and `MAIL_FROM` from `.env.example` to the
+   existing `.env` file. Do not replace that file if it already has settings.
+   A free Gmail account can send through Gmail SMTP with a Google
+   App Password (create one after enabling 2-Step Verification). Do not use
+   your regular Gmail password.
+4. Run `npm start` in that folder. Keep it running alongside the booking,
+   payment, and frontend services.
+5. If the service uses a different port or address, set
+   `NOTIFICATION_SERVICE_URL` in the booking and payment service environments.
+
+The microservice sends booking updates, restaurant reservation and order
+confirmations, and payment receipts when a recipient email is present. Without
+SMTP credentials it logs an email preview instead of delivering it. Gmail may
+apply sending limits or account security restrictions.
+
 ## Build and deploy the two images to Kubernetes
 
 The focused Kubernetes resources are in `k8s/booking-payment.yaml`. They create
