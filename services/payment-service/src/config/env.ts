@@ -23,6 +23,9 @@ export const env = {
   RABBITMQ_URL: process.env.RABBITMQ_URL || "",
   STRIPE_SECRET_KEY: process.env.STRIPE_SECRET_KEY || "",
   STRIPE_WEBHOOK_SECRET: process.env.STRIPE_WEBHOOK_SECRET || "",
+  RAZORPAY_KEY_ID: process.env.RAZORPAY_KEY_ID || "",
+  RAZORPAY_KEY_SECRET: process.env.RAZORPAY_KEY_SECRET || "",
+  PAYMENT_PROVIDER: (process.env.PAYMENT_PROVIDER || "stripe").toLowerCase(),
   FRONTEND_URL: process.env.FRONTEND_URL || "http://localhost:3000",
   INTERNAL_SERVICE_SECRET: process.env.INTERNAL_SERVICE_SECRET || "",
 };

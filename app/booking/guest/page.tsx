@@ -93,10 +93,11 @@ export default function GuestDetailsPage() {
     setSubmitting(true);
     let navigationStarted = false;
     try {
-      const hotel = await api.getHotel(hotelId);
       const result = await api.holdRoom({
         hotelId,
-        hotelName: hotel?.name || hotelId,
+        // Room holds are served by the booking API. Avoid a separate hotel
+        // catalog request here so a stalled catalog service cannot block checkout.
+        hotelName: hotelId,
         roomTypeId: roomId,
         roomTypeName: selectedRoom.name,
         checkInDate,

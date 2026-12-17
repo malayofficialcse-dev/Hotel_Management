@@ -83,7 +83,7 @@ Run from the repository root or the `services` directory:
 ```
 
 The script opens a separate PowerShell window for each active Node service.
-Booking runs locally as a NestJS service on port 8005. The script installs missing
+Booking runs locally as a NestJS service on port 8055 (Docker uses port 8005). The script installs missing
 Node dependencies locally, loads each service's `.env`, and never creates or
 starts Docker images or containers. Close the service windows or run
 `.\stop-services.ps1` to stop the managed service processes; local database
@@ -97,6 +97,15 @@ For local checkout testing without Stripe, set `PAYMENT_MODE=demo` in
 root `.env.local`. The payment service listens on port 8006 locally and records
 a clearly labeled demo payment without transferring money. Demo mode is
 rejected when `NODE_ENV=production`.
+
+For Razorpay room checkout, copy `services/payment-service/.env.example` to
+`services/payment-service/.env`, add your Razorpay **test** Key ID and Key Secret,
+and set `PAYMENT_PROVIDER=razorpay`. The frontend receives only the public Key
+ID; keep the Key Secret in the payment service environment. For Docker Compose,
+put `PAYMENT_PROVIDER=razorpay`, `RAZORPAY_KEY_ID`, and `RAZORPAY_KEY_SECRET`
+in the root `.env` used by Compose, then recreate the payment service. Switch to
+live keys only when you are ready to accept real charges. Restaurant checkout
+continues to use its existing Stripe path.
 
 `npm run services:up` and `npm run services:down` are aliases for these
 PowerShell scripts.

@@ -13,6 +13,10 @@ export class StripeService {
       return;
     }
     if (!env.STRIPE_SECRET_KEY) {
+      if (env.PAYMENT_PROVIDER === "razorpay") {
+        this.stripe = null;
+        return;
+      }
       throw new Error("STRIPE_SECRET_KEY is required when PAYMENT_MODE=stripe.");
     }
     this.stripe = new Stripe(env.STRIPE_SECRET_KEY, {

@@ -36,6 +36,27 @@ const popularBanks = [
 
 const isDemoPaymentMode = process.env.NEXT_PUBLIC_PAYMENT_MODE === "demo";
 
+type RazorpayResult = { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string };
+type RazorpayOptions = {
+  key: string; order_id: string; amount: number; currency: string; name: string; description: string;
+  prefill: { name: string; email: string; contact: string };
+  handler: (result: RazorpayResult) => void;
+  modal: { ondismiss: () => void };
+  theme: { color: string };
+};
+declare global { interface Window { Razorpay?: new (options: RazorpayOptions) => { open: () => void }; } }
+
+function loadRazorpay(): Promise<void> {
+  if (window.Razorpay) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = "https://checkout.razorpay.com/v1/checkout.js";
+    script.onload = () => window.Razorpay ? resolve() : reject(new Error("Razorpay checkout could not be initialized."));
+    script.onerror = () => reject(new Error("Could not load Razorpay checkout."));
+    document.body.appendChild(script);
+  });
+}
+
 export default function PaymentPage() {
   const { paymentMethod: ctxMethod, setPaymentMethod: setCtxMethod, booking: ctxBooking, setBooking, guestDetails, selectedRoom } = useBooking();
   const router = useRouter();
@@ -203,9 +224,36 @@ export default function PaymentPage() {
       const paymentId = intent.paymentId || intent.id || "";
       if (!paymentId) throw new Error("Payment service did not return a payment ID.");
 
+      let providerProof: Record<string, string> = {};
+      if (intent.razorpayOrderId && intent.razorpayKeyId) {
+        await loadRazorpay();
+        if (!window.Razorpay) throw new Error("Razorpay checkout is unavailable.");
+        const checkoutResult = await new Promise<RazorpayResult>((resolve, reject) => {
+          const checkout = new window.Razorpay!({
+            key: intent.razorpayKeyId,
+            order_id: intent.razorpayOrderId,
+            amount: Math.round(Number(intent.amount) * 100),
+            currency: intent.currency || "INR",
+            name: "StayEase",
+            description: `Reservation ${activeBookingCode}`,
+            prefill: { name: guestName, email: guestEmail, contact: guestPhone },
+            handler: resolve,
+            modal: { ondismiss: () => reject(new Error("Payment was cancelled. You can try again.")) },
+            theme: { color: "#3f5b4b" },
+          });
+          checkout.open();
+        });
+        providerProof = {
+          razorpayOrderId: checkoutResult.razorpay_order_id,
+          razorpayPaymentId: checkoutResult.razorpay_payment_id,
+          razorpaySignature: checkoutResult.razorpay_signature,
+        };
+      }
+
       // 2. Confirm payment and generate sequential bill
       const confirmPayload = {
         paymentId,
+        ...providerProof,
         paymentMethod,
         hotelName,
         roomTypeName,
@@ -359,10 +407,16 @@ export default function PaymentPage() {
             <fieldset disabled={processing} aria-busy={processing} className="m-0 min-w-0 border-0 p-0">
             <Surface className="mt-4 p-5">
               <h2 className="text-sm font-semibold">
-                {isDemoPaymentMode ? "Local Demo Checkout" : "How would you like to pay?"}
+                {isDemoPaymentMode ? "Local Demo Checkout" : "Secure hosted checkout"}
               </h2>
 
               {!isDemoPaymentMode && (
+                <p className="mt-3 rounded bg-mist p-4 text-xs text-muted">
+                  Choose card, UPI, or net banking inside Razorpay Checkout. StayEase does not collect or store your payment credentials.
+                </p>
+              )}
+
+              {false && !isDemoPaymentMode && (
                 <>
               {/* Payment Methods Tabs */}
               <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -391,50 +445,9 @@ export default function PaymentPage() {
 
               {/* Method 1: Credit / Debit Card */}
               {paymentMethod === "Credit / Debit card" && (
-                <div>
-                  <div className="mb-3 flex items-center justify-between">
-                    <h3 className="text-xs font-semibold">Credit / Debit card</h3>
-                    <span className="flex gap-1.5 text-[9px] font-semibold">
-                      <span className="rounded bg-sky px-2 py-0.5">VISA</span>
-                      <span className="rounded bg-butter px-2 py-0.5">Mastercard</span>
-                      <span className="rounded bg-mint px-2 py-0.5">RuPay</span>
-                      <span className="rounded bg-mist px-2 py-0.5">Amex</span>
-                    </span>
-                  </div>
-                  <TextField
-                    label="Cardholder name *"
-                    value={cardName}
-                    onChange={(e) => setCardName(e.target.value)}
-                    required
-                  />
-                  <TextField
-                    label="Card number *"
-                    placeholder="4111 2222 3333 4444"
-                    value={cardNumber}
-                    onChange={(e) => setCardNumber(e.target.value)}
-                    required
-                    className="mt-3"
-                    inputMode="numeric"
-                  />
-                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                    <TextField
-                      label="Expiry date *"
-                      placeholder="MM / YY"
-                      value={expiry}
-                      onChange={(e) => setExpiry(e.target.value)}
-                      required
-                    />
-                    <TextField
-                      label="CVV / CVC *"
-                      type="password"
-                      placeholder="•••"
-                      maxLength={4}
-                      value={cvv}
-                      onChange={(e) => setCvv(e.target.value)}
-                      required
-                    />
-                  </div>
-                </div>
+                <p className="rounded bg-mist p-4 text-xs text-muted">
+                  Your card details are entered securely in Razorpay Checkout and are never stored by StayEase.
+                </p>
               )}
 
               {/* Method 2: UPI */}

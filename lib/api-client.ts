@@ -789,13 +789,27 @@ async function request<T>(path: string, init: RequestInit = {}, baseUrl = API_BA
   const isFormData = typeof FormData !== "undefined" && init.body instanceof FormData;
   if (init.body && !isFormData && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
   const accessToken = getToken(); if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
-  let response = await fetch(`${baseUrl}${path}`, { ...init, headers, cache: "no-store" });
+  const fetchWithTimeout = async () => {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 15_000);
+    try {
+      return await fetch(`${baseUrl}${path}`, { ...init, headers, cache: "no-store", signal: controller.signal });
+    } catch (error) {
+      if (controller.signal.aborted) {
+        throw new Error("The service took too long to respond. Please check that the booking services are running and try again.");
+      }
+      throw error;
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  };
+  let response = await fetchWithTimeout();
   const authPathsWithoutRefresh = ["/auth/login", "/auth/refresh", "/auth/validate"];
   if (response.status === 401 && accessToken && !authPathsWithoutRefresh.includes(path)) {
     const refreshedToken = await refreshAccessToken();
     if (refreshedToken) {
       headers.set("Authorization", `Bearer ${refreshedToken}`);
-      response = await fetch(`${baseUrl}${path}`, { ...init, headers, cache: "no-store" });
+      response = await fetchWithTimeout();
     }
   }
 

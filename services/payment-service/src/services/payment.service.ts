@@ -6,7 +6,7 @@ import { RabbitMQService } from "./rabbitmq.service.js";
 import { StripeService } from "./stripe.service.js";
 import { env } from "../config/env.js";
 import axios from "axios";
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 
 function isStaffRole(role?: string): boolean {
   const normalized = String(role || "").toUpperCase();
@@ -94,17 +94,34 @@ export class PaymentService {
 
     const bookingCode = String(booking.booking_code || "");
     const demoMode = env.PAYMENT_MODE === "demo";
+    const razorpayMode = env.PAYMENT_PROVIDER === "razorpay";
+    let razorpayOrder: any;
+    if (razorpayMode && !demoMode) {
+      if (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET) {
+        throw new ServiceUnavailableException("Razorpay is not configured. Set RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET.");
+      }
+      try {
+        const response = await axios.post("https://api.razorpay.com/v1/orders", {
+          amount: Math.round(authoritativeAmount * 100), currency: "INR",
+          receipt: bookingCode.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40) || randomUUID().slice(0, 40),
+          notes: { bookingId: dto.bookingId, bookingCode, userId },
+        }, { auth: { username: env.RAZORPAY_KEY_ID, password: env.RAZORPAY_KEY_SECRET }, timeout: 15000 });
+        razorpayOrder = response.data;
+      } catch (error: any) {
+        throw new ServiceUnavailableException(error?.response?.data?.error?.description || "Could not create Razorpay order");
+      }
+    }
     const intent = demoMode
       ? {
           id: `demo_pi_${randomUUID()}`,
           client_secret: `demo_secret_${randomUUID()}`,
         }
-      : await this.stripe.createPaymentIntent({
+      : razorpayMode ? { id: razorpayOrder.id, client_secret: "razorpay" } : await this.stripe.createPaymentIntent({
           amount: authoritativeAmount,
           currency: "inr",
           metadata: { bookingId: dto.bookingId, bookingCode, userId },
         });
-    const provider = demoMode ? "DEMO" : "STRIPE";
+    const provider = demoMode ? "DEMO" : razorpayMode ? "RAZORPAY" : "STRIPE";
 
     let existing = null;
     if (dto.bookingId) {
@@ -141,7 +158,7 @@ export class PaymentService {
           ...existingMeta,
           paymentHistory: history,
           lastIntentId: intent.id,
-          paymentMode: demoMode ? "DEMO" : "STRIPE",
+          paymentMode: demoMode ? "DEMO" : provider,
         },
       });
     } else {
@@ -153,7 +170,7 @@ export class PaymentService {
         userId: booking.user_id || userId,
         stripeIntentId: intent.id,
         provider,
-        metadata: { paymentMode: demoMode ? "DEMO" : "STRIPE" },
+        metadata: { paymentMode: demoMode ? "DEMO" : provider },
       });
     }
 
@@ -166,6 +183,7 @@ export class PaymentService {
       currency: payment.currency,
       bookingCode: payment.bookingCode,
       demoMode,
+      ...(razorpayMode && !demoMode ? { razorpayOrderId: razorpayOrder.id, razorpayKeyId: env.RAZORPAY_KEY_ID } : {}),
     };
   }
 
@@ -176,6 +194,9 @@ export class PaymentService {
     }
     if (!payment && dto.stripeIntentId) {
       payment = await this.repo.findByStripeIntentId(dto.stripeIntentId);
+    }
+    if (!payment && dto.razorpayOrderId) {
+      payment = await this.repo.findByStripeIntentId(dto.razorpayOrderId);
     }
     if (!payment) {
       throw new BadRequestException("Payment record not found");
@@ -188,6 +209,7 @@ export class PaymentService {
 
     if (!payment.stripeIntentId) throw new ConflictException("Payment provider intent is missing");
     const demoMode = env.PAYMENT_MODE === "demo";
+    let verifiedPaymentMethod: string | undefined;
     if (demoMode) {
       if (payment.provider !== "DEMO" || !payment.stripeIntentId.startsWith("demo_pi_")) {
         throw new ConflictException("This payment was not created in local demo mode");
@@ -196,6 +218,37 @@ export class PaymentService {
       if (payment.provider === "DEMO") {
         throw new ConflictException("A local demo payment cannot be confirmed in Stripe mode");
       }
+      if (payment.provider === "RAZORPAY") {
+        if (!env.RAZORPAY_KEY_SECRET || !dto.razorpayPaymentId || !dto.razorpaySignature || dto.razorpayOrderId !== payment.stripeIntentId) {
+          throw new ConflictException("Razorpay payment verification details are incomplete");
+        }
+        const expected = createHmac("sha256", env.RAZORPAY_KEY_SECRET)
+          .update(`${dto.razorpayOrderId}|${dto.razorpayPaymentId}`).digest();
+        const supplied = Buffer.from(dto.razorpaySignature, "hex");
+        if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
+          throw new ConflictException("Razorpay payment signature is invalid");
+        }
+        try {
+          let response = await axios.get(`https://api.razorpay.com/v1/payments/${encodeURIComponent(dto.razorpayPaymentId)}`, {
+            auth: { username: env.RAZORPAY_KEY_ID, password: env.RAZORPAY_KEY_SECRET }, timeout: 15000,
+          });
+          let verified = response.data;
+          if (verified.status === "authorized") {
+            response = await axios.post(`https://api.razorpay.com/v1/payments/${encodeURIComponent(dto.razorpayPaymentId)}/capture`, {
+              amount: Math.round(payment.amount * 100), currency: "INR",
+            }, { auth: { username: env.RAZORPAY_KEY_ID, password: env.RAZORPAY_KEY_SECRET }, timeout: 15000 });
+            verified = response.data;
+          }
+          if (verified.order_id !== payment.stripeIntentId || verified.status !== "captured" || verified.amount !== Math.round(payment.amount * 100) || verified.currency !== "INR") {
+            throw new ConflictException("Razorpay payment is not captured for the expected amount");
+          }
+          verifiedPaymentMethod = typeof verified.method === "string" ? verified.method.toUpperCase() : undefined;
+          (payment as any).razorpayPaymentId = dto.razorpayPaymentId;
+        } catch (error: any) {
+          if (error instanceof ConflictException) throw error;
+          throw new ServiceUnavailableException("Could not verify payment with Razorpay");
+        }
+      } else {
       let stripeIntent;
       try {
         stripeIntent = await this.stripe.retrievePaymentIntent(payment.stripeIntentId);
@@ -208,6 +261,7 @@ export class PaymentService {
         (!isStaff && stripeIntent.metadata.userId !== userId)
       ) {
         throw new ConflictException("Payment has not been completed by the payment provider");
+      }
       }
     }
 
@@ -296,7 +350,7 @@ export class PaymentService {
       invoiceNumber: billNumber,
       invoiceDate: new Date().toISOString(),
       transactionId: txnId,
-      paymentMethod: dto.paymentMethod || payment.paymentMethod || "Credit / Debit card",
+      paymentMethod: verifiedPaymentMethod || dto.paymentMethod || payment.paymentMethod || "Credit / Debit card",
       hotelShortCode: hotelShort,
       hotelName: authoritativeBooking?.hotel_name || "StayEase Luxury Hotel",
       roomTypeName: authoritativeBooking?.room_type_name || "Standard Room",
@@ -311,7 +365,8 @@ export class PaymentService {
       taxesAndFees,
       totalAmount,
       status: "PAID",
-      paymentMode: demoMode ? "DEMO" : "STRIPE",
+      paymentMode: demoMode ? "DEMO" : payment.provider,
+      ...(payment.provider === "RAZORPAY" ? { razorpayPaymentId: (payment as any).razorpayPaymentId } : {}),
     };
 
     const receiptUrl = `/booking/bill?code=${encodeURIComponent(payment.bookingCode)}&invoice=${encodeURIComponent(billNumber)}`;
@@ -319,7 +374,7 @@ export class PaymentService {
     const updatedPayment = await this.repo.updateStatus(payment.id, {
       status: PaymentStatus.SUCCESS,
       amount: payment.amount,
-      paymentMethod: dto.paymentMethod || payment.paymentMethod || "Credit / Debit card",
+      paymentMethod: verifiedPaymentMethod || dto.paymentMethod || payment.paymentMethod || "Credit / Debit card",
       receiptUrl,
       metadata,
     });
