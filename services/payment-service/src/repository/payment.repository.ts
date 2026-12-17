@@ -15,6 +15,11 @@ export class PaymentRepository extends PrismaClient implements OnModuleInit, OnM
 
   async onModuleInit(): Promise<void> {
     await this.$connect();
+    // Keep historical invoice rows: one booking may have a successful initial
+    // payment and any number of separately paid reservation changes.
+    await this.$executeRawUnsafe(`ALTER TABLE payments DROP CONSTRAINT IF EXISTS payments_booking_id_key`);
+    await this.$executeRawUnsafe(`DROP INDEX IF EXISTS payments_booking_id_key`);
+    await this.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS idx_payments_booking_created_at ON payments (booking_id, created_at DESC)`);
     await this.$executeRawUnsafe(`
       CREATE TABLE IF NOT EXISTS restaurant_payments (
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -49,10 +54,19 @@ export class PaymentRepository extends PrismaClient implements OnModuleInit, OnM
   }
 
   async findByBookingId(bookingId: string): Promise<PaymentEntity | null> {
-    return this.payment.findUnique({
+    return this.payment.findFirst({
       where: { bookingId },
       include: { refunds: true },
+      orderBy: { createdAt: 'desc' },
     }) as Promise<PaymentEntity | null>;
+  }
+
+  async findManyByBookingId(bookingId: string): Promise<PaymentEntity[]> {
+    return this.payment.findMany({
+      where: { bookingId },
+      include: { refunds: true },
+      orderBy: { createdAt: 'desc' },
+    }) as Promise<PaymentEntity[]>;
   }
 
   async findByBookingCode(bookingCode: string): Promise<PaymentEntity | null> {
@@ -61,6 +75,14 @@ export class PaymentRepository extends PrismaClient implements OnModuleInit, OnM
       include: { refunds: true },
       orderBy: { createdAt: 'desc' },
     }) as Promise<PaymentEntity | null>;
+  }
+
+  async findManyByBookingCode(bookingCode: string): Promise<PaymentEntity[]> {
+    return this.payment.findMany({
+      where: { bookingCode },
+      include: { refunds: true },
+      orderBy: { createdAt: 'desc' },
+    }) as Promise<PaymentEntity[]>;
   }
 
   async countConfirmedInYear(year: number): Promise<number> {

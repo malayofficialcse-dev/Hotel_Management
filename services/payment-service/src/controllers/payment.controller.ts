@@ -169,11 +169,18 @@ export class PaymentController {
     return this.paymentService.getByBookingId(bookingId, userId, role, authorization);
   }
 
+  @Get("booking/:bookingId/history")
+  getBookingPaymentHistory(@Param("bookingId") bookingId: string, @Req() request: AuthenticatedRequest) {
+    const { userId, role, authorization } = this.getAuthContext(request);
+    return this.paymentService.getPaymentHistoryByBookingId(bookingId, userId, role, authorization);
+  }
+
   @Get("lookup")
   lookupByCode(@Req() request: AuthenticatedRequest) {
     const { userId, role, authorization } = this.getAuthContext(request);
     const code = (request.query.code as string) || "";
-    return this.paymentService.getByBookingCode(code, userId, role, authorization);
+    const invoice = (request.query.invoice as string) || undefined;
+    return this.paymentService.getByBookingCode(code, userId, role, authorization, invoice);
   }
 
   @Get("code/:code")

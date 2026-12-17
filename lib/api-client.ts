@@ -1588,8 +1588,12 @@ export const api = {
   async cancelBooking(bookingId: string) { const result = await bookingRequest<UserBooking>(`/bookings/${encodeURIComponent(bookingId)}/cancel`, { method: "POST", body: JSON.stringify({}) }); publishReservationChange(); return result; },
   getMyNotifications() { return bookingRequest<UserNotification[]>("/bookings/notifications/mine"); },
   markNotificationRead(notificationId: string) { return bookingRequest<{ success: boolean }>(`/bookings/notifications/${encodeURIComponent(notificationId)}/read`, { method: "PATCH", body: JSON.stringify({}) }); },
-  getPaymentByBookingCode(code: string) {
-    return paymentRequest<any>(`/payments/lookup?code=${encodeURIComponent(code)}`);
+  getPaymentByBookingCode(code: string, invoiceNumber?: string) {
+    const query = new URLSearchParams({ code, ...(invoiceNumber ? { invoice: invoiceNumber } : {}) });
+    return paymentRequest<any>(`/payments/lookup?${query.toString()}`);
+  },
+  getPaymentHistoryByBookingId(bookingId: string) {
+    return paymentRequest<AdminPayment[]>(`/payments/booking/${encodeURIComponent(bookingId)}/history`);
   },
   createPaymentIntent(bookingId: string, bookingCode: string, amount: number, paymentMethod?: string, reservationChange?: { checkInDate: string; checkOutDate: string; roomCount: number }) {
     return paymentRequest<any>("/payments/intent", { method: "POST", body: JSON.stringify({ bookingId, bookingCode, amount: Number(amount), paymentMethod, ...reservationChange }) });

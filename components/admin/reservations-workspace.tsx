@@ -162,7 +162,12 @@ export function ReservationsWorkspace() {
           roomEditBooking.id,
           roomEditBooking.booking_code,
           roomEditFinancials.diff,
-          effectivePaymentMethod
+          effectivePaymentMethod,
+          {
+            checkInDate: String(roomEditBooking.check_in_date).slice(0, 10),
+            checkOutDate: String(roomEditBooking.check_out_date).slice(0, 10),
+            roomCount: roomEditFinancials.newCount,
+          }
         );
         const confirmRes = await api.confirmPaymentIntent({
           paymentId: intentRes.paymentId,
@@ -2378,7 +2383,7 @@ export function ReservationsWorkspace() {
                 <div style={{ padding: "10px 12px", background: "#f0fdf4", color: "#166534", borderRadius: "4px", fontSize: "11px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                   <span>{roomEditSuccess.message}</span>
                   <Link
-                    href={`/booking/bill?code=${encodeURIComponent(roomEditBooking.booking_code)}`}
+                    href={`/booking/bill?code=${encodeURIComponent(roomEditBooking.booking_code)}${roomEditSuccess.billNumber ? `&invoice=${encodeURIComponent(roomEditSuccess.billNumber)}` : ""}`}
                     style={{ fontWeight: 600, color: "#166534", textDecoration: "underline", marginLeft: "8px" }}
                   >
                     View Bill ↗

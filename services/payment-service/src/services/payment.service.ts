@@ -141,6 +141,22 @@ export class PaymentService {
       throw new BadRequestException("Payment amount does not match the reservation change");
     }
     const amountInPaise = Math.round(authoritativeAmount * 100);
+    const invoiceSubtotal = Math.round((authoritativeAmount / 1.12) * 100) / 100;
+    const invoiceSnapshot = {
+      kind: isModificationPayment ? "RESERVATION_UPDATE" : "INITIAL_BOOKING",
+      amount: authoritativeAmount,
+      subtotal: invoiceSubtotal,
+      taxesAndFees: Math.round((authoritativeAmount - invoiceSubtotal) * 100) / 100,
+      checkInDate: dto.checkInDate || String(booking.check_in_date || "").slice(0, 10),
+      checkOutDate: dto.checkOutDate || String(booking.check_out_date || "").slice(0, 10),
+      totalNights: isModificationPayment
+        ? Math.round((Date.parse(`${dto.checkOutDate}T00:00:00Z`) - Date.parse(`${dto.checkInDate}T00:00:00Z`)) / 86400000)
+        : Math.max(1, Number(booking.total_nights) || 1),
+      roomCount: isModificationPayment ? dto.roomCount : Math.max(1, Number(booking.room_count) || 1),
+      bookingTotalAfterPayment: isModificationPayment
+        ? Math.round((Number(booking.total_price) + authoritativeAmount) * 100) / 100
+        : Number(booking.total_price),
+    };
 
     const bookingCode = String(booking.booking_code || "");
     const demoMode = env.PAYMENT_MODE === "demo";
@@ -173,11 +189,11 @@ export class PaymentService {
         });
     const provider = demoMode ? "DEMO" : razorpayMode ? "RAZORPAY" : "STRIPE";
 
-    let existing = null;
-    if (booking.id) existing = await this.repo.findByBookingId(booking.id);
-    if (!existing && bookingCode) {
-      existing = await this.repo.findByBookingCode(bookingCode);
-    }
+    // Only reuse an unpaid initial booking intent. Each reservation change is
+    // its own payment row so every successful charge keeps its own invoice.
+    let existing = isInitialPayment && booking.id ? await this.repo.findByBookingId(booking.id) : null;
+    if (existing?.status === PaymentStatus.SUCCESS) existing = null;
+    if (existing && existing.status !== PaymentStatus.PENDING) existing = null;
     if (existing && !isStaff && existing.userId !== userId) {
       throw new BadRequestException("Payment not found");
     }
@@ -185,17 +201,6 @@ export class PaymentService {
     let payment;
     if (existing) {
       const existingMeta = (existing.metadata || {}) as Record<string, unknown>;
-      const history = Array.isArray(existingMeta.paymentHistory) ? [...existingMeta.paymentHistory] : [];
-      if (existing.status === PaymentStatus.SUCCESS) {
-        history.push({
-          amount: existing.amount,
-          billNumber: existingMeta.billNumber,
-          transactionId: existingMeta.transactionId,
-          date: existing.updatedAt || new Date().toISOString(),
-          paymentMethod: existing.paymentMethod,
-        });
-      }
-
       payment = await this.repo.updatePaymentIntent(existing.id, {
         amount: authoritativeAmount,
         stripeIntentId: intent.id,
@@ -204,7 +209,8 @@ export class PaymentService {
         status: PaymentStatus.PENDING,
         metadata: {
           ...existingMeta,
-          paymentHistory: history,
+          invoiceSnapshot,
+          paymentPurpose: invoiceSnapshot.kind,
           lastIntentId: intent.id,
           paymentMode: demoMode ? "DEMO" : provider,
         },
@@ -218,7 +224,11 @@ export class PaymentService {
         userId: booking.user_id || userId,
         stripeIntentId: intent.id,
         provider,
-        metadata: { paymentMode: demoMode ? "DEMO" : provider },
+        metadata: {
+          paymentMode: demoMode ? "DEMO" : provider,
+          paymentPurpose: invoiceSnapshot.kind,
+          invoiceSnapshot,
+        },
       });
     }
 
@@ -586,20 +596,23 @@ export class PaymentService {
 
     const count = await this.repo.countConfirmedInYear(year);
     const seq = String(count + 1).padStart(4, "0");
-    const billNumber = `${hotelShort}/BILL/${year}/${seq}`;
-    const txnId = `${demoMode ? "DEMO" : "TXN"}-${year}-${Date.now().toString(36).toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const billNumber = `${hotelShort}/BILL/${year}/${seq}-${payment.id.toUpperCase()}`;
+    const txnId = (payment as any).razorpayPaymentId || (payment.provider === "STRIPE" ? payment.stripeIntentId : undefined) || `${demoMode ? "DEMO" : "TXN"}-${payment.id.toUpperCase()}`;
 
     const guestFullName = `${authoritativeBooking?.guest_first_name || ""} ${authoritativeBooking?.guest_last_name || ""}`.trim() || "Guest";
-    const totalNights = Math.max(1, Number(authoritativeBooking?.total_nights) || 1);
-    const roomCount = Math.max(1, Number(authoritativeBooking?.room_count) || 1);
-    const taxesAndFees = Number(authoritativeBooking?.taxes_and_fees) || 0;
-    const totalAmount = Number(authoritativeBooking?.total_price) || payment.amount;
-    const subtotal = Math.max(0, Math.round((totalAmount - taxesAndFees) * 100) / 100);
+    const paymentMetadata = (payment.metadata || {}) as Record<string, any>;
+    const invoiceSnapshot = paymentMetadata.invoiceSnapshot || {};
+    const totalNights = Math.max(1, Number(invoiceSnapshot.totalNights ?? authoritativeBooking?.total_nights) || 1);
+    const roomCount = Math.max(1, Number(invoiceSnapshot.roomCount ?? authoritativeBooking?.room_count) || 1);
+    const taxesAndFees = Number(invoiceSnapshot.taxesAndFees ?? authoritativeBooking?.taxes_and_fees) || 0;
+    const totalAmount = Number(payment.amount);
+    const subtotal = Math.max(0, Number(invoiceSnapshot.subtotal ?? Math.round((totalAmount - taxesAndFees) * 100) / 100));
 
     const metadata: Record<string, unknown> = {
-      ...((payment.metadata || {}) as Record<string, unknown>),
+      ...paymentMetadata,
       billNumber,
       invoiceNumber: billNumber,
+      invoiceKind: invoiceSnapshot.kind,
       invoiceDate: new Date().toISOString(),
       transactionId: txnId,
       paymentMethod: verifiedPaymentMethod || dto.paymentMethod || payment.paymentMethod || "Credit / Debit card",
@@ -609,13 +622,14 @@ export class PaymentService {
       guestName: guestFullName,
       guestEmail: authoritativeBooking?.guest_email || "",
       guestPhone: authoritativeBooking?.guest_phone || "",
-      checkInDate: authoritativeBooking?.check_in_date || "",
-      checkOutDate: authoritativeBooking?.check_out_date || "",
+      checkInDate: invoiceSnapshot.checkInDate || authoritativeBooking?.check_in_date || "",
+      checkOutDate: invoiceSnapshot.checkOutDate || authoritativeBooking?.check_out_date || "",
       totalNights,
       roomCount,
       subtotal,
       taxesAndFees,
       totalAmount,
+      bookingTotalAfterPayment: Number(invoiceSnapshot.bookingTotalAfterPayment ?? authoritativeBooking?.total_price ?? totalAmount),
       status: "PAID",
       paymentMode: demoMode ? "DEMO" : payment.provider,
       ...(payment.provider === "RAZORPAY" || payment.provider === "RAZORPAY_LINK" ? { razorpayPaymentId: (payment as any).razorpayPaymentId } : {}),
@@ -669,8 +683,12 @@ export class PaymentService {
     if (payment.status !== PaymentStatus.SUCCESS) {
       throw new BadRequestException("Only confirmed payments can be refunded");
     }
-    const refundAmount = dto.amount ?? payment.amount;
-    if (!Number.isFinite(refundAmount) || refundAmount <= 0 || Math.round(refundAmount * 100) !== refundAmount * 100 || refundAmount > payment.amount) {
+    const previouslyRefunded = (payment.refunds || [])
+      .filter((refund) => ["PENDING", "SUCCESS"].includes(refund.status))
+      .reduce((total, refund) => total + Number(refund.amount || 0), 0);
+    const remainingRefundable = Math.max(0, Math.round((payment.amount - previouslyRefunded) * 100) / 100);
+    const refundAmount = dto.amount ?? remainingRefundable;
+    if (!Number.isFinite(refundAmount) || refundAmount <= 0 || Math.round(refundAmount * 100) !== refundAmount * 100 || refundAmount > remainingRefundable) {
       throw new BadRequestException("Refund amount exceeds the remaining payment amount");
     }
     let providerRefundId: string | null = null;
@@ -709,25 +727,22 @@ export class PaymentService {
       stripeRefundId: providerRefundId,
     });
 
-    const isFullRefund = refundAmount >= payment.amount;
+    const isFullRefund = refundAmount + previouslyRefunded >= payment.amount;
     const newStatus = isFullRefund ? PaymentStatus.REFUNDED : PaymentStatus.SUCCESS;
     const meta = (payment.metadata || {}) as Record<string, unknown>;
     const history = Array.isArray(meta.refundHistory) ? [...meta.refundHistory] : [];
     history.push({
-      amount: dto.amount,
+      amount: refundAmount,
       reason: dto.reason,
       date: new Date().toISOString(),
     });
 
-    const remainingAmount = Math.max(0, payment.amount - refundAmount);
-
     await this.repo.updateStatus(dto.paymentId, {
       status: newStatus,
-      amount: remainingAmount,
       metadata: {
         ...meta,
         refundHistory: history,
-        lastRefundAmount: dto.amount,
+        lastRefundAmount: refundAmount,
       },
     });
 
@@ -744,7 +759,7 @@ export class PaymentService {
     return payment;
   }
 
-  async getByBookingCode(bookingCode: string, userId: string, role: string, authorization: string) {
+  async getByBookingCode(bookingCode: string, userId: string, role: string, authorization: string, invoiceNumber?: string) {
     if (role === "HOTEL_HEAD") {
       try {
         await this.fetchAuthorizedBookingByCode(bookingCode, authorization);
@@ -752,12 +767,40 @@ export class PaymentService {
         throw new ForbiddenException("Not authorized to access this hotel's payment");
       }
     }
-    const payment = await this.repo.findByBookingCode(bookingCode);
+    const records = await this.repo.findManyByBookingCode(bookingCode);
+    const payment = invoiceNumber
+      ? records.find((record) => {
+          const metadata = (record.metadata || {}) as Record<string, unknown>;
+          return metadata.billNumber === invoiceNumber || metadata.invoiceNumber === invoiceNumber;
+        }) || null
+      : records.find((record) => record.status === PaymentStatus.SUCCESS) || records[0] || null;
     if (!payment) return null;
     if (!isStaffRole(role) && payment.userId !== userId) {
       throw new ForbiddenException("Not authorized to access this payment");
     }
     return payment;
+  }
+
+  async getPaymentHistoryByBookingId(bookingId: string, userId: string, role: string, authorization: string) {
+    await this.assertHotelHeadBookingAccess(bookingId, role, authorization);
+    const records = await this.repo.findManyByBookingId(bookingId);
+    if (!isStaffRole(role)) {
+      let booking: any;
+      try { booking = await this.fetchAuthorizedBooking(bookingId, authorization); }
+      catch { throw new NotFoundException("Booking payment history not found"); }
+      if (booking?.user_id !== userId || records.some((record) => record.userId && record.userId !== userId)) {
+        throw new NotFoundException("Booking payment history not found");
+      }
+    }
+    return records
+      .filter((record) => {
+        const metadata = (record.metadata || {}) as Record<string, unknown>;
+        return Boolean(metadata.billNumber || metadata.invoiceNumber);
+      })
+      .map((record) => {
+        const metadata = (record.metadata || {}) as Record<string, any>;
+        return { ...record, amount: Number(metadata.totalAmount ?? record.amount) };
+      });
   }
 
   async getAdminPayments(hotelId?: string, authorization?: string) {

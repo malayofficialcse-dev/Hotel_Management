@@ -6,7 +6,7 @@ import Link from "next/link";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { Button, PageHeading, Surface } from "@/components/ui";
-import { api, type GuestServiceRequest, type UserBooking } from "@/lib/api-client";
+import { api, type AdminPayment, type GuestServiceRequest, type UserBooking } from "@/lib/api-client";
 import { formatPrice, type Hotel } from "@/lib/data";
 import { AdminPagination } from "@/components/admin/admin-pagination";
 import { BookingsSkeleton } from "@/components/skeletons/bookings-skeleton";
@@ -305,6 +305,7 @@ function BookingCard({
   const [editBusy, setEditBusy] = useState(false);
   const [editMessage, setEditMessage] = useState("");
   const [successInfo, setSuccessInfo] = useState<{ message: string; billNumber?: string } | null>(null);
+  const [paymentHistory, setPaymentHistory] = useState<AdminPayment[]>([]);
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
   const [paymentProcessing, setPaymentProcessing] = useState(false);
   const [refundProcessing, setRefundProcessing] = useState(false);
@@ -328,6 +329,14 @@ function BookingCard({
       .finally(() => { if (active) setReviewLoaded(true); });
     return () => { active = false; };
   }, [booking.booking_code, group]);
+
+  useEffect(() => {
+    let active = true;
+    api.getPaymentHistoryByBookingId(booking.id)
+      .then((rows) => { if (active) setPaymentHistory(rows); })
+      .catch(() => { if (active) setPaymentHistory([]); });
+    return () => { active = false; };
+  }, [booking.id, booking.total_price]);
 
   async function submitReview(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -690,6 +699,18 @@ function BookingCard({
           </Link>
         </div>
       </div>
+      {paymentHistory.length > 0 && <div className="mt-4 rounded border border-line bg-mist/40 p-3">
+        <h3 className="text-[11px] font-semibold text-charcoal">Payment bills ({paymentHistory.length})</h3>
+        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-2">
+          {paymentHistory.map((payment) => {
+            const metadata = payment.metadata || {};
+            const billNumber = metadata.billNumber || metadata.invoiceNumber;
+            return <Link key={payment.id} href={`/booking/bill?code=${encodeURIComponent(booking.booking_code)}${billNumber ? `&invoice=${encodeURIComponent(billNumber)}` : ""}`} className="text-[10px] font-semibold text-forest underline">
+              {billNumber || `Payment ${payment.id.slice(0, 8)}`} · {formatPrice(payment.amount)} · {new Date(payment.createdAt).toLocaleDateString("en-IN")}
+            </Link>;
+          })}
+        </div>
+      </div>}
       <div className="mt-4"><BookingPolicyCard room={{ price: booking.room_price_per_night || 0, cancellationPolicy: booking.cancellation_policy || "FREE_24_HOURS", paymentPolicy: booking.payment_policy || "PAY_NOW" }} checkInDate={dateOnly(booking.check_in_date)} checkOutDate={dateOnly(booking.check_out_date)} roomCount={booking.room_count || 1} totalAmount={booking.total_price} policySnapshot={{ cancellationPolicy: booking.cancellation_policy, paymentPolicy: booking.payment_policy, cancellationDeadline: booking.cancellation_deadline }} compact /></div>
       {group === "completed" && <div className="mt-4 border-t border-line pt-4">
         <h3 className="text-xs font-semibold text-charcoal">Share your stay</h3>
@@ -748,7 +769,7 @@ function BookingCard({
           {successInfo && (
             <div className="basis-full rounded bg-mint p-3 text-[11px] text-forest flex items-center justify-between">
               <span>{successInfo.message}</span>
-              <Link href={`/booking/bill?code=${encodeURIComponent(booking.booking_code)}`} className="font-bold underline hover:text-charcoal ml-2">
+              <Link href={`/booking/bill?code=${encodeURIComponent(booking.booking_code)}${successInfo.billNumber ? `&invoice=${encodeURIComponent(successInfo.billNumber)}` : ""}`} className="font-bold underline hover:text-charcoal ml-2">
                 View Updated Bill ↗
               </Link>
             </div>

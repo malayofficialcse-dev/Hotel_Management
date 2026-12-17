@@ -11,6 +11,7 @@ import { PrinterIcon } from "@/components/icons";
 
 interface BillData {
   billNumber: string;
+  invoiceKind?: string;
   invoiceDate: string;
   transactionId: string;
   paymentMethod: string;
@@ -30,6 +31,12 @@ interface BillData {
   totalAmount: number;
   status: string;
   isDemoPayment: boolean;
+}
+
+function formatStayDate(value?: string | null) {
+  if (!value) return "—";
+  const date = new Date(/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T00:00:00` : value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 }
 
 export default function BillPage() {
@@ -87,9 +94,13 @@ export default function BillPage() {
         // First try to load the payment record which contains the generated bill
         let paymentData: AdminPayment | null = null;
         try {
-          paymentData = await api.getPaymentByBookingCode(code);
+          paymentData = await api.getPaymentByBookingCode(code, inv || undefined);
         } catch {
           // ignore error if not found in payments yet
+        }
+
+        if (inv && (!paymentData || (paymentData.metadata?.billNumber !== inv && paymentData.metadata?.invoiceNumber !== inv))) {
+          throw new Error("This invoice could not be found for the selected booking.");
         }
 
         // Also fetch the booking record
@@ -117,15 +128,16 @@ export default function BillPage() {
           meta.invoiceNumber ||
           `${hotelShort}/BILL/${year}/0001`;
 
-        const total = bookingData?.total_price ?? paymentData?.amount ?? 0;
-        const nights = bookingData?.total_nights || meta.totalNights || 1;
-        const rooms = bookingData?.room_count || meta.roomCount || 1;
+        const total = meta.totalAmount ?? paymentData?.amount ?? bookingData?.total_price ?? 0;
+        const nights = meta.totalNights || bookingData?.total_nights || 1;
+        const rooms = meta.roomCount || bookingData?.room_count || 1;
         const pricePerNight = bookingData?.room_price_per_night || Math.round((total / 1.12) / (nights * rooms));
-        const subtotal = bookingData ? bookingData.room_price_per_night * nights * rooms : Math.round(total / 1.12);
-        const taxes = bookingData?.taxes_and_fees ?? (total - subtotal);
+        const subtotal = meta.subtotal ?? (bookingData && !meta.invoiceKind ? bookingData.room_price_per_night * nights * rooms : Math.round(total / 1.12));
+        const taxes = meta.taxesAndFees ?? (bookingData && !meta.invoiceKind ? bookingData.taxes_and_fees : (total - subtotal));
 
         setBill({
           billNumber,
+          invoiceKind: meta.invoiceKind || meta.invoiceSnapshot?.kind,
           invoiceDate: meta.invoiceDate ? new Date(meta.invoiceDate).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : new Date().toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }),
           transactionId: meta.transactionId || paymentData?.id || `TXN-${year}-${Date.now().toString(36).toUpperCase()}`,
           paymentMethod: paymentData?.paymentMethod || meta.paymentMethod || "Online Payment",
@@ -135,8 +147,8 @@ export default function BillPage() {
           guestEmail: bookingData?.guest_email || meta.guestEmail || "guest@stayease.com",
           bookingUserId: bookingData?.user_id,
           guestPhone: bookingData?.guest_phone || meta.guestPhone || "+91 9876543210",
-          checkInDate: bookingData?.check_in_date ? new Date(bookingData.check_in_date).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : meta.checkInDate || "—",
-          checkOutDate: bookingData?.check_out_date ? new Date(bookingData.check_out_date).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : meta.checkOutDate || "—",
+          checkInDate: formatStayDate(meta.checkInDate || bookingData?.check_in_date),
+          checkOutDate: formatStayDate(meta.checkOutDate || bookingData?.check_out_date),
           totalNights: nights,
           roomCount: rooms,
           roomPricePerNight: pricePerNight,
@@ -269,7 +281,7 @@ export default function BillPage() {
             <span className="flex h-8 w-8 items-center justify-center rounded-full bg-forest text-white text-sm font-bold">✓</span>
             <div>
               <p className="text-sm font-semibold text-forest">
-                {bill?.isDemoPayment ? "Local Demo Payment Complete" : "Invoice & Payment Receipt Ready"}
+                {bill?.isDemoPayment ? "Local Demo Payment Complete" : bill?.invoiceKind === "RESERVATION_UPDATE" ? "Reservation Update Invoice & Payment Receipt" : "Invoice & Payment Receipt Ready"}
               </p>
               <p className="text-[11px] text-muted">
                 {bill?.isDemoPayment
@@ -411,11 +423,11 @@ export default function BillPage() {
                 <tbody className="divide-y divide-line">
                   <tr>
                     <td className="py-3 px-3">
-                      <p className="font-semibold text-charcoal">{bill.roomTypeName} Accommodation</p>
-                      <p className="text-[11px] text-muted">Standard hospitality room tariff</p>
+                      <p className="font-semibold text-charcoal">{bill.invoiceKind === "RESERVATION_UPDATE" ? "Additional reservation payment" : `${bill.roomTypeName} Accommodation`}</p>
+                      <p className="text-[11px] text-muted">{bill.invoiceKind === "RESERVATION_UPDATE" ? "Separate charge for this reservation update" : "Standard hospitality room tariff"}</p>
                     </td>
                     <td className="py-3 px-3 text-center">₹{bill.roomPricePerNight.toLocaleString("en-IN")}</td>
-                    <td className="py-3 px-3 text-center">{bill.totalNights} × {bill.roomCount}</td>
+                    <td className="py-3 px-3 text-center">{bill.invoiceKind === "RESERVATION_UPDATE" ? "Update charge" : `${bill.totalNights} × ${bill.roomCount}`}</td>
                     <td className="py-3 px-3 text-right font-medium">₹{bill.subtotal.toLocaleString("en-IN")}</td>
                   </tr>
                   <tr>

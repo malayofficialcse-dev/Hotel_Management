@@ -5,7 +5,7 @@
 
 CREATE TABLE IF NOT EXISTS payments (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    booking_id UUID NOT NULL UNIQUE,
+    booking_id UUID NOT NULL,
     booking_code VARCHAR(32) NOT NULL,
     user_id UUID,
     amount NUMERIC(10, 2) NOT NULL,
@@ -20,6 +20,10 @@ CREATE TABLE IF NOT EXISTS payments (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- A reservation can have several separately paid invoices after modifications.
+ALTER TABLE payments DROP CONSTRAINT IF EXISTS payments_booking_id_key;
+DROP INDEX IF EXISTS payments_booking_id_key;
+
 CREATE TABLE IF NOT EXISTS refunds (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     payment_id UUID NOT NULL REFERENCES payments(id) ON DELETE RESTRICT,
@@ -31,6 +35,7 @@ CREATE TABLE IF NOT EXISTS refunds (
 );
 
 CREATE INDEX IF NOT EXISTS idx_payments_booking_id ON payments (booking_id);
+CREATE INDEX IF NOT EXISTS idx_payments_booking_created_at ON payments (booking_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_payments_user_id ON payments (user_id);
 CREATE INDEX IF NOT EXISTS idx_payments_status ON payments (status);
 CREATE INDEX IF NOT EXISTS idx_refunds_payment_id ON refunds (payment_id);
