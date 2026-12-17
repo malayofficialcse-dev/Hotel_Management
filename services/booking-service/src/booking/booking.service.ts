@@ -522,6 +522,24 @@ export class BookingService implements OnModuleInit, OnModuleDestroy {
     return booking;
   }
 
+  async extendPaymentHold(id: string): Promise<Booking> {
+    const booking = await this.getBookingById(id);
+    if (booking.status !== "PENDING_PAYMENT") {
+      throw new BadRequestException("Only pending reservations can have their payment hold extended");
+    }
+    const extended = await this.repository.extendPendingBookingHold(id, 30);
+    if (!extended) {
+      throw new ConflictException("The room hold has expired. Please reserve the room again.");
+    }
+    const ttlSeconds = Math.ceil((new Date(extended.expires_at).getTime() - Date.now()) / 1000);
+    try {
+      await this.redis.setHold(extended.id, extended.booking_code, ttlSeconds);
+    } catch (error) {
+      this.logger.warn(`Failed to refresh Redis hold for ${id}: ${error instanceof Error ? error.message : "Redis error"}`);
+    }
+    return extended;
+  }
+
   async cancelBooking(
     id: string,
     requester: AuthenticatedUser,

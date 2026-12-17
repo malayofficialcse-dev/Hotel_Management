@@ -46,9 +46,9 @@ export class RedisHoldService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  async setHold(bookingId: string, bookingCode: string): Promise<void> {
+  async setHold(bookingId: string, bookingCode: string, ttlSeconds = 600): Promise<void> {
     if (this.client?.isReady) {
-      await this.client.set(`hold:booking:${bookingId}`, bookingCode, { EX: 600 });
+      await this.client.set(`hold:booking:${bookingId}`, bookingCode, { EX: Math.max(1, Math.floor(ttlSeconds)) });
     }
   }
 

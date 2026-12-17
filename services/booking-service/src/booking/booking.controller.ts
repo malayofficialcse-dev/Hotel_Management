@@ -381,6 +381,22 @@ export class BookingController {
   }
 
   @UseGuards(AuthGuard)
+  @Post("api/v1/bookings/:id/extend-hold")
+  @HttpCode(HttpStatus.OK)
+  async extendHold(
+    @Param("id") id: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    const bookingId = requireUuid(id, "booking");
+    const current = await this.bookingService.getBookingById(bookingId);
+    if (!mayAccess(request.user, current)) throw new NotFoundException("Booking not found");
+    return {
+      success: true,
+      data: await this.bookingService.extendPaymentHold(bookingId),
+    };
+  }
+
+  @UseGuards(AuthGuard)
   @Post("api/v1/bookings/:id/cancel")
   @HttpCode(HttpStatus.OK)
   async cancel(

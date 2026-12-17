@@ -32,6 +32,30 @@ export class PaymentService {
     return response.data?.data;
   }
 
+  private async extendBookingHoldForPaymentLink(bookingId: string, authorization: string) {
+    try {
+      const response = await axios.post(
+        `${env.BOOKING_SERVICE_URL}/api/v1/bookings/${encodeURIComponent(bookingId)}/extend-hold`,
+        {},
+        {
+          headers: {
+            Authorization: authorization,
+            ...(env.INTERNAL_SERVICE_SECRET ? { "X-Internal-Service-Secret": env.INTERNAL_SERVICE_SECRET } : {}),
+          },
+          timeout: 8000,
+        },
+      );
+      return response.data?.data;
+    } catch (error: any) {
+      const status = error?.response?.status;
+      const message = error?.response?.data?.message;
+      if (status === 401) throw new UnauthorizedException("Sign in again before requesting a payment link");
+      if (status === 403 || status === 404) throw new ForbiddenException("Not authorized to extend this room hold");
+      if (status === 400 || status === 409) throw new ConflictException(message || "The room hold has expired. Please reserve the room again.");
+      throw new ServiceUnavailableException("Could not extend the room hold for the payment link");
+    }
+  }
+
   private async fetchAuthorizedBookingByCode(bookingCode: string, authorization: string) {
     const response = await axios.get(
       `${env.BOOKING_SERVICE_URL}/api/v1/bookings/code`,
@@ -187,6 +211,181 @@ export class PaymentService {
     };
   }
 
+  async createRazorpayPaymentLink(
+    bookingId: string,
+    bookingCode: string,
+    userId: string,
+    role: string,
+    authorization: string,
+  ) {
+    if (env.PAYMENT_MODE === "demo" || env.PAYMENT_PROVIDER !== "razorpay") {
+      throw new BadRequestException("Razorpay Payment Links require Razorpay payment mode");
+    }
+    if (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET) {
+      throw new ServiceUnavailableException("Razorpay is not configured");
+    }
+
+    let booking: any;
+    try {
+      booking = await this.fetchAuthorizedBooking(bookingId, authorization);
+    } catch {
+      throw new BadRequestException("Booking not found or not accessible");
+    }
+    if (!booking || booking.booking_code !== bookingCode) {
+      throw new BadRequestException("Booking reference does not match");
+    }
+    const isStaff = isStaffRole(role);
+    if (!isStaff && booking.user_id && booking.user_id !== userId) {
+      throw new ForbiddenException("Not authorized to create a payment link for this booking");
+    }
+    if (booking.status !== "PENDING_PAYMENT" || booking.payment_policy === "PAY_AT_PROPERTY") {
+      throw new BadRequestException("This booking is not eligible for an online payment link");
+    }
+    booking = await this.extendBookingHoldForPaymentLink(bookingId, authorization);
+
+    const amount = Number(booking.total_price);
+    if (!Number.isFinite(amount) || amount <= 0) throw new BadRequestException("Invalid booking amount");
+    const bookingExpiry = Math.floor(new Date(booking.expires_at).getTime() / 1000);
+    if (!Number.isFinite(bookingExpiry) || bookingExpiry <= Math.floor(Date.now() / 1000)) {
+      throw new ConflictException("This room hold has expired. Please reserve the room again before requesting a payment link.");
+    }
+
+    const existing = await this.repo.findByBookingId(bookingId);
+    if (existing && !isStaff && existing.userId !== userId) {
+      throw new ForbiddenException("Not authorized to create a payment link for this booking");
+    }
+    if (existing?.status === PaymentStatus.SUCCESS) {
+      throw new ConflictException("This booking has already been paid");
+    }
+
+    const customerName = `${booking.guest_first_name || ""} ${booking.guest_last_name || ""}`.trim();
+    const rawPhone = String(booking.guest_phone || "").trim();
+    const phoneDigits = rawPhone.replace(/\D/g, "");
+    if (!phoneDigits || phoneDigits.length < 10 || phoneDigits.length > 15) {
+      throw new BadRequestException("A valid guest mobile number is required to send a payment link");
+    }
+    const customerContact = rawPhone.startsWith("+")
+      ? `+${phoneDigits}`
+      : `+${phoneDigits.length === 10 ? `91${phoneDigits}` : phoneDigits.replace(/^0/, "")}`;
+    const referenceId = `stayease-${randomUUID().replace(/-/g, "").slice(0, 24)}`;
+    let link: any;
+    try {
+      const response = await axios.post("https://api.razorpay.com/v1/payment_links", {
+        amount: Math.round(amount * 100),
+        currency: "INR",
+        accept_partial: false,
+        reference_id: referenceId,
+        description: `StayEase reservation ${bookingCode}`.slice(0, 255),
+        expire_by: bookingExpiry,
+        customer: {
+          ...(customerName ? { name: customerName } : {}),
+          ...(booking.guest_email ? { email: booking.guest_email } : {}),
+          contact: customerContact,
+        },
+        notify: { sms: true, email: false },
+        reminder_enable: false,
+        notes: { bookingId, bookingCode, userId },
+      }, {
+        auth: { username: env.RAZORPAY_KEY_ID, password: env.RAZORPAY_KEY_SECRET },
+        timeout: 15000,
+      });
+      link = response.data;
+    } catch (error: any) {
+      throw new ServiceUnavailableException(
+        error?.response?.data?.error?.description || "Could not create a Razorpay payment link",
+      );
+    }
+
+    const metadata = {
+      ...((existing?.metadata || {}) as Record<string, unknown>),
+      paymentMode: "RAZORPAY_LINK",
+      paymentLinkId: link.id,
+      paymentLinkUrl: link.short_url,
+      smsStatus: link.sms_status || (booking.guest_phone ? "pending" : "not_requested"),
+    };
+    const payment = existing
+      ? await this.repo.updatePaymentIntent(existing.id, {
+          amount,
+          stripeIntentId: link.id,
+          provider: "RAZORPAY_LINK",
+          paymentMethod: "PAYMENT_LINK_SMS",
+          status: PaymentStatus.PENDING,
+          metadata,
+        })
+      : await this.repo.createPayment({
+          bookingId,
+          bookingCode,
+          userId: booking.user_id || userId,
+          amount,
+          currency: "INR",
+          stripeIntentId: link.id,
+          provider: "RAZORPAY_LINK",
+          metadata,
+        });
+
+    return {
+      success: true,
+      paymentId: payment.id,
+      paymentLinkId: link.id,
+      shortUrl: link.short_url,
+      amount,
+      currency: "INR",
+      smsStatus: link.sms_status || "pending",
+      expiresAt: new Date(booking.expires_at).toISOString(),
+    };
+  }
+
+  async checkRazorpayPaymentLink(
+    paymentId: string,
+    paymentLinkId: string,
+    userId: string,
+    role: string,
+    authorization: string,
+  ) {
+    const payment = await this.repo.findById(paymentId);
+    if (!payment || payment.provider !== "RAZORPAY_LINK" || payment.stripeIntentId !== paymentLinkId) {
+      throw new NotFoundException("Payment link not found");
+    }
+    const isStaff = isStaffRole(role);
+    if (!isStaff && payment.userId !== userId) throw new NotFoundException("Payment link not found");
+    if (payment.status === PaymentStatus.SUCCESS) {
+      const metadata = (payment.metadata || {}) as Record<string, unknown>;
+      return {
+        success: true,
+        paid: true,
+        billNumber: typeof metadata.billNumber === "string" ? metadata.billNumber : undefined,
+      };
+    }
+
+    let link: any;
+    try {
+      const response = await axios.get(
+        `https://api.razorpay.com/v1/payment_links/${encodeURIComponent(paymentLinkId)}`,
+        { auth: { username: env.RAZORPAY_KEY_ID, password: env.RAZORPAY_KEY_SECRET }, timeout: 15000 },
+      );
+      link = response.data;
+    } catch {
+      throw new ServiceUnavailableException("Could not check the payment link with Razorpay");
+    }
+
+    const capturedPayment = Array.isArray(link.payments)
+      ? link.payments.find((item: any) => item?.status === "captured" && item?.amount === Math.round(payment.amount * 100))
+      : undefined;
+    if (link.id !== paymentLinkId || link.status !== "paid" || link.amount_paid !== Math.round(payment.amount * 100) || !capturedPayment?.payment_id) {
+      return { success: true, paid: false, status: link.status || "created" };
+    }
+
+    const result = await this.confirmPayment({
+      paymentId,
+      razorpayPaymentLinkId: paymentLinkId,
+    }, userId, role, authorization);
+    return {
+      success: true,
+      paid: true,
+      billNumber: result.billNumber,
+    };
+  }
+
   async confirmPayment(dto: ConfirmPaymentDto, userId: string, role: string, authorization: string) {
     let payment = null;
     if (dto.paymentId) {
@@ -218,7 +417,29 @@ export class PaymentService {
       if (payment.provider === "DEMO") {
         throw new ConflictException("A local demo payment cannot be confirmed in Stripe mode");
       }
-      if (payment.provider === "RAZORPAY") {
+      if (payment.provider === "RAZORPAY_LINK") {
+        if (!dto.razorpayPaymentLinkId || dto.razorpayPaymentLinkId !== payment.stripeIntentId || !env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET) {
+          throw new ConflictException("Razorpay payment link verification details are incomplete");
+        }
+        try {
+          const response = await axios.get(
+            `https://api.razorpay.com/v1/payment_links/${encodeURIComponent(dto.razorpayPaymentLinkId)}`,
+            { auth: { username: env.RAZORPAY_KEY_ID, password: env.RAZORPAY_KEY_SECRET }, timeout: 15000 },
+          );
+          const link = response.data;
+          const captured = Array.isArray(link.payments)
+            ? link.payments.find((item: any) => item?.status === "captured" && item?.amount === Math.round(payment.amount * 100))
+            : undefined;
+          if (link.id !== payment.stripeIntentId || link.status !== "paid" || link.amount_paid !== Math.round(payment.amount * 100) || !captured?.payment_id) {
+            throw new ConflictException("Razorpay payment link has not been fully paid");
+          }
+          verifiedPaymentMethod = typeof captured.method === "string" ? captured.method.toUpperCase() : "PAYMENT_LINK";
+          (payment as any).razorpayPaymentId = captured.payment_id;
+        } catch (error: any) {
+          if (error instanceof ConflictException) throw error;
+          throw new ServiceUnavailableException("Could not verify payment link with Razorpay");
+        }
+      } else if (payment.provider === "RAZORPAY") {
         if (!env.RAZORPAY_KEY_SECRET || !dto.razorpayPaymentId || !dto.razorpaySignature || dto.razorpayOrderId !== payment.stripeIntentId) {
           throw new ConflictException("Razorpay payment verification details are incomplete");
         }

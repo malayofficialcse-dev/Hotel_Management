@@ -52,6 +52,37 @@ export class PaymentController {
     return this.paymentService.createIntent(dto, userId, role, authorization);
   }
 
+  @Post("payment-links")
+  createBookingPaymentLink(
+    @Body() body: { bookingId?: string; bookingCode?: string },
+    @Req() request: AuthenticatedRequest,
+  ) {
+    const { userId, role, authorization } = this.getAuthContext(request);
+    return this.paymentService.createRazorpayPaymentLink(
+      String(body.bookingId || ""),
+      String(body.bookingCode || ""),
+      userId,
+      role,
+      authorization,
+    );
+  }
+
+  @Post("payment-links/:paymentLinkId/check")
+  checkBookingPaymentLink(
+    @Param("paymentLinkId") paymentLinkId: string,
+    @Body() body: { paymentId?: string },
+    @Req() request: AuthenticatedRequest,
+  ) {
+    const { userId, role, authorization } = this.getAuthContext(request);
+    return this.paymentService.checkRazorpayPaymentLink(
+      String(body.paymentId || ""),
+      paymentLinkId,
+      userId,
+      role,
+      authorization,
+    );
+  }
+
   @Post("restaurant-orders/intent")
   createRestaurantOrderIntent(
     @Body() body: { orderId?: string; paymentMethod?: string },

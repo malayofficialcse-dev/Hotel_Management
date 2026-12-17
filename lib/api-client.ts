@@ -1594,6 +1594,18 @@ export const api = {
   createPaymentIntent(bookingId: string, bookingCode: string, amount: number, paymentMethod?: string) {
     return paymentRequest<any>("/payments/intent", { method: "POST", body: JSON.stringify({ bookingId, bookingCode, amount: Number(amount), paymentMethod }) });
   },
+  createRazorpayPaymentLink(bookingId: string, bookingCode: string) {
+    return paymentRequest<{
+      success: boolean; paymentId: string; paymentLinkId: string; shortUrl: string;
+      amount: number; currency: string; smsStatus: string; expiresAt: string;
+    }>("/payments/payment-links", { method: "POST", body: JSON.stringify({ bookingId, bookingCode }) });
+  },
+  checkRazorpayPaymentLink(paymentId: string, paymentLinkId: string) {
+    return paymentRequest<{ success: boolean; paid: boolean; status?: string; billNumber?: string }>(
+      `/payments/payment-links/${encodeURIComponent(paymentLinkId)}/check`,
+      { method: "POST", body: JSON.stringify({ paymentId }) },
+    );
+  },
   createRestaurantOrderPaymentIntent(orderId: string, paymentMethod?: string) {
     return paymentRequest<{ success: boolean; clientSecret: string; paymentId: string; amount: number; currency: string; orderCode: string; demoMode: boolean }>(
       "/payments/restaurant-orders/intent",

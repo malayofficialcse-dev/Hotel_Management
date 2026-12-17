@@ -59,6 +59,10 @@ export class ConfirmPaymentDto {
 
   @IsOptional()
   @IsString()
+  razorpayPaymentLinkId?: string;
+
+  @IsOptional()
+  @IsString()
   paymentMethod?: string;
 
   @IsOptional()

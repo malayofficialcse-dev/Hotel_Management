@@ -69,6 +69,10 @@ export default function PaymentPage() {
   const [userChecked, setUserChecked] = useState(false);
   const [user, setUser] = useState<UserSession | null>(null);
   const [restaurantOrderId, setRestaurantOrderId] = useState("");
+  const [paymentFlow, setPaymentFlow] = useState<"checkout" | "sms_link">("checkout");
+  const [paymentLink, setPaymentLink] = useState<{
+    paymentId: string; paymentLinkId: string; shortUrl: string; smsStatus: string; expiresAt: string;
+  } | null>(null);
 
   useEffect(() => {
     const syncUser = () => {
@@ -219,6 +223,13 @@ export default function PaymentPage() {
         return;
       }
 
+      if (paymentFlow === "sms_link") {
+        if (paymentLink) throw new Error("A payment link has already been created for this reservation.");
+        const createdLink = await api.createRazorpayPaymentLink(activeBookingId, activeBookingCode);
+        setPaymentLink(createdLink);
+        return;
+      }
+
       // 1. Create or retrieve payment intent
       const intent = await api.createPaymentIntent(activeBookingId, activeBookingCode, activeTotal, paymentMethod);
       const paymentId = intent.paymentId || intent.id || "";
@@ -290,6 +301,31 @@ export default function PaymentPage() {
       navigationStarted = true;
     } catch (paymentError: any) {
       setError(paymentError instanceof Error ? paymentError.message : "Payment processing failed. Please try again.");
+    } finally {
+      if (!navigationStarted) {
+        paymentInFlight.current = false;
+        setProcessing(false);
+      }
+    }
+  }
+
+  async function checkPaymentLinkStatus() {
+    if (!paymentLink || paymentInFlight.current) return;
+    paymentInFlight.current = true;
+    setProcessing(true);
+    setError("");
+    let navigationStarted = false;
+    try {
+      const result = await api.checkRazorpayPaymentLink(paymentLink.paymentId, paymentLink.paymentLinkId);
+      if (!result.paid) {
+        setError("Razorpay has not recorded a completed payment yet. Finish payment using the SMS link, then check again.");
+        return;
+      }
+      const invoice = result.billNumber ? `&invoice=${encodeURIComponent(result.billNumber)}` : "";
+      router.push(`/booking/bill?code=${encodeURIComponent(activeBookingCode)}${invoice}`);
+      navigationStarted = true;
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not check payment status. Please try again.");
     } finally {
       if (!navigationStarted) {
         paymentInFlight.current = false;
@@ -414,6 +450,50 @@ export default function PaymentPage() {
                 <p className="mt-3 rounded bg-mist p-4 text-xs text-muted">
                   Choose card, UPI, or net banking inside Razorpay Checkout. StayEase does not collect or store your payment credentials.
                 </p>
+              )}
+
+              {!isDemoPaymentMode && bookingPaymentPolicy === "PAY_NOW" && (
+                <div className="mt-4 rounded border border-line p-4">
+                  {!paymentLink ? (
+                    <>
+                      <p className="text-xs font-semibold">How would you like to pay?</p>
+                      <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                        <button
+                          type="button"
+                          onClick={() => setPaymentFlow("checkout")}
+                          aria-pressed={paymentFlow === "checkout"}
+                          className={`rounded border px-3 py-3 text-left text-xs ${paymentFlow === "checkout" ? "border-forest bg-mint text-forest" : "border-line hover:bg-mist"}`}
+                        >
+                          <span className="block font-semibold">Pay now</span>
+                          <span className="mt-1 block text-[10px] text-muted">Open secure Razorpay Checkout here.</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPaymentFlow("sms_link")}
+                          disabled={!guestPhone.trim()}
+                          aria-pressed={paymentFlow === "sms_link"}
+                          className={`rounded border px-3 py-3 text-left text-xs disabled:cursor-not-allowed disabled:opacity-50 ${paymentFlow === "sms_link" ? "border-forest bg-mint text-forest" : "border-line hover:bg-mist"}`}
+                        >
+                          <span className="block font-semibold">Send payment link by SMS</span>
+                          <span className="mt-1 block text-[10px] text-muted">{guestPhone ? `Send to ${guestPhone}.` : "A guest mobile number is required."}</span>
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <div role="status" className="text-xs">
+                      <p className="font-semibold text-forest">Payment link created for {formatPrice(paymentLink ? totalPrice : activeTotal)}.</p>
+                      <p className="mt-1 text-muted">Razorpay SMS status: {paymentLink.smsStatus}. In Test Mode, open the link directly if no SMS arrives.</p>
+                      <p className="mt-1 text-muted">This link expires with your room hold at {new Date(paymentLink.expiresAt).toLocaleString()}.</p>
+                      <div className="mt-3 flex flex-wrap items-center gap-3">
+                        <a href={paymentLink.shortUrl} target="_blank" rel="noreferrer" className="break-all font-medium text-forest underline">{paymentLink.shortUrl}</a>
+                        <button type="button" onClick={() => void navigator.clipboard.writeText(paymentLink.shortUrl).catch(() => setError("Could not copy the payment link."))} className="rounded border border-line px-3 py-2 text-[10px] font-semibold">Copy link</button>
+                      </div>
+                      <Button type="button" loading={processing} onClick={checkPaymentLinkStatus} className="mt-4 w-full">
+                        I&apos;ve paid — check payment status
+                      </Button>
+                    </div>
+                  )}
+                </div>
               )}
 
               {false && !isDemoPaymentMode && (
@@ -582,14 +662,14 @@ export default function PaymentPage() {
                 </div>
               </div>
 
-              <Button type="submit" loading={processing} disabled={!canSubmitPayment} className="mt-4 w-full">
+              <Button type="submit" loading={processing} disabled={!canSubmitPayment || (paymentFlow === "sms_link" && Boolean(paymentLink))} className="mt-4 w-full">
                 {processing
-                  ? bookingPaymentPolicy === "PAY_AT_PROPERTY" ? "Confirming reservation…" : "Processing Payment & Generating Bill…"
+                  ? bookingPaymentPolicy === "PAY_AT_PROPERTY" ? "Confirming reservation…" : paymentFlow === "sms_link" ? "Creating payment link…" : "Processing Payment & Generating Bill…"
                   : bookingPaymentPolicy === "PAY_AT_PROPERTY"
                     ? "Confirm reservation · pay at property"
                     : isDemoPaymentMode
                     ? "Complete Demo Payment & Get Bill"
-                    : `Pay ₹${totalPrice.toLocaleString("en-IN")} & Get Bill`}
+                    : paymentFlow === "sms_link" ? "Create & Send Payment Link" : `Pay ₹${totalPrice.toLocaleString("en-IN")} & Get Bill`}
                 {!processing && <FigmaIcon name="lock" className="h-4 w-4" />}
               </Button>
 

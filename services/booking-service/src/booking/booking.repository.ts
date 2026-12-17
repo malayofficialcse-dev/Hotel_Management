@@ -291,6 +291,18 @@ export class BookingRepository {
     return result.rowCount === 1;
   }
 
+  async extendPendingBookingHold(id: string, minutes: number): Promise<Booking | null> {
+    const result = await this.database.query(
+      `UPDATE bookings
+       SET expires_at = GREATEST(expires_at, NOW() + ($2 * INTERVAL '1 minute')),
+           updated_at = NOW()
+       WHERE id = $1 AND status = 'PENDING_PAYMENT' AND expires_at > NOW()
+       RETURNING ${BOOKING_COLUMNS}`,
+      [id, minutes],
+    );
+    return result.rows[0] ? mapBooking(result.rows[0]) : null;
+  }
+
   async cancelBooking(
     id: string,
     userId: string | null,
