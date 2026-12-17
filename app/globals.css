@@ -82,6 +82,165 @@ html[data-theme="dark"] .admin-root {
   --admin-mist: #202c26;
   --admin-line: #34443d;
   --admin-workspace: #111916;
+  --admin-toolbar-bg: #202c26;
+}
+
+/* Keep the reservations workspace readable when the global dark theme is on.
+   Its older component styles use fixed light palette colors for labels and tables. */
+html[data-theme="dark"] .admin-root .admin-reservations-page {
+  color: #e5eee9;
+}
+html[data-theme="dark"] .admin-root .admin-reservations-page .admin-page-heading h1,
+html[data-theme="dark"] .admin-root .admin-reservations-page .admin-stat-card > strong,
+html[data-theme="dark"] .admin-root .admin-reservations-page .admin-panel-heading h2 {
+  color: #e5eee9;
+}
+html[data-theme="dark"] .admin-root .admin-reservations-page .admin-page-heading p,
+html[data-theme="dark"] .admin-root .admin-reservations-page .admin-eyebrow,
+html[data-theme="dark"] .admin-root .admin-reservations-page .admin-stat-top,
+html[data-theme="dark"] .admin-root .admin-reservations-page .admin-stat-card > small,
+html[data-theme="dark"] .admin-root .admin-reservations-page .admin-panel-heading p,
+html[data-theme="dark"] .admin-root .admin-reservations-page .admin-table td {
+  color: #a8b8b0;
+}
+html[data-theme="dark"] .admin-root .admin-reservations-page .admin-stat-card {
+  border-color: #3a5046 !important;
+  background: #1b2923 !important;
+}
+html[data-theme="dark"] .admin-root .admin-reservations-page .admin-panel {
+  border-color: #34443d;
+  background: #1b2621 !important;
+}
+html[data-theme="dark"] .admin-root .admin-reservations-page .admin-table th {
+  border-color: #34443d;
+  background: #202c26 !important;
+  color: #b7c9be;
+}
+html[data-theme="dark"] .admin-root .admin-reservations-page .admin-table td {
+  border-color: #34443d;
+}
+html[data-theme="dark"] .admin-root .admin-reservations-page .admin-table tbody tr:hover {
+  background: #24352d !important;
+}
+html[data-theme="dark"] .admin-root .admin-reservations-page .admin-table-search,
+html[data-theme="dark"] .admin-root .admin-reservations-page .admin-table-search input {
+  background: #111916;
+  color: #e5eee9;
+}
+html[data-theme="dark"] .admin-root .admin-reservations-page .admin-table-search input::placeholder {
+  color: #91a49a;
+}
+html[data-theme="dark"] .admin-root .admin-reservations-page .admin-secondary-button,
+html[data-theme="dark"] .admin-root .admin-reservations-page .admin-filter-button,
+html[data-theme="dark"] .admin-root .admin-reservations-page .admin-select-button {
+  border-color: #42564c;
+  background: #202c26 !important;
+  color: #d4e2da;
+}
+html[data-theme="dark"] .admin-root .admin-reservations-page .admin-primary-button {
+  background: #2c725d;
+  color: #fff;
+}
+
+/* Shared admin palette: apply readable text and control colors to every section. */
+html[data-theme="dark"] .admin-root {
+  --admin-surface: #1b2621;
+  --admin-surface-raised: #202c26;
+  --admin-control-bg: #111916;
+  --admin-text: #e5eee9;
+  --admin-subtle-text: #a8b8b0;
+}
+html[data-theme="dark"] .admin-root .admin-content,
+html[data-theme="dark"] .admin-root .admin-page {
+  color: #e5eee9;
+}
+html[data-theme="dark"] .admin-root .admin-content h1,
+html[data-theme="dark"] .admin-root .admin-content h2,
+html[data-theme="dark"] .admin-root .admin-content h3,
+html[data-theme="dark"] .admin-root .admin-content h4,
+html[data-theme="dark"] .admin-root .admin-content .admin-page-heading h1,
+html[data-theme="dark"] .admin-root .admin-content .admin-panel-heading h2,
+html[data-theme="dark"] .admin-root .admin-content .admin-dialog-title,
+html[data-theme="dark"] .admin-root .admin-content .admin-dialog-heading h2 {
+  color: #e5eee9;
+}
+html[data-theme="dark"] .admin-root .admin-content p,
+html[data-theme="dark"] .admin-root .admin-content label,
+html[data-theme="dark"] .admin-root .admin-content .admin-eyebrow,
+html[data-theme="dark"] .admin-root .admin-content .admin-panel-heading p,
+html[data-theme="dark"] .admin-root .admin-content .admin-page-heading p,
+html[data-theme="dark"] .admin-root .admin-content .admin-stat-top,
+html[data-theme="dark"] .admin-root .admin-content .admin-stat-card > small,
+html[data-theme="dark"] .admin-root .admin-content .admin-dialog-subtitle {
+  color: #a8b8b0;
+}
+html[data-theme="dark"] .admin-root .admin-content .admin-stat-card {
+  border-color: #3a5046 !important;
+  background: #1b2923 !important;
+  color: #e5eee9;
+}
+html[data-theme="dark"] .admin-root .admin-content .admin-stat-card > strong,
+html[data-theme="dark"] .admin-root .admin-content .admin-row-name,
+html[data-theme="dark"] .admin-root .admin-content .admin-row-name strong {
+  color: #e5eee9;
+}
+html[data-theme="dark"] .admin-root .admin-content .admin-panel,
+html[data-theme="dark"] .admin-root .admin-content .admin-dialog,
+html[data-theme="dark"] .admin-root .admin-content .admin-property-picker,
+html[data-theme="dark"] .admin-root .admin-content .admin-command-palette {
+  border-color: #34443d;
+  background-color: #1b2621 !important;
+  color: #e5eee9;
+}
+html[data-theme="dark"] .admin-root .admin-content .admin-table th {
+  border-color: #34443d;
+  background-color: #202c26 !important;
+  color: #b7c9be;
+}
+html[data-theme="dark"] .admin-root .admin-content .admin-table td {
+  border-color: #34443d;
+  color: #c2d0c8;
+}
+html[data-theme="dark"] .admin-root .admin-content .admin-table tbody tr:hover {
+  background-color: #24352d !important;
+}
+html[data-theme="dark"] .admin-root .admin-content .admin-table-search,
+html[data-theme="dark"] .admin-root .admin-content .admin-table-search input,
+html[data-theme="dark"] .admin-root .admin-content input:not([type="checkbox"]):not([type="radio"]),
+html[data-theme="dark"] .admin-root .admin-content select,
+html[data-theme="dark"] .admin-root .admin-content textarea,
+html[data-theme="dark"] .admin-root .admin-content .admin-dialog-select {
+  border-color: #42564c;
+  background-color: #111916 !important;
+  color: #e5eee9;
+}
+html[data-theme="dark"] .admin-root .admin-content input::placeholder,
+html[data-theme="dark"] .admin-root .admin-content textarea::placeholder {
+  color: #91a49a;
+}
+html[data-theme="dark"] .admin-root .admin-content .admin-secondary-button,
+html[data-theme="dark"] .admin-root .admin-content .admin-filter-button,
+html[data-theme="dark"] .admin-root .admin-content .admin-select-button,
+html[data-theme="dark"] .admin-root .admin-content .admin-icon-button,
+html[data-theme="dark"] .admin-root .admin-content .admin-dialog-close {
+  border-color: #42564c;
+  background-color: #202c26 !important;
+  color: #d4e2da;
+}
+html[data-theme="dark"] .admin-root .admin-content .admin-primary-button {
+  background-color: #2c725d;
+  color: #fff;
+}
+html[data-theme="dark"] .admin-root .admin-content .admin-dialog-fields label,
+html[data-theme="dark"] .admin-root .admin-content .admin-form-field label,
+html[data-theme="dark"] .admin-root .admin-content .admin-stat-top {
+  color: #c2d0c8;
+}
+html[data-theme="dark"] .admin-root .admin-topbar,
+html[data-theme="dark"] .admin-root .admin-footer {
+  border-color: #34443d;
+  background-color: #18221e !important;
+  color: #a8b8b0;
 }
 html[data-theme="dark"] .admin-sidebar,
 html[data-theme="dark"] .admin-root .admin-sidebar,

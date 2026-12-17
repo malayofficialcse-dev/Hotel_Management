@@ -727,7 +727,7 @@ export function ReservationsWorkspace() {
     selectedRoomCapacity !== undefined && Number(createForm.guestsCount) > selectedRoomCapacity;
 
   return (
-    <div className="admin-page">
+    <div className="admin-page admin-reservations-page">
       {/* Top Header */}
       <div className="admin-page-heading">
         <div>
@@ -854,7 +854,7 @@ export function ReservationsWorkspace() {
           style={{
             padding: "12px 14px",
             borderBottom: "1px solid var(--admin-line)",
-            backgroundColor: "#fcfdfe",
+            backgroundColor: "var(--admin-toolbar-bg, #fcfdfe)",
             display: "flex",
             flexWrap: "wrap",
             alignItems: "center",
