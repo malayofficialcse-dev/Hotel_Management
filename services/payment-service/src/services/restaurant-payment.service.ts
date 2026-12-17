@@ -23,6 +23,7 @@ type RestaurantOrder = {
   status: string;
   guest_email?: string;
   guest_name?: string;
+  guest_phone?: string;
   restaurant_name?: string;
   paid_at?: string | null;
   items: Array<{ name: string; quantity: number; lineTotal: number }>;
@@ -309,16 +310,18 @@ export class RestaurantPaymentService {
 
     const billNumber = `DINING-${new Date().getFullYear()}-${payment.orderCode.slice(-6)}`;
     const receiptUrl = `/restaurants/reservations/${encodeURIComponent(order.reservation_id)}?paid=${encodeURIComponent(payment.orderCode)}`;
+    const transactionId = providerTransactionId || `${demoMode ? "DEMO" : "TXN"}-${Date.now().toString(36).toUpperCase()}`;
+    const settledPaymentMethod = paymentMethod || payment.paymentMethod || "Online payment";
     const updated = await this.repo.restaurantPayment.update({
       where: { id: payment.id },
       data: {
         status: "SUCCESS",
-        paymentMethod: paymentMethod || payment.paymentMethod || "Online payment",
+        paymentMethod: settledPaymentMethod,
         receiptUrl,
         metadata: {
           ...((payment.metadata as Record<string, unknown> | null) || {}),
           billNumber,
-          transactionId: providerTransactionId || `${demoMode ? "DEMO" : "TXN"}-${Date.now().toString(36).toUpperCase()}`,
+          transactionId,
           ...(providerTransactionId ? { providerPaymentId: providerTransactionId } : {}),
           orderCode: payment.orderCode,
           restaurantOrderId: payment.orderId,
@@ -330,11 +333,16 @@ export class RestaurantPaymentService {
       event_type: "restaurant.bill.paid",
       guest_email: order.guest_email || "",
       guest_name: order.guest_name || "Guest",
+      guestPhone: order.guest_phone || "",
       restaurant_name: order.restaurant_name || "Restaurant",
       orderCode: payment.orderCode,
       billNumber,
       amount: Number(payment.amount),
       currency: payment.currency,
+      transactionId,
+      paymentMethod: settledPaymentMethod,
+      paidAt: new Date().toISOString(),
+      items: order.items,
       receiptUrl: `${env.FRONTEND_URL}${receiptUrl}`,
     });
     return {

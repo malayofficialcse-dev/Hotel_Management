@@ -487,11 +487,15 @@ export class RestaurantDiningService {
       const reservation = await this.getReservationById(id);
       await this.publisher.publish("restaurant.reservation.created", {
         event_type: "restaurant.reservation.created",
+        reservationId: reservation.id,
         reservationCode: reservation.reservation_code,
         guest_email: reservation.guest_email,
+        guest_phone: reservation.guest_phone,
         guest_name: reservation.guest_name,
         restaurant_name: reservation.restaurant_name,
+        table_number: reservation.table_number,
         starts_at: reservation.starts_at,
+        duration_minutes: Math.round((new Date(reservation.ends_at).getTime() - new Date(reservation.starts_at).getTime()) / 60_000),
         party_size: reservation.party_size,
       });
       return { reservation, qrToken: this.qrToken(reservation) };
@@ -855,7 +859,7 @@ export class RestaurantDiningService {
 
   async getOrder(id: string, user: AuthenticatedUser) {
     const result = await this.database.query(
-      `SELECT o.*, r.guest_email, r.guest_name, r.restaurant_name
+      `SELECT o.*, r.guest_email, r.guest_name, r.guest_phone, r.restaurant_name
        FROM restaurant_dining_orders o
        JOIN restaurant_dining_reservations r ON r.id = o.reservation_id
        WHERE o.id = $1`,
