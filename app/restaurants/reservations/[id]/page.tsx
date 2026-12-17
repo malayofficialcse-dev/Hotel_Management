@@ -235,6 +235,17 @@ export default function DiningReservationDetailsPage() {
     }
   }
 
+  useEffect(() => {
+    if (!paidOrder) return;
+    const order = orders.find((item) => item.order_code === paidOrder);
+    if (!order || billErrors[order.id]) return;
+    if (bills[order.id]) {
+      if (selectedBillOrderId !== order.id) setSelectedBillOrderId(order.id);
+      return;
+    }
+    if (selectedBillOrderId !== order.id) void toggleBill(order);
+  }, [paidOrder, orders, bills, billErrors, selectedBillOrderId, toggleBill]);
+
   return (
     <>
       <SiteHeader />

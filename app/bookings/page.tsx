@@ -3,7 +3,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { QRCodeSVG } from "qrcode.react";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { Button, PageHeading, Surface } from "@/components/ui";
@@ -12,6 +11,7 @@ import { formatPrice, type Hotel } from "@/lib/data";
 import { AdminPagination } from "@/components/admin/admin-pagination";
 import { BookingsSkeleton } from "@/components/skeletons/bookings-skeleton";
 import { BookingPolicyCard, cancellationDeadline, formatPolicyDeadline } from "@/components/booking-policy-card";
+import { loadRazorpayCheckout, type RazorpayCheckoutResult } from "@/lib/razorpay";
 
 type BookingGroup = "upcoming" | "completed" | "cancelled";
 
@@ -306,15 +306,11 @@ function BookingCard({
   const [editMessage, setEditMessage] = useState("");
   const [successInfo, setSuccessInfo] = useState<{ message: string; billNumber?: string } | null>(null);
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
-  const [paymentMethod, setPaymentMethod] = useState<"UPI" | "CARD" | "NETBANKING">("UPI");
   const [paymentProcessing, setPaymentProcessing] = useState(false);
   const [refundProcessing, setRefundProcessing] = useState(false);
   const [availabilityPreview, setAvailabilityPreview] = useState<{ state: "checking" | "available" | "unavailable" | "error"; message: string } | null>(null);
   const [editForm, setEditForm] = useState({ checkInDate: dateOnly(booking.check_in_date), checkOutDate: dateOnly(booking.check_out_date), roomCount: booking.room_count, guestsCount: booking.guests_count, specialRequests: booking.special_requests || "" });
   const [cancelBusy, setCancelBusy] = useState(false);
-  const [guestCardDigits, setGuestCardDigits] = useState({ number: "", expiry: "", cvv: "", name: "" });
-  const [guestBankDetails, setGuestBankDetails] = useState({ bankName: "HDFC Bank", accountNumber: "", utr: "" });
-  const [guestUpiRef, setGuestUpiRef] = useState("");
   const [existingReview, setExistingReview] = useState<import("@/lib/api-client").PublicReview | null>(null);
   const [reviewLoaded, setReviewLoaded] = useState(false);
   const [reviewRating, setReviewRating] = useState(5);
@@ -473,26 +469,56 @@ function BookingCard({
     setPaymentProcessing(true);
     setEditMessage("");
     try {
-      let paymentMethodLabel = "Instant Payment";
-      if (paymentMethod === "UPI") {
-        const ref = guestUpiRef ? ` (Ref: ${guestUpiRef})` : "";
-        paymentMethodLabel = `UPI Payment${ref}`;
-      } else if (paymentMethod === "CARD") {
-        const last4 = guestCardDigits.number.replace(/\D/g, "").slice(-4) || "4242";
-        paymentMethodLabel = `Card ending in ${last4}`;
-      } else if (paymentMethod === "NETBANKING") {
-        const utr = guestBankDetails.utr ? ` (UTR: ${guestBankDetails.utr})` : "";
-        paymentMethodLabel = `Net Banking ${guestBankDetails.bankName}${utr}`;
-      }
-
-      const intentRes = await api.createPaymentIntent(booking.id, booking.booking_code, calculatedFinancials.diff, paymentMethodLabel, {
+      const intentRes = await api.createPaymentIntent(booking.id, booking.booking_code, calculatedFinancials.diff, "Razorpay Checkout", {
         checkInDate: editForm.checkInDate,
         checkOutDate: editForm.checkOutDate,
         roomCount: editForm.roomCount,
       });
+      let providerProof: { razorpayOrderId?: string; razorpayPaymentId?: string; razorpaySignature?: string } = {};
+      if (intentRes.demoMode) {
+        // The local demo mode intentionally skips the live payment provider.
+      } else {
+        if (!intentRes.razorpayOrderId || !intentRes.razorpayKeyId) {
+          throw new Error("Razorpay is not configured for live payments. Please contact the hotel or try again later.");
+        }
+        await loadRazorpayCheckout();
+        if (!window.Razorpay) throw new Error("Razorpay Checkout is unavailable. Please try again.");
+        const checkoutResult = await new Promise<RazorpayCheckoutResult>((resolve, reject) => {
+          const checkout = new window.Razorpay!({
+            key: intentRes.razorpayKeyId,
+            order_id: intentRes.razorpayOrderId,
+            amount: Math.round(Number(intentRes.amount) * 100),
+            currency: intentRes.currency || "INR",
+            name: "StayEase",
+            description: `Reservation update ${booking.booking_code}`,
+            prefill: {
+              name: `${booking.guest_first_name || ""} ${booking.guest_last_name || ""}`.trim(),
+              email: booking.guest_email || "",
+              contact: booking.guest_phone || "",
+            },
+            notes: { booking_code: booking.booking_code, purpose: "reservation_update" },
+            handler: resolve,
+            modal: { ondismiss: () => reject(new Error("Payment was cancelled. Your reservation was not updated.")) },
+            theme: { color: "#3395ff" },
+          });
+          checkout.open();
+        });
+        if (checkoutResult.razorpay_order_id !== intentRes.razorpayOrderId) {
+          throw new Error("Razorpay returned a different order. Please retry the payment.");
+        }
+        if (!checkoutResult.razorpay_payment_id || !checkoutResult.razorpay_signature) {
+          throw new Error("Razorpay did not return payment verification details. Please contact support before retrying.");
+        }
+        providerProof = {
+          razorpayOrderId: checkoutResult.razorpay_order_id,
+          razorpayPaymentId: checkoutResult.razorpay_payment_id,
+          razorpaySignature: checkoutResult.razorpay_signature,
+        };
+      }
       const confirmRes = await api.confirmPaymentIntent({
         paymentId: intentRes.paymentId,
-        paymentMethod: paymentMethodLabel,
+        paymentMethod: "Razorpay Checkout",
+        ...providerProof,
         hotelName: booking.hotel_name,
         roomTypeName: booking.room_type_name,
         guestName: `${booking.guest_first_name || ""} ${booking.guest_last_name || ""}`.trim() || "Guest",
@@ -824,6 +850,8 @@ function BookingCard({
                   <button
                     type="button"
                     onClick={() => setPaymentModalOpen(false)}
+                    disabled={paymentProcessing}
+                    aria-label="Close payment dialog"
                     className="text-xs text-muted hover:text-charcoal"
                   >
                     ✕
@@ -845,159 +873,18 @@ function BookingCard({
                   </div>
                 </div>
 
-                {/* Payment Method Selector */}
-                <div className="mt-4">
-                  <label className="text-[10px] font-semibold text-muted block mb-2">Select Payment Method</label>
-                  <div className="grid grid-cols-3 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setPaymentMethod("UPI")}
-                      className={`rounded border p-2 text-center text-[10px] font-medium transition-colors ${paymentMethod === "UPI" ? "border-forest bg-mint font-semibold text-forest" : "border-line bg-white text-muted hover:bg-mist"}`}
-                    >
-                      Instant UPI QR
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPaymentMethod("CARD")}
-                      className={`rounded border p-2 text-center text-[10px] font-medium transition-colors ${paymentMethod === "CARD" ? "border-forest bg-mint font-semibold text-forest" : "border-line bg-white text-muted hover:bg-mist"}`}
-                    >
-                      Card
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPaymentMethod("NETBANKING")}
-                      className={`rounded border p-2 text-center text-[10px] font-medium transition-colors ${paymentMethod === "NETBANKING" ? "border-forest bg-mint font-semibold text-forest" : "border-line bg-white text-muted hover:bg-mist"}`}
-                    >
-                      Net Banking
-                    </button>
+                <div className="mt-4 rounded-lg border border-[#cfe1f6] bg-[#f2f8ff] p-4">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-[#193b68]">
+                    <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-white text-[#3395ff] shadow-sm">R</span>
+                    Continue with Razorpay Checkout
+                  </div>
+                  <p className="mt-2 text-[10px] leading-relaxed text-slate-600">
+                    Choose UPI, card, net banking, or wallet in Razorpay&apos;s hosted payment window. StayEase never asks for your card number, CVV, or banking password here.
+                  </p>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {["UPI", "Cards", "Netbanking", "Wallets"].map((method) => <span key={method} className="rounded-md border border-[#d8e7f5] bg-white px-2.5 py-1 text-[9px] font-semibold text-[#345879]">{method}</span>)}
                   </div>
                 </div>
-
-                {paymentMethod === "UPI" && (
-                  <div className="mt-4 flex flex-col items-center rounded border border-line bg-[#fdfbf7] p-4 text-center">
-                    <p className="text-[10px] text-muted mb-2">Scan with GPay, PhonePe, Paytm or any UPI App</p>
-                    <QRCodeSVG
-                      value={`upi://pay?pa=stayease@okhdfcbank&pn=StayEase+Hotels&am=${calculatedFinancials.diff}&cu=INR&tn=Room+Upgrade+${encodeURIComponent(booking.booking_code)}`}
-                      size={130}
-                      level="M"
-                      className="rounded border border-line bg-white p-2 shadow-xs"
-                    />
-                    <p className="mt-2 text-[9px] font-mono text-muted">stayease@okhdfcbank</p>
-                    <div className="w-full mt-3 text-left">
-                      <label className="text-[10px] font-semibold text-charcoal block mb-1">
-                        UPI Transaction / UTR Ref (optional)
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="12-digit UTR (e.g. 438291028371)"
-                        value={guestUpiRef}
-                        onChange={(e) => setGuestUpiRef(e.target.value.trim())}
-                        className="h-8 w-full rounded border border-line px-2 text-xs font-mono"
-                      />
-                    </div>
-                  </div>
-                )}
-
-                {paymentMethod === "CARD" && (
-                  <div className="mt-4 space-y-2 rounded border border-line bg-white p-3">
-                    <p className="text-[10px] font-semibold text-charcoal">Enter Card Details</p>
-                    <div>
-                      <label className="text-[10px] font-semibold text-muted block mb-1">Card Number (16 digits)</label>
-                      <input
-                        type="text"
-                        placeholder="4532 0000 0000 8892"
-                        maxLength={19}
-                        value={guestCardDigits.number}
-                        onChange={(e) => {
-                          const raw = e.target.value.replace(/\D/g, "").slice(0, 16);
-                          const fmt = raw.match(/.{1,4}/g)?.join(" ") || raw;
-                          setGuestCardDigits((prev) => ({ ...prev, number: fmt }));
-                        }}
-                        className="h-8 w-full rounded border border-line bg-white px-2 text-xs font-mono"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[10px] font-semibold text-muted block mb-1">Cardholder Name</label>
-                      <input
-                        type="text"
-                        placeholder="Name on Card"
-                        value={guestCardDigits.name}
-                        onChange={(e) => setGuestCardDigits((prev) => ({ ...prev, name: e.target.value }))}
-                        className="h-8 w-full rounded border border-line bg-white px-2 text-xs"
-                      />
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <div>
-                        <label className="text-[10px] font-semibold text-muted block mb-1">Expiry (MM/YY)</label>
-                        <input
-                          type="text"
-                          placeholder="12/28"
-                          maxLength={5}
-                          value={guestCardDigits.expiry}
-                          onChange={(e) => {
-                            let val = e.target.value.replace(/\D/g, "").slice(0, 4);
-                            if (val.length >= 3) val = val.slice(0, 2) + "/" + val.slice(2);
-                            setGuestCardDigits((prev) => ({ ...prev, expiry: val }));
-                          }}
-                          className="h-8 w-full rounded border border-line bg-white px-2 text-xs font-mono"
-                        />
-                      </div>
-                      <div>
-                        <label className="text-[10px] font-semibold text-muted block mb-1">CVV</label>
-                        <input
-                          type="password"
-                          placeholder="•••"
-                          maxLength={4}
-                          value={guestCardDigits.cvv}
-                          onChange={(e) => setGuestCardDigits((prev) => ({ ...prev, cvv: e.target.value.replace(/\D/g, "").slice(0, 4) }))}
-                          className="h-8 w-full rounded border border-line bg-white px-2 text-xs font-mono"
-                        />
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {paymentMethod === "NETBANKING" && (
-                  <div className="mt-4 space-y-2 rounded border border-line bg-white p-3">
-                    <p className="text-[10px] font-semibold text-charcoal mb-1">Net Banking Settlement Details</p>
-                    <div>
-                      <label className="text-[10px] font-semibold text-muted block mb-1">Bank Name</label>
-                      <select
-                        value={guestBankDetails.bankName}
-                        onChange={(e) => setGuestBankDetails((prev) => ({ ...prev, bankName: e.target.value }))}
-                        className="h-8 w-full rounded border border-line bg-white px-2 text-xs"
-                      >
-                        <option value="HDFC Bank">HDFC Bank</option>
-                        <option value="ICICI Bank">ICICI Bank</option>
-                        <option value="State Bank of India">State Bank of India</option>
-                        <option value="Axis Bank">Axis Bank</option>
-                        <option value="Kotak Mahindra Bank">Kotak Mahindra Bank</option>
-                        <option value="Other Bank">Other Bank</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="text-[10px] font-semibold text-muted block mb-1">Account Digits</label>
-                      <input
-                        type="text"
-                        placeholder="Enter account digits"
-                        maxLength={18}
-                        value={guestBankDetails.accountNumber}
-                        onChange={(e) => setGuestBankDetails((prev) => ({ ...prev, accountNumber: e.target.value.replace(/\D/g, "") }))}
-                        className="h-8 w-full rounded border border-line bg-white px-2 text-xs font-mono"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[10px] font-semibold text-muted block mb-1">Transfer UTR Reference</label>
-                      <input
-                        type="text"
-                        placeholder="e.g. UTR202611239842"
-                        value={guestBankDetails.utr}
-                        onChange={(e) => setGuestBankDetails((prev) => ({ ...prev, utr: e.target.value.trim().toUpperCase() }))}
-                        className="h-8 w-full rounded border border-line bg-white px-2 text-xs font-mono"
-                      />
-                    </div>
-                  </div>
-                )}
 
                 <div className="mt-5 flex gap-2">
                   <button
@@ -1014,7 +901,7 @@ function BookingCard({
                     disabled={paymentProcessing}
                     className="flex-1 rounded bg-forest py-2 text-xs font-semibold text-white shadow-sm hover:bg-[#344d40] disabled:opacity-50"
                   >
-                    {paymentProcessing ? "Processing & Generating Bill…" : `Pay ₹${calculatedFinancials.diff.toLocaleString("en-IN")}`}
+                    {paymentProcessing ? "Opening Razorpay Checkout…" : `Pay ₹${calculatedFinancials.diff.toLocaleString("en-IN")} with Razorpay`}
                   </button>
                 </div>
               </div>

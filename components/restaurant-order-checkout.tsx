@@ -9,6 +9,7 @@ import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { Button, Surface } from "@/components/ui";
 import { api, type DiningOrder, type DiningReservation, type Restaurant } from "@/lib/api-client";
+import { loadRazorpayCheckout, type RazorpayCheckoutResult } from "@/lib/razorpay";
 
 const publishableKey = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY?.trim() || "";
 const stripePromise = publishableKey ? loadStripe(publishableKey) : null;
@@ -72,6 +73,10 @@ export function RestaurantOrderCheckout({ orderId }: { orderId: string }) {
   const [restaurant, setRestaurant] = useState<Restaurant | null>(null);
   const [paymentId, setPaymentId] = useState("");
   const [clientSecret, setClientSecret] = useState("");
+  const [paymentProvider, setPaymentProvider] = useState("");
+  const [paymentAmount, setPaymentAmount] = useState(0);
+  const [razorpayOrderId, setRazorpayOrderId] = useState("");
+  const [razorpayKeyId, setRazorpayKeyId] = useState("");
   const [demoMode, setDemoMode] = useState(false);
   const paymentMethod = "Online payment";
   const [loading, setLoading] = useState(true);
@@ -91,15 +96,18 @@ export function RestaurantOrderCheckout({ orderId }: { orderId: string }) {
         setOrder(diningOrder);
         setReservation(reservationRecord);
         setRestaurant(restaurantRecord);
-        if (!publishableKey && process.env.NEXT_PUBLIC_PAYMENT_MODE !== "demo") {
-          setError("Stripe checkout is not configured. Set NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY before accepting live restaurant payments.");
-          return;
-        }
         const intent = await api.createRestaurantOrderPaymentIntent(orderId, paymentMethod);
         if (!active) return;
         setPaymentId(intent.paymentId);
         setClientSecret(intent.clientSecret);
+        setPaymentAmount(Number(intent.amount));
         setDemoMode(intent.demoMode);
+        setPaymentProvider(intent.provider || (intent.demoMode ? "DEMO" : ""));
+        setRazorpayOrderId(intent.razorpayOrderId || "");
+        setRazorpayKeyId(intent.razorpayKeyId || "");
+        if (!intent.demoMode && intent.provider === "STRIPE" && !publishableKey) {
+          setError("Stripe checkout is not configured. Set NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY before accepting Stripe payments.");
+        }
       } catch (cause) {
         if (active) setError(cause instanceof Error ? cause.message : "Could not prepare restaurant checkout.");
       } finally {
@@ -119,6 +127,50 @@ export function RestaurantOrderCheckout({ orderId }: { orderId: string }) {
       router.push(result.receiptUrl || `/restaurants/reservations/${encodeURIComponent(order?.reservation_id || "")}`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not confirm the demo payment.");
+      setProcessing(false);
+    }
+  }
+
+  async function payWithRazorpay() {
+    if (!order || !paymentId || !razorpayOrderId || !razorpayKeyId || paymentAmount <= 0) return;
+    setProcessing(true);
+    setError("");
+    try {
+      await loadRazorpayCheckout();
+      if (!window.Razorpay) throw new Error("Razorpay Checkout is unavailable. Please try again.");
+      const proof = await new Promise<RazorpayCheckoutResult>((resolve, reject) => {
+        const checkout = new window.Razorpay!({
+          key: razorpayKeyId,
+          order_id: razorpayOrderId,
+          amount: Math.round(paymentAmount * 100),
+          currency: "INR",
+          name: "StayEase",
+          description: `Restaurant order ${order.order_code}`,
+          prefill: {
+            name: reservation?.guest_name || "",
+            email: reservation?.guest_email || "",
+            contact: reservation?.guest_phone || "",
+          },
+          notes: { order_code: order.order_code, purpose: "restaurant_order" },
+          handler: resolve,
+          modal: { ondismiss: () => reject(new Error("Payment was cancelled. Your order is still unpaid.")) },
+          theme: { color: "#3395ff" },
+        });
+        checkout.open();
+      });
+      if (proof.razorpay_order_id !== razorpayOrderId || !proof.razorpay_payment_id || !proof.razorpay_signature) {
+        throw new Error("Razorpay returned incomplete payment verification details. Please contact support before retrying.");
+      }
+      const confirmed = await api.confirmRestaurantOrderPayment({
+        paymentId,
+        paymentMethod: "Razorpay Checkout",
+        razorpayOrderId: proof.razorpay_order_id,
+        razorpayPaymentId: proof.razorpay_payment_id,
+        razorpaySignature: proof.razorpay_signature,
+      });
+      router.push(confirmed.receiptUrl || `/restaurants/reservations/${encodeURIComponent(order.reservation_id)}?paid=${encodeURIComponent(order.order_code)}`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Restaurant payment could not be completed. Please retry.");
       setProcessing(false);
     }
   }
@@ -152,7 +204,18 @@ export function RestaurantOrderCheckout({ orderId }: { orderId: string }) {
                 <strong>Local demo payment:</strong> this confirms an order for testing only. No card is charged and no money is transferred.
                 <Button type="button" className="mt-3 w-full" loading={processing} onClick={() => void confirmDemoPayment()}>Complete demo payment</Button>
               </div>
-            ) : stripeOptions && stripePromise && clientSecret && paymentId ? (
+            ) : paymentProvider === "RAZORPAY" && razorpayOrderId && razorpayKeyId && paymentId ? (
+              <div className="mt-5">
+                <div className="rounded-xl border border-[#cfe1f6] bg-[#f2f8ff] p-4 text-[10px] text-slate-700">
+                  <p className="font-semibold text-[#193b68]">Pay securely with Razorpay</p>
+                  <p className="mt-1">Choose UPI, card, net banking, or wallet in Razorpay&apos;s hosted checkout. StayEase does not collect card or banking credentials.</p>
+                </div>
+                {error && <p role="alert" className="mt-3 rounded-lg bg-blush p-3 text-xs text-red-800">{error}</p>}
+                <Button type="button" className="mt-4 w-full" loading={processing} onClick={() => void payWithRazorpay()}>
+                  {processing ? "Opening Razorpay Checkout…" : `Pay ₹${paymentAmount.toLocaleString("en-IN")} with Razorpay`}
+                </Button>
+              </div>
+            ) : paymentProvider === "STRIPE" && stripeOptions && stripePromise && clientSecret && paymentId ? (
               <div className="mt-5">
                 {error && <p role="alert" className="mb-3 rounded-lg bg-blush p-3 text-xs text-red-800">{error}</p>}
                 <Elements stripe={stripePromise} options={stripeOptions}>

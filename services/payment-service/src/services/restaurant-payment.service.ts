@@ -8,7 +8,7 @@ import {
   ServiceUnavailableException,
 } from "@nestjs/common";
 import axios from "axios";
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { env } from "../config/env.js";
 import { PaymentRepository } from "../repository/payment.repository.js";
 import { StripeService } from "./stripe.service.js";
@@ -101,9 +101,34 @@ export class RestaurantPaymentService {
     if (existing?.status === "SUCCESS") throw new ConflictException("Restaurant order has already been paid");
 
     const demoMode = env.PAYMENT_MODE === "demo";
+    const razorpayMode = env.PAYMENT_PROVIDER === "razorpay";
+    let razorpayOrder: any;
+    if (razorpayMode && !demoMode) {
+      if (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET) {
+        throw new ServiceUnavailableException("Razorpay is not configured. Set RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET.");
+      }
+      try {
+        const response = await axios.post("https://api.razorpay.com/v1/orders", {
+          amount: Math.round(amount * 100),
+          currency: "INR",
+          receipt: `FO-${order.order_code}`.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40),
+          notes: {
+            restaurantOrderId: order.id,
+            orderCode: order.order_code,
+            userId: order.user_id || userId,
+            paymentPurpose: "RESTAURANT_ORDER",
+          },
+        }, { auth: { username: env.RAZORPAY_KEY_ID, password: env.RAZORPAY_KEY_SECRET }, timeout: 15000 });
+        razorpayOrder = response.data;
+      } catch {
+        throw new ServiceUnavailableException("Could not create a Razorpay order for this restaurant payment");
+      }
+    }
     const intent = demoMode
       ? { id: `demo_pi_${randomUUID()}`, client_secret: `demo_secret_${randomUUID()}` }
-      : await this.stripe.createPaymentIntent({
+      : razorpayMode
+        ? { id: razorpayOrder.id, client_secret: "razorpay" }
+        : await this.stripe.createPaymentIntent({
           amount,
           currency: "inr",
           metadata: {
@@ -114,7 +139,7 @@ export class RestaurantPaymentService {
           },
         });
     if (!intent.client_secret) throw new ServiceUnavailableException("Payment provider did not return a client secret");
-    const provider = demoMode ? "DEMO" : "STRIPE";
+    const provider = demoMode ? "DEMO" : razorpayMode ? "RAZORPAY" : "STRIPE";
     const payment = existing
       ? await this.repo.restaurantPayment.update({
           where: { id: existing.id },
@@ -124,7 +149,7 @@ export class RestaurantPaymentService {
             provider,
             status: "PENDING",
             paymentMethod: paymentMethod || null,
-            metadata: { paymentMode: demoMode ? "DEMO" : "STRIPE" },
+            metadata: { paymentMode: demoMode ? "DEMO" : provider },
           },
         })
       : await this.repo.restaurantPayment.create({
@@ -138,7 +163,7 @@ export class RestaurantPaymentService {
             stripeIntentId: intent.id,
             paymentMethod: paymentMethod || null,
             status: "PENDING",
-            metadata: { paymentMode: demoMode ? "DEMO" : "STRIPE" },
+            metadata: { paymentMode: demoMode ? "DEMO" : provider },
           },
         });
     return {
@@ -149,6 +174,8 @@ export class RestaurantPaymentService {
       currency: payment.currency,
       orderCode: payment.orderCode,
       demoMode,
+      provider,
+      ...(razorpayMode && !demoMode ? { razorpayOrderId: razorpayOrder.id, razorpayKeyId: env.RAZORPAY_KEY_ID } : {}),
     };
   }
 
@@ -159,6 +186,7 @@ export class RestaurantPaymentService {
     userId: string,
     role: string,
     authorization: string,
+    razorpayProof: { orderId?: string; paymentId?: string; signature?: string } = {},
   ) {
     if (paymentId && !UUID_PATTERN.test(paymentId)) throw new BadRequestException("Invalid restaurant payment ID");
     let payment = paymentId
@@ -181,12 +209,55 @@ export class RestaurantPaymentService {
     }
 
     const demoMode = env.PAYMENT_MODE === "demo";
+    let providerTransactionId: string | undefined;
     if (demoMode) {
       if (payment.provider !== "DEMO" || !payment.stripeIntentId.startsWith("demo_pi_")) {
         throw new ConflictException("This payment was not created in local demo mode");
       }
-    } else {
-      if (payment.provider === "DEMO") throw new ConflictException("A demo payment cannot be confirmed in Stripe mode");
+    } else if (payment.provider === "RAZORPAY") {
+      const orderId = razorpayProof.orderId;
+      const razorpayPaymentId = razorpayProof.paymentId;
+      const signature = razorpayProof.signature;
+      if (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET ||
+          !orderId || orderId !== payment.stripeIntentId || !/^order_[A-Za-z0-9]+$/.test(orderId) ||
+          !razorpayPaymentId || !/^pay_[A-Za-z0-9]+$/.test(razorpayPaymentId) ||
+          !signature || !/^[a-f0-9]{64}$/i.test(signature)) {
+        throw new ConflictException("Razorpay verification details are incomplete");
+      }
+      const expected = createHmac("sha256", env.RAZORPAY_KEY_SECRET)
+        .update(`${orderId}|${razorpayPaymentId}`).digest();
+      const supplied = Buffer.from(signature, "hex");
+      if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
+        throw new ConflictException("Razorpay payment signature is invalid");
+      }
+      try {
+        const auth = { username: env.RAZORPAY_KEY_ID, password: env.RAZORPAY_KEY_SECRET };
+        const orderResponse = await axios.get(`https://api.razorpay.com/v1/orders/${encodeURIComponent(orderId)}`, { auth, timeout: 15000 });
+        const providerOrder = orderResponse.data;
+        if (providerOrder.id !== orderId || providerOrder.amount !== Math.round(Number(payment.amount) * 100) || providerOrder.currency !== "INR") {
+          throw new ConflictException("Razorpay order does not match the restaurant order total");
+        }
+        let paymentResponse = await axios.get(`https://api.razorpay.com/v1/payments/${encodeURIComponent(razorpayPaymentId)}`, { auth, timeout: 15000 });
+        let verified = paymentResponse.data;
+        if (verified.status === "authorized") {
+          paymentResponse = await axios.post(
+            `https://api.razorpay.com/v1/payments/${encodeURIComponent(razorpayPaymentId)}/capture`,
+            { amount: Math.round(Number(payment.amount) * 100), currency: "INR" },
+            { auth, timeout: 15000 },
+          );
+          verified = paymentResponse.data;
+        }
+        if (verified.id !== razorpayPaymentId || verified.order_id !== orderId || verified.status !== "captured" ||
+            verified.amount !== Math.round(Number(payment.amount) * 100) || verified.currency !== "INR") {
+          throw new ConflictException("Razorpay payment is not captured for the expected amount");
+        }
+        paymentMethod = typeof verified.method === "string" ? verified.method.toUpperCase() : "RAZORPAY";
+        providerTransactionId = razorpayPaymentId;
+      } catch (error) {
+        if (error instanceof ConflictException) throw error;
+        throw new ServiceUnavailableException("Could not verify payment with Razorpay");
+      }
+    } else if (payment.provider === "STRIPE") {
       let intent;
       try {
         intent = await this.stripe.retrievePaymentIntent(payment.stripeIntentId);
@@ -200,7 +271,10 @@ export class RestaurantPaymentService {
       ) {
         throw new ConflictException("Payment has not been completed by the payment provider");
       }
+      providerTransactionId = intent.id;
 
+    } else {
+      throw new ConflictException("Payment provider does not match the configured restaurant checkout");
     }
 
     const order = await this.getOrder(payment.orderId, authorization);
@@ -239,10 +313,11 @@ export class RestaurantPaymentService {
         metadata: {
           ...((payment.metadata as Record<string, unknown> | null) || {}),
           billNumber,
-          transactionId: `${demoMode ? "DEMO" : "TXN"}-${Date.now().toString(36).toUpperCase()}`,
+          transactionId: providerTransactionId || `${demoMode ? "DEMO" : "TXN"}-${Date.now().toString(36).toUpperCase()}`,
+          ...(providerTransactionId ? { providerPaymentId: providerTransactionId } : {}),
           orderCode: payment.orderCode,
           restaurantOrderId: payment.orderId,
-          paymentMode: demoMode ? "DEMO" : "STRIPE",
+          paymentMode: demoMode ? "DEMO" : payment.provider,
         },
       },
     });

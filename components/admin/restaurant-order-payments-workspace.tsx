@@ -172,6 +172,8 @@ export function RestaurantOrderPaymentsWorkspace() {
                 <div className="mt-3 flex flex-wrap items-end justify-between gap-3 border-t border-line pt-3">
                   <div className="space-y-1 text-[10px] text-muted">
                     <p>Payment {payment.paymentMethod || payment.provider || "—"} · {formatDateTime(payment.paidAt || payment.createdAt)}</p>
+                    {payment.metadata?.billNumber && <p className="font-semibold text-ink">Bill {payment.metadata.billNumber}</p>}
+                    {payment.metadata?.transactionId && <p>Transaction reference {payment.metadata.transactionId}</p>}
                     {payment.receiptUrl && (
                       <a className="font-semibold text-forest underline" href={payment.receiptUrl} target="_blank" rel="noreferrer">View receipt</a>
                     )}

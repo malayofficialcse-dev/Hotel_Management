@@ -100,7 +100,14 @@ export class PaymentController {
 
   @Post("restaurant-orders/confirm")
   confirmRestaurantOrderPayment(
-    @Body() body: { paymentId?: string; stripeIntentId?: string; paymentMethod?: string },
+    @Body() body: {
+      paymentId?: string;
+      stripeIntentId?: string;
+      paymentMethod?: string;
+      razorpayOrderId?: string;
+      razorpayPaymentId?: string;
+      razorpaySignature?: string;
+    },
     @Req() request: AuthenticatedRequest,
   ) {
     const { userId, role, authorization } = this.getAuthContext(request);
@@ -111,6 +118,11 @@ export class PaymentController {
       userId,
       role,
       authorization,
+      {
+        orderId: body.razorpayOrderId,
+        paymentId: body.razorpayPaymentId,
+        signature: body.razorpaySignature,
+      },
     );
   }
 

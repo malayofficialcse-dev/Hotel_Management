@@ -1607,12 +1607,21 @@ export const api = {
     );
   },
   createRestaurantOrderPaymentIntent(orderId: string, paymentMethod?: string) {
-    return paymentRequest<{ success: boolean; clientSecret: string; paymentId: string; amount: number; currency: string; orderCode: string; demoMode: boolean }>(
+    return paymentRequest<{
+      success: boolean; clientSecret: string; paymentId: string; amount: number; currency: string; orderCode: string; demoMode: boolean;
+      provider: string; razorpayOrderId?: string; razorpayKeyId?: string;
+    }>(
       "/payments/restaurant-orders/intent",
       { method: "POST", body: JSON.stringify({ orderId, paymentMethod }) },
     );
   },
-  confirmRestaurantOrderPayment(data: { paymentId: string; paymentMethod?: string }) {
+  confirmRestaurantOrderPayment(data: {
+    paymentId: string;
+    paymentMethod?: string;
+    razorpayOrderId?: string;
+    razorpayPaymentId?: string;
+    razorpaySignature?: string;
+  }) {
     return paymentRequest<{ success: boolean; message: string; payment: any; billNumber?: string; receiptUrl?: string; demoMode?: boolean }>(
       "/payments/restaurant-orders/confirm",
       { method: "POST", body: JSON.stringify(data) },
@@ -1709,6 +1718,7 @@ export interface RestaurantOrderPaymentRecord {
   provider: string;
   paymentMethod?: string | null;
   receiptUrl?: string | null;
+  metadata?: { billNumber?: string; transactionId?: string; [key: string]: unknown } | null;
   createdAt: string;
   paidAt?: string | null;
   hotelId?: string;

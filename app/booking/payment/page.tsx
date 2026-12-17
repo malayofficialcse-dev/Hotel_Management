@@ -16,6 +16,7 @@ import { getEffectivePermissions } from "@/lib/rbac";
 import { RestaurantOrderCheckout } from "@/components/restaurant-order-checkout";
 import { BookingPolicyCard } from "@/components/booking-policy-card";
 import { formatPrice } from "@/lib/data";
+import { loadRazorpayCheckout, type RazorpayCheckoutResult } from "@/lib/razorpay";
 
 const paymentMethods = [
   { id: "Credit / Debit card", label: "Credit / Debit Card", icon: "credit-card" as const },
@@ -35,27 +36,6 @@ const popularBanks = [
 ];
 
 const isDemoPaymentMode = process.env.NEXT_PUBLIC_PAYMENT_MODE === "demo";
-
-type RazorpayResult = { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string };
-type RazorpayOptions = {
-  key: string; order_id: string; amount: number; currency: string; name: string; description: string;
-  prefill: { name: string; email: string; contact: string };
-  handler: (result: RazorpayResult) => void;
-  modal: { ondismiss: () => void };
-  theme: { color: string };
-};
-declare global { interface Window { Razorpay?: new (options: RazorpayOptions) => { open: () => void }; } }
-
-function loadRazorpay(): Promise<void> {
-  if (window.Razorpay) return Promise.resolve();
-  return new Promise((resolve, reject) => {
-    const script = document.createElement("script");
-    script.src = "https://checkout.razorpay.com/v1/checkout.js";
-    script.onload = () => window.Razorpay ? resolve() : reject(new Error("Razorpay checkout could not be initialized."));
-    script.onerror = () => reject(new Error("Could not load Razorpay checkout."));
-    document.body.appendChild(script);
-  });
-}
 
 function RazorpayBrand({ compact = false }: { compact?: boolean }) {
   return (
@@ -264,9 +244,9 @@ export default function PaymentPage() {
 
       let providerProof: Record<string, string> = {};
       if (intent.razorpayOrderId && intent.razorpayKeyId) {
-        await loadRazorpay();
+        await loadRazorpayCheckout();
         if (!window.Razorpay) throw new Error("Razorpay checkout is unavailable.");
-        const checkoutResult = await new Promise<RazorpayResult>((resolve, reject) => {
+        const checkoutResult = await new Promise<RazorpayCheckoutResult>((resolve, reject) => {
           const checkout = new window.Razorpay!({
             key: intent.razorpayKeyId,
             order_id: intent.razorpayOrderId,
