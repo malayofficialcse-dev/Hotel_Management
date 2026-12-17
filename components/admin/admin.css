@@ -6,6 +6,12 @@
   --admin-mint: #e8f4ef;
   --admin-line: #e7ece9;
   --admin-workspace: #f7f9f8;
+  --admin-control-bg: #fff;
+  --admin-control-muted-bg: #f9fafb;
+  --admin-control-border: #e5ebe7;
+  --admin-control-text: #374151;
+  --admin-disabled-text: #9ca3af;
+  --admin-selected-bg: #2d5a43;
   min-height: 100vh;
   display: flex;
   background: var(--admin-workspace);

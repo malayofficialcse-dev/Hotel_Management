@@ -83,6 +83,12 @@ html[data-theme="dark"] .admin-root {
   --admin-line: #34443d;
   --admin-workspace: #111916;
   --admin-toolbar-bg: #202c26;
+  --admin-control-bg: #202c26;
+  --admin-control-muted-bg: #111916;
+  --admin-control-border: #42564c;
+  --admin-control-text: #d4e2da;
+  --admin-disabled-text: #71847a;
+  --admin-selected-bg: #2c725d;
 }
 
 /* Keep the reservations workspace readable when the global dark theme is on.
@@ -146,7 +152,7 @@ html[data-theme="dark"] .admin-root .admin-reservations-page .admin-primary-butt
 html[data-theme="dark"] .admin-root {
   --admin-surface: #1b2621;
   --admin-surface-raised: #202c26;
-  --admin-control-bg: #111916;
+  --admin-control-bg: #202c26;
   --admin-text: #e5eee9;
   --admin-subtle-text: #a8b8b0;
 }

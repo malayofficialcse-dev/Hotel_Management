@@ -56,10 +56,10 @@ export function AdminPagination({
         justifyContent: "space-between",
         padding: "10px 16px",
         minHeight: "48px",
-        borderTop: "1px solid #E5EBE7",
-        backgroundColor: "#FFFFFF",
+        borderTop: "1px solid var(--admin-control-border, #E5EBE7)",
+        backgroundColor: "var(--admin-control-bg, #FFFFFF)",
         fontSize: "12px",
-        color: "#617169",
+        color: "var(--admin-muted, #617169)",
         flexWrap: "wrap",
         gap: "12px",
       }}
@@ -67,14 +67,14 @@ export function AdminPagination({
       {/* Left: Data count */}
       <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
         <span>
-          Showing <strong style={{ color: "#111827" }}>{startItem}–{endItem}</strong> of{" "}
-          <strong style={{ color: "#111827" }}>{totalItems}</strong> {itemLabel}
+          Showing <strong style={{ color: "var(--admin-ink, #111827)" }}>{startItem}–{endItem}</strong> of{" "}
+          <strong style={{ color: "var(--admin-ink, #111827)" }}>{totalItems}</strong> {itemLabel}
           {selectedCount > 0 && ` (${selectedCount} selected)`}
         </span>
 
         {onPageSizeChange && (
           <div style={{ display: "inline-flex", alignItems: "center", gap: "6px", marginLeft: "8px" }}>
-            <span style={{ color: "#8a968f", fontSize: "11px" }}>Per page:</span>
+            <span style={{ color: "var(--admin-muted, #8a968f)", fontSize: "11px" }}>Per page:</span>
             <select
               value={pageSize}
               onChange={(e) => onPageSizeChange(Number(e.target.value))}
@@ -82,9 +82,9 @@ export function AdminPagination({
                 fontSize: "11px",
                 padding: "2px 6px",
                 borderRadius: "4px",
-                border: "1px solid #D1D5DB",
-                backgroundColor: "#F9FAFB",
-                color: "#374151",
+                border: "1px solid var(--admin-control-border, #D1D5DB)",
+                backgroundColor: "var(--admin-control-muted-bg, #F9FAFB)",
+                color: "var(--admin-control-text, #374151)",
                 cursor: "pointer",
                 outline: "none",
               }}
@@ -102,9 +102,9 @@ export function AdminPagination({
 
       {/* Right: Page navigation */}
       <div style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
-        <span style={{ fontSize: "11px", color: "#6B7280", marginRight: "4px" }}>
-          Page <strong style={{ color: "#111827" }}>{safePage}</strong> of{" "}
-          <strong style={{ color: "#111827" }}>{totalPages}</strong>
+        <span style={{ fontSize: "11px", color: "var(--admin-muted, #6B7280)", marginRight: "4px" }}>
+          Page <strong style={{ color: "var(--admin-ink, #111827)" }}>{safePage}</strong> of{" "}
+          <strong style={{ color: "var(--admin-ink, #111827)" }}>{totalPages}</strong>
         </span>
 
         {/* First Page */}
@@ -119,9 +119,9 @@ export function AdminPagination({
             height: "26px",
             padding: "0 6px",
             borderRadius: "4px",
-            border: "1px solid #E5EBE7",
-            backgroundColor: "#FFFFFF",
-            color: safePage <= 1 ? "#D1D5DB" : "#374151",
+            border: "1px solid var(--admin-control-border, #E5EBE7)",
+            backgroundColor: "var(--admin-control-bg, #FFFFFF)",
+            color: safePage <= 1 ? "var(--admin-disabled-text, #D1D5DB)" : "var(--admin-control-text, #374151)",
             cursor: safePage <= 1 ? "not-allowed" : "pointer",
             fontSize: "11px",
             display: "inline-flex",
@@ -145,9 +145,9 @@ export function AdminPagination({
             height: "26px",
             padding: "0 6px",
             borderRadius: "4px",
-            border: "1px solid #E5EBE7",
-            backgroundColor: "#FFFFFF",
-            color: safePage <= 1 ? "#D1D5DB" : "#374151",
+            border: "1px solid var(--admin-control-border, #E5EBE7)",
+            backgroundColor: "var(--admin-control-bg, #FFFFFF)",
+            color: safePage <= 1 ? "var(--admin-disabled-text, #D1D5DB)" : "var(--admin-control-text, #374151)",
             cursor: safePage <= 1 ? "not-allowed" : "pointer",
             fontSize: "12px",
             display: "inline-flex",
@@ -168,7 +168,7 @@ export function AdminPagination({
                   minWidth: "20px",
                   textAlign: "center",
                   fontSize: "11px",
-                  color: "#9CA3AF",
+                  color: "var(--admin-disabled-text, #9CA3AF)",
                 }}
               >
                 …
@@ -188,9 +188,9 @@ export function AdminPagination({
                 height: "26px",
                 padding: "0 6px",
                 borderRadius: "4px",
-                border: isActive ? "1px solid #2D5A43" : "1px solid #E5EBE7",
-                backgroundColor: isActive ? "#2D5A43" : "#FFFFFF",
-                color: isActive ? "#FFFFFF" : "#374151",
+                border: isActive ? "1px solid var(--admin-selected-bg, #2D5A43)" : "1px solid var(--admin-control-border, #E5EBE7)",
+                backgroundColor: isActive ? "var(--admin-selected-bg, #2D5A43)" : "var(--admin-control-bg, #FFFFFF)",
+                color: isActive ? "#FFFFFF" : "var(--admin-control-text, #374151)",
                 cursor: isActive ? "default" : "pointer",
                 fontSize: "11px",
                 fontWeight: isActive ? 700 : 500,
@@ -217,9 +217,9 @@ export function AdminPagination({
             height: "26px",
             padding: "0 6px",
             borderRadius: "4px",
-            border: "1px solid #E5EBE7",
-            backgroundColor: "#FFFFFF",
-            color: safePage >= totalPages ? "#D1D5DB" : "#374151",
+            border: "1px solid var(--admin-control-border, #E5EBE7)",
+            backgroundColor: "var(--admin-control-bg, #FFFFFF)",
+            color: safePage >= totalPages ? "var(--admin-disabled-text, #D1D5DB)" : "var(--admin-control-text, #374151)",
             cursor: safePage >= totalPages ? "not-allowed" : "pointer",
             fontSize: "12px",
             display: "inline-flex",
@@ -242,9 +242,9 @@ export function AdminPagination({
             height: "26px",
             padding: "0 6px",
             borderRadius: "4px",
-            border: "1px solid #E5EBE7",
-            backgroundColor: "#FFFFFF",
-            color: safePage >= totalPages ? "#D1D5DB" : "#374151",
+            border: "1px solid var(--admin-control-border, #E5EBE7)",
+            backgroundColor: "var(--admin-control-bg, #FFFFFF)",
+            color: safePage >= totalPages ? "var(--admin-disabled-text, #D1D5DB)" : "var(--admin-control-text, #374151)",
             cursor: safePage >= totalPages ? "not-allowed" : "pointer",
             fontSize: "11px",
             display: "inline-flex",
