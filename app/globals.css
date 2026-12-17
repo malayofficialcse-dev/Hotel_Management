@@ -22,6 +22,119 @@
   --color-lilac: 240 234 254;
 }
 
+.payment-checkout-bg {
+  border-color: #dce8f4;
+  background-color: #f4f8fd;
+  background-image: radial-gradient(circle at 8% 0%, rgba(51, 149, 255, .14), transparent 34%), radial-gradient(circle at 92% 72%, rgba(28, 170, 126, .10), transparent 30%), linear-gradient(135deg, #f1f7ff 0%, #f8fbff 48%, #eff8f5 100%);
+}
+
+.payment-checkout-grid {
+  opacity: .3;
+  background-image: linear-gradient(rgba(30, 64, 110, .07) 1px, transparent 1px), linear-gradient(90deg, rgba(30, 64, 110, .07) 1px, transparent 1px);
+  background-size: 38px 38px;
+  mask-image: linear-gradient(to bottom, black, transparent 75%);
+}
+
+.payment-brand-banner {
+  border: 1px solid rgba(255, 255, 255, .85);
+  background: rgba(255, 255, 255, .78);
+  box-shadow: 0 10px 35px rgba(25, 59, 104, .08);
+}
+
+.payment-shield-icon {
+  color: #2478d0;
+  background: #e9f4ff;
+}
+
+.payment-brand-title,
+.payment-trust-title {
+  color: #193b68;
+}
+
+.payment-brand-copy,
+.payment-trust-copy {
+  color: #53677a;
+}
+
+.payment-provider-pill {
+  border: 1px solid #dce8f4;
+  background: #fff;
+}
+
+.razorpay-wordmark { color: #193b68; }
+.razorpay-mark-bg { fill: #eaf3ff; }
+
+.payment-trust-panel {
+  border: 1px solid #cfe1f6;
+  background: linear-gradient(100deg, #edf6ff, #fff 55%, #effaf6);
+  box-shadow: 0 8px 24px rgba(31, 88, 147, .06);
+}
+
+.payment-method-chip {
+  border: 1px solid #d8e7f5;
+  color: #345879;
+  background: rgba(255, 255, 255, .92);
+}
+
+.payment-options-panel {
+  border: 1px solid #d8e4f0;
+  background: linear-gradient(145deg, #fff, #f7fbff);
+  box-shadow: 0 10px 28px rgba(24, 56, 96, .05);
+}
+
+html[data-theme="dark"] .payment-checkout-bg {
+  border-color: #263c50;
+  background-color: #0c1724;
+  background-image: radial-gradient(circle at 8% 0%, rgba(51, 149, 255, .18), transparent 34%), radial-gradient(circle at 92% 72%, rgba(28, 170, 126, .12), transparent 30%), linear-gradient(135deg, #0d1b2a 0%, #111d2b 48%, #10221f 100%);
+}
+
+html[data-theme="dark"] .payment-checkout-grid {
+  background-image: linear-gradient(rgba(153, 188, 220, .045) 1px, transparent 1px), linear-gradient(90deg, rgba(153, 188, 220, .045) 1px, transparent 1px);
+}
+
+html[data-theme="dark"] .payment-brand-banner,
+html[data-theme="dark"] .payment-provider-pill {
+  border-color: #2a4055;
+  background: rgba(19, 32, 46, .94);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, .2);
+}
+
+html[data-theme="dark"] .payment-shield-icon {
+  color: #82bdff;
+  background: #1d344b;
+}
+
+html[data-theme="dark"] .payment-brand-title,
+html[data-theme="dark"] .payment-trust-title {
+  color: #e8f2fc !important;
+}
+
+html[data-theme="dark"] .payment-brand-copy,
+html[data-theme="dark"] .payment-trust-copy {
+  color: #afc1d3 !important;
+}
+
+html[data-theme="dark"] .razorpay-wordmark { color: #a9d0ff !important; }
+html[data-theme="dark"] .razorpay-mark-bg { fill: #203b56; }
+
+html[data-theme="dark"] .payment-trust-panel {
+  border-color: #284766;
+  background: linear-gradient(110deg, #152a3d, #172332 54%, #142c29);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .18);
+}
+
+html[data-theme="dark"] .payment-method-chip {
+  border-color: #38536d;
+  color: #d6e7f7;
+  background: #1c2d3e;
+}
+
+html[data-theme="dark"] .payment-options-panel {
+  border-color: #2b4053;
+  background: linear-gradient(145deg, #172431, #14202c);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, .2);
+}
+
 html[data-theme="dark"] {
   color-scheme: dark;
   --color-ink: 229 238 233;

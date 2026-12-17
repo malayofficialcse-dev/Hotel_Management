@@ -57,6 +57,24 @@ function loadRazorpay(): Promise<void> {
   });
 }
 
+function RazorpayBrand({ compact = false }: { compact?: boolean }) {
+  return (
+    <span className={`inline-flex items-center gap-2 ${compact ? "text-xs" : "text-sm"}`} aria-label="Razorpay">
+      <svg viewBox="0 0 32 32" aria-hidden="true" className={compact ? "h-6 w-6" : "h-8 w-8"}>
+        <rect className="razorpay-mark-bg" width="32" height="32" rx="9" />
+        <path d="M9 23 15.6 8h8L17 23h-5l4.2-9.3H14L9 23Z" fill="#3395ff" />
+      </svg>
+      <span className="razorpay-wordmark font-bold italic tracking-tight">Razorpay</span>
+    </span>
+  );
+}
+
+function displayStayDate(value: string) {
+  if (!value) return "—";
+  const date = new Date(`${value.slice(0, 10)}T00:00:00`);
+  return Number.isNaN(date.getTime()) ? value : new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric" }).format(date);
+}
+
 export default function PaymentPage() {
   const { paymentMethod: ctxMethod, setPaymentMethod: setCtxMethod, booking: ctxBooking, setBooking, guestDetails, selectedRoom } = useBooking();
   const router = useRouter();
@@ -259,7 +277,7 @@ export default function PaymentPage() {
             prefill: { name: guestName, email: guestEmail, contact: guestPhone },
             handler: resolve,
             modal: { ondismiss: () => reject(new Error("Payment was cancelled. You can try again.")) },
-            theme: { color: "#3f5b4b" },
+            theme: { color: "#3395ff" },
           });
           checkout.open();
         });
@@ -407,9 +425,22 @@ export default function PaymentPage() {
   return (
     <>
       <SiteHeader />
+      <div
+        data-payment-checkout
+        className="payment-checkout-bg relative isolate overflow-hidden border-y"
+      >
+      <div aria-hidden="true" className="payment-checkout-grid pointer-events-none absolute inset-0" />
+      <div className="relative">
       <BookingStepper active={3} />
       <main className="mx-auto grid max-w-[1160px] gap-6 px-5 py-8 lg:grid-cols-[minmax(0,1fr)_340px] lg:px-0">
         <div>
+          <div className="payment-brand-banner mb-5 flex flex-wrap items-center justify-between gap-4 rounded-2xl px-4 py-3 backdrop-blur sm:px-5">
+            <div className="flex items-center gap-3">
+              <span className="payment-shield-icon flex h-10 w-10 items-center justify-center rounded-xl"><FigmaIcon name="shield" className="h-5 w-5" /></span>
+              <div><p className="payment-brand-title text-xs font-bold">Protected checkout</p><p className="payment-brand-copy mt-0.5 text-[10px]">Your payment details stay with the payment provider.</p></div>
+            </div>
+            {isDemoPaymentMode ? <span className="rounded-full bg-amber-50 px-3 py-1.5 text-[10px] font-bold text-amber-800">LOCAL DEMO</span> : <div className="payment-provider-pill flex items-center gap-2 rounded-full px-3 py-1.5"><span className="payment-brand-copy text-[9px]">POWERED BY</span><RazorpayBrand compact /></div>}
+          </div>
           <PageHeading
             title={bookingPaymentPolicy === "PAY_AT_PROPERTY" ? "Confirm your stay" : "Complete payment & confirm stay"}
             description={bookingPaymentPolicy === "PAY_AT_PROPERTY" ? "Your reservation is confirmed now. Pay the property during check-in." : "Select your preferred payment method below. An official sequential tax invoice will be generated upon confirmation."}
@@ -436,13 +467,17 @@ export default function PaymentPage() {
               No card is charged and no money is transferred.
             </div>
           ) : (
-            <div className="mt-4 rounded-[4px] bg-mint p-4 text-[10px]">
-              <p className="flex items-center gap-2 font-semibold">
-                <FigmaIcon name="lock" className="h-4 w-4" /> Safe, RBI-regulated & 256-bit encrypted checkout.
+            <div className="payment-trust-panel mt-4 overflow-hidden rounded-xl p-4 text-[10px]">
+              <p className="payment-trust-title flex items-center gap-2 font-semibold">
+                <FigmaIcon name="lock" className="h-4 w-4" /> Payment handled by Razorpay hosted checkout.
               </p>
-              <p className="mt-1 pl-6 text-muted">
-                Your transaction is processed over secure banking gateways. Official GST tax invoice is issued immediately.
+              <p className="payment-trust-copy mt-1 pl-6">
+                Card and UPI credentials are entered in Razorpay Checkout and are not collected or stored by StayEase. Your tax invoice is issued after confirmation.
               </p>
+              <div className="mt-3 flex flex-wrap items-center gap-2 pl-6">
+                {["UPI", "Cards", "Netbanking", "Wallets"].map((method) => <span key={method} className="payment-method-chip rounded-md px-2.5 py-1 text-[9px] font-semibold">{method}</span>)}
+                <span className="ml-auto"><RazorpayBrand compact /></span>
+              </div>
             </div>
           )}
 
@@ -451,9 +486,10 @@ export default function PaymentPage() {
           <form onSubmit={submitPayment}>
             <fieldset disabled={processing} aria-busy={processing} className="m-0 min-w-0 border-0 p-0">
             <Surface className="mt-4 p-5">
-              <h2 className="text-sm font-semibold">
-                {isDemoPaymentMode ? "Local Demo Checkout" : "Secure hosted checkout"}
-              </h2>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="text-sm font-semibold">{isDemoPaymentMode ? "Local Demo Checkout" : "Secure hosted checkout"}</h2>
+                {!isDemoPaymentMode && <RazorpayBrand compact />}
+              </div>
 
               {!isDemoPaymentMode && (
                 <p className="mt-3 rounded bg-mist p-4 text-xs text-muted">
@@ -462,7 +498,7 @@ export default function PaymentPage() {
               )}
 
               {!isDemoPaymentMode && bookingPaymentPolicy === "PAY_NOW" && (
-                <div className="mt-4 rounded border border-line p-4">
+              <div className="payment-options-panel mt-4 rounded-xl p-4">
                   {!paymentLink ? (
                     <>
                       <p className="text-xs font-semibold">How would you like to pay?</p>
@@ -703,10 +739,9 @@ export default function PaymentPage() {
 
           {error && <p role="alert" className="mt-3 rounded-[4px] bg-blush p-3 text-xs text-red-800">{error}</p>}
 
-          <div className="mt-4 flex flex-wrap gap-5 text-[10px] text-muted">
-            <span><FigmaIcon name="shield" className="mr-1 h-3 w-3" /> 256-bit SSL encrypted</span>
-            <span><FigmaIcon name="shield" className="mr-1 h-3 w-3" /> PCI DSS compliant</span>
-            <span><FigmaIcon name="shield" className="mr-1 h-3 w-3" /> RBI-regulated gateway</span>
+          <div className="mt-4 flex flex-wrap gap-2 text-[10px] text-[#345879]">
+            <span className="rounded-full border border-[#d8e7f5] bg-white/80 px-3 py-1.5"><FigmaIcon name="shield" className="mr-1 h-3 w-3" /> Provider-hosted payment form</span>
+            <span className="rounded-full border border-[#d8e7f5] bg-white/80 px-3 py-1.5"><FigmaIcon name="lock" className="mr-1 h-3 w-3" /> StayEase does not store card details</span>
           </div>
 
           <div className="mt-6">
@@ -738,11 +773,11 @@ export default function PaymentPage() {
               <div className="grid grid-cols-2 gap-2 border-t border-line pt-2 text-[11px]">
                 <div>
                   <span className="text-muted block">Check-in:</span>
-                  <span className="font-medium">{checkInDate || "18 Dec 2026"}</span>
+                  <span className="font-medium">{displayStayDate(checkInDate)}</span>
                 </div>
                 <div>
                   <span className="text-muted block">Check-out:</span>
-                  <span className="font-medium">{checkOutDate || "21 Dec 2026"}</span>
+                  <span className="font-medium">{displayStayDate(checkOutDate)}</span>
                 </div>
               </div>
               <div className="border-t border-line pt-2">
@@ -755,6 +790,8 @@ export default function PaymentPage() {
           </Surface>
         </aside>
       </main>
+      </div>
+      </div>
       <SiteFooter />
     </>
   );
