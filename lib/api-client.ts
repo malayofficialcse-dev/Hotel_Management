@@ -1591,8 +1591,8 @@ export const api = {
   getPaymentByBookingCode(code: string) {
     return paymentRequest<any>(`/payments/lookup?code=${encodeURIComponent(code)}`);
   },
-  createPaymentIntent(bookingId: string, bookingCode: string, amount: number, paymentMethod?: string) {
-    return paymentRequest<any>("/payments/intent", { method: "POST", body: JSON.stringify({ bookingId, bookingCode, amount: Number(amount), paymentMethod }) });
+  createPaymentIntent(bookingId: string, bookingCode: string, amount: number, paymentMethod?: string, reservationChange?: { checkInDate: string; checkOutDate: string; roomCount: number }) {
+    return paymentRequest<any>("/payments/intent", { method: "POST", body: JSON.stringify({ bookingId, bookingCode, amount: Number(amount), paymentMethod, ...reservationChange }) });
   },
   createRazorpayPaymentLink(bookingId: string, bookingCode: string) {
     return paymentRequest<{

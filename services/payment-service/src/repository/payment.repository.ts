@@ -168,7 +168,7 @@ export class PaymentRepository extends PrismaClient implements OnModuleInit, OnM
         amount: data.amount,
         reason: data.reason,
         stripeRefundId: data.stripeRefundId,
-        status: 'SUCCESS',
+        status: data.status || 'SUCCESS',
       },
     }) as Promise<RefundEntity>;
   }

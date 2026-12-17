@@ -63,6 +63,7 @@ export interface CreateRefundData {
   amount: number;
   reason?: string;
   stripeRefundId?: string | null;
+  status?: RefundStatus;
 }
 
 export interface PaymentIntentResponse {

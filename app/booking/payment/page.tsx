@@ -95,6 +95,7 @@ export default function PaymentPage() {
   // Loaded or context booking
   const [bookingCode, setBookingCode] = useState<string>("");
   const [bookingId, setBookingId] = useState<string>("");
+  const [hasExplicitBookingCode, setHasExplicitBookingCode] = useState(false);
   const [hotelName, setHotelName] = useState<string>("StayEase Luxury Hotel");
   const [roomTypeName, setRoomTypeName] = useState<string>("Deluxe Room");
   const [guestName, setGuestName] = useState<string>("");
@@ -131,7 +132,11 @@ export default function PaymentPage() {
     const codeParam = params.get("code") || params.get("bookingCode") || "";
 
     if (codeParam) {
+      setHasExplicitBookingCode(true);
+      setBookingId("");
       setBookingCode(codeParam);
+      setTotalPrice(0);
+      setPaymentLink(null);
       setLoadingBooking(true);
       setError("");
       api
@@ -158,11 +163,14 @@ export default function PaymentPage() {
           setTotalPrice(b.total_price || 0);
           setBookingPaymentPolicy(b.payment_policy || selectedRoom?.paymentPolicy || "PAY_NOW");
         })
-        .catch((err) => {
-          setError(err instanceof Error ? err.message : "Could not load the reservation.");
+        .catch(() => {
+          setBookingId("");
+          setTotalPrice(0);
+          setError("We couldn't load this reservation for your account. Sign in with the account used to create it, or return to guest details and make a new reservation.");
         })
         .finally(() => setLoadingBooking(false));
     } else if (ctxBooking) {
+      setHasExplicitBookingCode(false);
       setBookingId(ctxBooking.bookingId || "");
       setBookingCode(ctxBooking.bookingCode || "");
       setTotalPrice(ctxBooking.totalPrice || 22848);
@@ -172,6 +180,7 @@ export default function PaymentPage() {
         setTaxesAndFees(ctxBooking.totalPrice - sub);
       }
     } else {
+      setHasExplicitBookingCode(false);
       setError("No active reservation was found. Return to guest details and reserve a room before paying.");
     }
   }, [ctxBooking]);
@@ -195,7 +204,7 @@ export default function PaymentPage() {
     setCardName(fullName);
   }, [guestDetails]);
 
-  const contextBookingMatchesCode = !bookingCode || ctxBooking?.bookingCode === bookingCode;
+  const contextBookingMatchesCode = !hasExplicitBookingCode && (!bookingCode || ctxBooking?.bookingCode === bookingCode);
   const activeBookingId = bookingId || (contextBookingMatchesCode ? ctxBooking?.bookingId : "") || "";
   const activeBookingCode = bookingCode || (contextBookingMatchesCode ? ctxBooking?.bookingCode : "") || "";
   const activeTotal = bookingId
@@ -335,7 +344,7 @@ export default function PaymentPage() {
   }
 
   const subtotal = Math.round(totalPrice / 1.12);
-  const canSubmitPayment = !loadingBooking && Boolean(activeBookingId && activeBookingCode);
+  const canSubmitPayment = !loadingBooking && !error && Boolean(activeBookingId && activeBookingCode && activeTotal > 0);
 
   if (!userChecked) {
     return (

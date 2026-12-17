@@ -104,6 +104,9 @@ export class PaymentService {
     if (!booking || (!isStaff && booking.user_id && booking.user_id !== userId)) {
       throw new ForbiddenException("Not authorized to initiate payment for this booking");
     }
+    if (dto.bookingCode && dto.bookingCode !== booking.booking_code) {
+      throw new BadRequestException("Booking reference does not match");
+    }
 
     const isInitialPayment = booking.status === "PENDING_PAYMENT";
     const isModificationPayment = booking.status === "CONFIRMED" || booking.status === "CHECKED_IN";
@@ -111,10 +114,33 @@ export class PaymentService {
       throw new BadRequestException("Booking is not eligible for payment");
     }
 
-    const authoritativeAmount = isInitialPayment ? Number(booking.total_price) : Number(dto.amount);
-    if (!Number.isFinite(authoritativeAmount) || authoritativeAmount <= 0) {
+    let authoritativeAmount: number;
+    if (isInitialPayment) {
+      authoritativeAmount = Number(booking.total_price);
+    } else {
+      if (!dto.checkInDate || !dto.checkOutDate || !dto.roomCount || !Number.isInteger(dto.roomCount) || dto.roomCount > 20) {
+        throw new BadRequestException("A valid reservation change is required to calculate the payment amount");
+      }
+      const checkIn = new Date(`${dto.checkInDate}T00:00:00.000Z`);
+      const checkOut = new Date(`${dto.checkOutDate}T00:00:00.000Z`);
+      const nights = (checkOut.getTime() - checkIn.getTime()) / 86400000;
+      if (!Number.isFinite(nights) || !Number.isInteger(nights) || nights < 1 || !/^\d{4}-\d{2}-\d{2}$/.test(dto.checkInDate) || !/^\d{4}-\d{2}-\d{2}$/.test(dto.checkOutDate) || checkIn.toISOString().slice(0, 10) !== dto.checkInDate || checkOut.toISOString().slice(0, 10) !== dto.checkOutDate) {
+        throw new BadRequestException("Reservation dates are invalid");
+      }
+      const updatedSubtotal = Number(booking.room_price_per_night) * nights * dto.roomCount;
+      const updatedTotal = Math.round((updatedSubtotal + Math.round(updatedSubtotal * 0.12 * 100) / 100) * 100) / 100;
+      authoritativeAmount = Math.round((updatedTotal - Number(booking.total_price)) * 100) / 100;
+      if (authoritativeAmount <= 0) {
+        throw new BadRequestException("This reservation change does not require an additional payment");
+      }
+    }
+    if (!Number.isFinite(authoritativeAmount) || authoritativeAmount <= 0 || Math.round(authoritativeAmount * 100) <= 0) {
       throw new BadRequestException("Invalid payment amount");
     }
+    if (!isInitialPayment && Math.round(Number(dto.amount) * 100) !== Math.round(authoritativeAmount * 100)) {
+      throw new BadRequestException("Payment amount does not match the reservation change");
+    }
+    const amountInPaise = Math.round(authoritativeAmount * 100);
 
     const bookingCode = String(booking.booking_code || "");
     const demoMode = env.PAYMENT_MODE === "demo";
@@ -126,9 +152,9 @@ export class PaymentService {
       }
       try {
         const response = await axios.post("https://api.razorpay.com/v1/orders", {
-          amount: Math.round(authoritativeAmount * 100), currency: "INR",
+          amount: amountInPaise, currency: "INR",
           receipt: bookingCode.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40) || randomUUID().slice(0, 40),
-          notes: { bookingId: dto.bookingId, bookingCode, userId },
+          notes: { bookingId: booking.id, bookingCode, userId },
         }, { auth: { username: env.RAZORPAY_KEY_ID, password: env.RAZORPAY_KEY_SECRET }, timeout: 15000 });
         razorpayOrder = response.data;
       } catch (error: any) {
@@ -148,9 +174,7 @@ export class PaymentService {
     const provider = demoMode ? "DEMO" : razorpayMode ? "RAZORPAY" : "STRIPE";
 
     let existing = null;
-    if (dto.bookingId) {
-      existing = await this.repo.findByBookingId(dto.bookingId);
-    }
+    if (booking.id) existing = await this.repo.findByBookingId(booking.id);
     if (!existing && bookingCode) {
       existing = await this.repo.findByBookingCode(bookingCode);
     }
@@ -187,7 +211,7 @@ export class PaymentService {
       });
     } else {
       payment = await this.repo.createPayment({
-        bookingId: dto.bookingId,
+        bookingId: booking.id,
         bookingCode,
         amount: authoritativeAmount,
         currency: "INR",
@@ -244,7 +268,7 @@ export class PaymentService {
     booking = await this.extendBookingHoldForPaymentLink(bookingId, authorization);
 
     const amount = Number(booking.total_price);
-    if (!Number.isFinite(amount) || amount <= 0) throw new BadRequestException("Invalid booking amount");
+    if (!Number.isFinite(amount) || amount <= 0 || Math.round(amount * 100) <= 0) throw new BadRequestException("Invalid booking amount");
     const bookingExpiry = Math.floor(new Date(booking.expires_at).getTime() / 1000);
     if (!Number.isFinite(bookingExpiry) || bookingExpiry <= Math.floor(Date.now() / 1000)) {
       throw new ConflictException("This room hold has expired. Please reserve the room again before requesting a payment link.");
@@ -440,7 +464,7 @@ export class PaymentService {
           throw new ServiceUnavailableException("Could not verify payment link with Razorpay");
         }
       } else if (payment.provider === "RAZORPAY") {
-        if (!env.RAZORPAY_KEY_SECRET || !dto.razorpayPaymentId || !dto.razorpaySignature || dto.razorpayOrderId !== payment.stripeIntentId) {
+        if (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET || !dto.razorpayPaymentId || !/^pay_[A-Za-z0-9]+$/.test(dto.razorpayPaymentId) || !/^[a-f0-9]{64}$/i.test(dto.razorpaySignature || "") || dto.razorpayOrderId !== payment.stripeIntentId) {
           throw new ConflictException("Razorpay payment verification details are incomplete");
         }
         const expected = createHmac("sha256", env.RAZORPAY_KEY_SECRET)
@@ -450,6 +474,13 @@ export class PaymentService {
           throw new ConflictException("Razorpay payment signature is invalid");
         }
         try {
+          const orderResponse = await axios.get(`https://api.razorpay.com/v1/orders/${encodeURIComponent(payment.stripeIntentId)}`, {
+            auth: { username: env.RAZORPAY_KEY_ID, password: env.RAZORPAY_KEY_SECRET }, timeout: 15000,
+          });
+          const order = orderResponse.data;
+          if (order.id !== payment.stripeIntentId || order.amount !== Math.round(payment.amount * 100) || order.currency !== "INR") {
+            throw new ConflictException("Razorpay order does not match the recorded payment amount");
+          }
           let response = await axios.get(`https://api.razorpay.com/v1/payments/${encodeURIComponent(dto.razorpayPaymentId)}`, {
             auth: { username: env.RAZORPAY_KEY_ID, password: env.RAZORPAY_KEY_SECRET }, timeout: 15000,
           });
@@ -587,7 +618,7 @@ export class PaymentService {
       totalAmount,
       status: "PAID",
       paymentMode: demoMode ? "DEMO" : payment.provider,
-      ...(payment.provider === "RAZORPAY" ? { razorpayPaymentId: (payment as any).razorpayPaymentId } : {}),
+      ...(payment.provider === "RAZORPAY" || payment.provider === "RAZORPAY_LINK" ? { razorpayPaymentId: (payment as any).razorpayPaymentId } : {}),
     };
 
     const receiptUrl = `/booking/bill?code=${encodeURIComponent(payment.bookingCode)}&invoice=${encodeURIComponent(billNumber)}`;
@@ -638,16 +669,47 @@ export class PaymentService {
     if (payment.status !== PaymentStatus.SUCCESS) {
       throw new BadRequestException("Only confirmed payments can be refunded");
     }
-    if (dto.amount !== undefined && dto.amount > payment.amount) {
+    const refundAmount = dto.amount ?? payment.amount;
+    if (!Number.isFinite(refundAmount) || refundAmount <= 0 || Math.round(refundAmount * 100) !== refundAmount * 100 || refundAmount > payment.amount) {
       throw new BadRequestException("Refund amount exceeds the remaining payment amount");
+    }
+    let providerRefundId: string | null = null;
+    if (payment.provider === "RAZORPAY" || payment.provider === "RAZORPAY_LINK") {
+      const metadata = (payment.metadata || {}) as Record<string, unknown>;
+      const razorpayPaymentId = metadata.razorpayPaymentId;
+      if (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET || typeof razorpayPaymentId !== "string" || !/^pay_[A-Za-z0-9]+$/.test(razorpayPaymentId)) {
+        throw new ConflictException("Razorpay payment reference is unavailable for refund");
+      }
+      try {
+        const response = await axios.post(
+          `https://api.razorpay.com/v1/payments/${encodeURIComponent(razorpayPaymentId)}/refund`,
+          { amount: Math.round(refundAmount * 100), notes: { reason: (dto.reason || "Customer refund request").slice(0, 256) } },
+          { auth: { username: env.RAZORPAY_KEY_ID, password: env.RAZORPAY_KEY_SECRET }, timeout: 15000 },
+        );
+        if (response.data?.status !== "processed" && response.data?.status !== "pending") {
+          throw new Error("Razorpay did not accept the refund");
+        }
+        providerRefundId = response.data.id;
+      } catch {
+        throw new ServiceUnavailableException("Could not create the refund with Razorpay");
+      }
+    } else if (payment.provider === "STRIPE") {
+      if (!payment.stripeIntentId) throw new ConflictException("Stripe payment reference is unavailable for refund");
+      try {
+        const result = await this.stripe.createRefund({ paymentIntentId: payment.stripeIntentId, amount: refundAmount, reason: "requested_by_customer" });
+        providerRefundId = result.id;
+      } catch {
+        throw new ServiceUnavailableException("Could not create the refund with Stripe");
+      }
     }
     const refund = await this.repo.createRefund({
       paymentId: dto.paymentId,
-      amount: dto.amount || 0,
+      amount: refundAmount,
       reason: dto.reason || "Customer refund request",
+      stripeRefundId: providerRefundId,
     });
 
-    const isFullRefund = !dto.amount || dto.amount >= payment.amount;
+    const isFullRefund = refundAmount >= payment.amount;
     const newStatus = isFullRefund ? PaymentStatus.REFUNDED : PaymentStatus.SUCCESS;
     const meta = (payment.metadata || {}) as Record<string, unknown>;
     const history = Array.isArray(meta.refundHistory) ? [...meta.refundHistory] : [];
@@ -657,7 +719,7 @@ export class PaymentService {
       date: new Date().toISOString(),
     });
 
-    const remainingAmount = Math.max(0, payment.amount - (dto.amount || 0));
+    const remainingAmount = Math.max(0, payment.amount - refundAmount);
 
     await this.repo.updateStatus(dto.paymentId, {
       status: newStatus,

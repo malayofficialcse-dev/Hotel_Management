@@ -485,7 +485,11 @@ function BookingCard({
         paymentMethodLabel = `Net Banking ${guestBankDetails.bankName}${utr}`;
       }
 
-      const intentRes = await api.createPaymentIntent(booking.id, booking.booking_code, calculatedFinancials.diff, paymentMethodLabel);
+      const intentRes = await api.createPaymentIntent(booking.id, booking.booking_code, calculatedFinancials.diff, paymentMethodLabel, {
+        checkInDate: editForm.checkInDate,
+        checkOutDate: editForm.checkOutDate,
+        roomCount: editForm.roomCount,
+      });
       const confirmRes = await api.confirmPaymentIntent({
         paymentId: intentRes.paymentId,
         paymentMethod: paymentMethodLabel,
