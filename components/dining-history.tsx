@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import { SiteHeader } from "@/components/site-header";
 import { Button, PageHeading, Surface } from "@/components/ui";
-import { api, type RestaurantOrder, type RestaurantTableReservation, type UserSession } from "@/lib/api-client";
+import { api, type DiningOrder, type DiningReservation, type RestaurantOrder, type RestaurantOrderBill, type RestaurantTableReservation, type UserSession } from "@/lib/api-client";
 
 const formatPrice = (price: number) => `₹${price.toLocaleString("en-IN")}`;
 
@@ -12,6 +12,10 @@ export function DiningHistory() {
   const [user, setUser] = useState<UserSession | null>(null);
   const [orders, setOrders] = useState<RestaurantOrder[]>([]);
   const [reservations, setReservations] = useState<RestaurantTableReservation[]>([]);
+  const [diningOrders, setDiningOrders] = useState<DiningOrder[]>([]);
+  const [diningReservations, setDiningReservations] = useState<DiningReservation[]>([]);
+  const [bills, setBills] = useState<Record<string, RestaurantOrderBill>>({});
+  const [openBillId, setOpenBillId] = useState("");
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState("");
   const [error, setError] = useState("");
@@ -27,12 +31,31 @@ export function DiningHistory() {
     setLoading(true);
     setError("");
     try {
-      const [orderRows, reservationRows] = await Promise.all([
+      const [orderResult, reservationResult, diningOrdersResult, diningReservationsResult] = await Promise.allSettled([
         api.getMyRestaurantOrders(),
         api.getMyRestaurantTableReservations(),
+        api.getMyDiningOrders(),
+        api.getMyDiningReservations(),
       ]);
+      if (orderResult.status === "rejected") throw orderResult.reason;
+      if (reservationResult.status === "rejected") throw reservationResult.reason;
+      const orderRows = orderResult.value;
+      const reservationRows = reservationResult.value;
+      const diningOrderRows = diningOrdersResult.status === "fulfilled" ? diningOrdersResult.value : [];
+      const diningReservationRows = diningReservationsResult.status === "fulfilled" ? diningReservationsResult.value : [];
       setOrders(orderRows);
       setReservations(reservationRows);
+      setDiningOrders(diningOrderRows);
+      setDiningReservations(diningReservationRows);
+      if (diningOrdersResult.status === "rejected" || diningReservationsResult.status === "rejected") {
+        setError("Some newer dining history is temporarily unavailable. Your restaurant orders and table requests are shown below.");
+      }
+      const paidOrders = diningOrderRows.filter((order) => Boolean(order.paid_at));
+      const billRows = await Promise.all(paidOrders.map(async (order) => {
+        try { return [order.id, await api.getRestaurantOrderBill(order.id)] as const; }
+        catch { return null; }
+      }));
+      setBills(Object.fromEntries(billRows.filter((row): row is NonNullable<typeof row> => row !== null)));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not load your dining history.");
     } finally {
@@ -154,7 +177,7 @@ export function DiningHistory() {
       <SiteHeader active="dining" />
       <main className="mx-auto max-w-[1200px] px-4 py-10 sm:px-6 lg:px-10">
         <div className="flex flex-wrap items-end justify-between gap-3">
-          <PageHeading eyebrow="RESTAURANT SERVICES" title="My Dining" description="Track your restaurant orders and table requests." />
+          <PageHeading eyebrow="RESTAURANT SERVICES" title="My Dining" description="Track table bookings, reservation times, food orders, payments, and bills." />
           {user?.role === "CUSTOMER" && <Button variant="outline" className="min-h-9 px-4" loading={loading} onClick={() => void load()}>Refresh</Button>}
         </div>
         {error && <p role="alert" className="mt-5 rounded-[4px] bg-blush p-3 text-xs text-red-800">{error}</p>}
@@ -168,7 +191,32 @@ export function DiningHistory() {
         </Surface>}
         {user?.role === "CUSTOMER" && loading && <Surface className="mt-6 p-6 text-sm text-muted">Loading your dining history…</Surface>}
         {user?.role === "CUSTOMER" && !loading && (
-          <div className="mt-6 grid gap-6 lg:grid-cols-2">
+          <div className="mt-6 space-y-8">
+            <section>
+              <h2 className="mb-3 text-base font-semibold">Restaurant table bookings <span className="text-xs font-normal text-muted">({reservations.length + diningReservations.length})</span></h2>
+              <div className="grid gap-3 md:grid-cols-2">
+                {diningReservations.map((reservation) => (
+                  <Surface key={reservation.id} className="p-4">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div><h3 className="text-sm font-semibold">{reservation.restaurant_name} · Table {reservation.table_number}</h3><p className="mt-1 text-[10px] text-muted">Reservation: {new Date(reservation.starts_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })} – {new Date(reservation.ends_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })} · {reservation.party_size} {reservation.party_size === 1 ? "guest" : "guests"}</p><p className="mt-1 text-[10px] text-muted">Booking {reservation.reservation_code}</p>{reservation.checked_in_at && <p className="mt-1 text-[10px] text-muted">Checked in: {new Date(reservation.checked_in_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</p>}{reservation.checked_out_at && <p className="mt-1 text-[10px] text-muted">Checked out: {new Date(reservation.checked_out_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</p>}</div>
+                      <span className="rounded-full bg-mint px-2.5 py-1 text-[10px] font-semibold text-forest">{reservation.status.replace(/_/g, " ")}</span>
+                    </div>
+                    {reservation.note && <p className="mt-2 text-[10px] text-muted">Note: {reservation.note}</p>}
+                  </Surface>
+                ))}
+                {reservations.map((reservation) => (
+                  <Surface key={reservation._id} className="p-4">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div><h3 className="text-sm font-semibold">{reservation.restaurantName} · Table request</h3><p className="mt-1 text-[10px] text-muted">{reservation.date} at {reservation.time} · {reservation.partySize} {reservation.partySize === 1 ? "guest" : "guests"}</p><p className="mt-1 text-[10px] text-muted">Requested {new Date(reservation.createdAt).toLocaleDateString("en-IN")}</p></div>
+                      <span className={`rounded-full px-2.5 py-1 text-[10px] font-semibold ${reservation.status === "CONFIRMED" ? "bg-mint text-forest" : "bg-mist text-muted"}`}>{reservation.status}</span>
+                    </div>
+                    {reservation.staffNote && <p className="mt-2 text-[10px] text-muted">Restaurant: {reservation.staffNote}</p>}
+                    {["PENDING", "CONFIRMED"].includes(reservation.status) && <Button variant="outline" className="mt-3 min-h-8 px-3 text-red-700" loading={busyId === reservation._id} onClick={() => void cancelReservation(reservation)}>Cancel request</Button>}
+                  </Surface>
+                ))}
+                {!reservations.length && !diningReservations.length && <Surface className="p-5 text-xs text-muted">No restaurant table bookings yet.</Surface>}
+              </div>
+            </section>
             <section>
               <h2 className="mb-3 text-base font-semibold">Food orders <span className="text-xs font-normal text-muted">({orders.length})</span></h2>
               <div className="space-y-3">
@@ -233,19 +281,28 @@ export function DiningHistory() {
               </div>
             </section>
             <section>
-              <h2 className="mb-3 text-base font-semibold">Table requests <span className="text-xs font-normal text-muted">({reservations.length})</span></h2>
+              <h2 className="mb-3 text-base font-semibold">Dining orders & payment history <span className="text-xs font-normal text-muted">({diningOrders.length})</span></h2>
               <div className="space-y-3">
-                {!reservations.length && <Surface className="p-5 text-xs text-muted">You have not requested a restaurant table yet.</Surface>}
-                {reservations.map((reservation) => (
-                  <Surface key={reservation._id} className="p-4">
+                {!diningOrders.length && <Surface className="p-5 text-xs text-muted">No restaurant dining orders yet.</Surface>}
+                {diningOrders.map((order) => {
+                  const total = Number(order.total) || 0;
+                  const bill = bills[order.id];
+                  return <Surface key={order.id} className="p-4">
                     <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div><h3 className="text-sm font-semibold">{reservation.restaurantName} · {reservation.partySize} {reservation.partySize === 1 ? "guest" : "guests"}</h3><p className="mt-1 text-[10px] text-muted">{reservation.date} at {reservation.time} · requested {new Date(reservation.createdAt).toLocaleDateString("en-IN")}</p></div>
-                      <span className={`rounded-full px-2.5 py-1 text-[10px] font-semibold ${reservation.status === "CONFIRMED" ? "bg-mint text-forest" : "bg-mist text-muted"}`}>{reservation.status}</span>
+                      <div><h3 className="text-sm font-semibold">{diningReservations.find((reservation) => reservation.id === order.reservation_id)?.restaurant_name || "Restaurant dining order"} · {order.order_code}</h3><p className="mt-1 text-[10px] text-muted">{new Date(order.created_at).toLocaleString("en-IN")} · Reservation {order.reservation_id.slice(0, 8)}</p></div>
+                      <span className="rounded-full bg-mint px-2.5 py-1 text-[10px] font-semibold text-forest">{order.status.replace(/_/g, " ")}</span>
                     </div>
-                    {reservation.staffNote && <p className="mt-2 text-[10px] text-muted">Restaurant: {reservation.staffNote}</p>}
-                    {["PENDING", "CONFIRMED"].includes(reservation.status) && <Button variant="outline" className="mt-3 min-h-8 px-3 text-red-700" loading={busyId === reservation._id} onClick={() => void cancelReservation(reservation)}>Cancel request</Button>}
-                  </Surface>
-                ))}
+                    <ul className="mt-3 space-y-1 border-t border-line pt-3 text-xs">{order.items.map((item, index) => <li key={`${item.menuItemId}-${index}`} className="flex justify-between gap-3"><span>{item.quantity} × {item.name}</span><span>{formatPrice(item.lineTotal)}</span></li>)}</ul>
+                    <div className="mt-3 flex items-center justify-between border-t border-line pt-3 text-xs"><span>{order.paid_at ? "Paid" : order.status === "PENDING_PAYMENT" ? "Payment pending" : "Payment due"}</span><strong>{formatPrice(total)}</strong></div>
+                    {order.paid_at && <div className="mt-3 rounded border border-line bg-mist p-3 text-xs">
+                      <p className="font-semibold text-forest">Payment received · {new Date(order.paid_at).toLocaleString("en-IN")}</p>
+                      {bill ? <><p className="mt-1 text-muted">Bill {bill.billNumber || bill.orderCode} · {bill.paymentMethod || bill.provider} · transaction {bill.transactionId || "recorded"}</p>
+                        <button type="button" className="mt-2 font-semibold text-forest underline" onClick={() => setOpenBillId(openBillId === order.id ? "" : order.id)}>{openBillId === order.id ? "Hide bill" : "View bill"}</button>
+                        {openBillId === order.id && <div className="mt-3 space-y-1 border-t border-line pt-3"><p className="font-semibold">StayEase restaurant bill · {bill.billNumber || bill.orderCode}</p><p>Order: {bill.orderCode}</p><p>Paid via: {bill.paymentMethod || bill.provider}</p><p>Payment reference: {bill.transactionId || bill.paymentId}</p>{bill.items.map((item, index) => <p key={`${item.name}-${index}`} className="flex justify-between gap-3"><span>{item.quantity} × {item.name}</span><span>{formatPrice(item.lineTotal)}</span></p>)}<p className="flex justify-between border-t border-line pt-2 font-semibold"><span>Total paid</span><span>{formatPrice(bill.amountPaid)}</span></p></div>}
+                      </> : <p className="mt-1 text-muted">Bill details are temporarily unavailable. Refresh to try again.</p>}
+                    </div>}
+                  </Surface>;
+                })}
               </div>
             </section>
           </div>
