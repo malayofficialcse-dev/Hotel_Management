@@ -44,7 +44,7 @@ test("local demo payment marks an owned booking paid without contacting Stripe",
       return storedPayment;
     },
     findById: async () => storedPayment,
-    countConfirmedInYear: async () => 0,
+    nextInvoiceSequence: async () => 1,
     updateStatus: async (
       _id: string,
       data: {

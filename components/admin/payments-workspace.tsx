@@ -1123,6 +1123,7 @@ export function PaymentsWorkspace() {
                         {row.billNumber && row.billNumber !== "—" ? (
                           <Link
                             href={`/booking/bill?code=${encodeURIComponent(row.bookingCode)}&invoice=${encodeURIComponent(row.billNumber)}`}
+                            className="admin-invoice-badge"
                             style={{
                               display: "inline-block",
                               borderRadius: "4px",
@@ -1176,6 +1177,7 @@ export function PaymentsWorkspace() {
                       {/* Payment Method */}
                       <td>
                         <span
+                          className="admin-payment-method-badge"
                           style={{
                             display: "inline-flex",
                             alignItems: "center",

@@ -21,6 +21,12 @@ export class PaymentRepository extends PrismaClient implements OnModuleInit, OnM
     await this.$executeRawUnsafe(`DROP INDEX IF EXISTS payments_booking_id_key`);
     await this.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS idx_payments_booking_created_at ON payments (booking_id, created_at DESC)`);
     await this.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS payment_invoice_sequences (
+        year INTEGER PRIMARY KEY,
+        last_value INTEGER NOT NULL DEFAULT 0 CHECK (last_value >= 0)
+      )
+    `);
+    await this.$executeRawUnsafe(`
       CREATE TABLE IF NOT EXISTS restaurant_payments (
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
         order_id UUID NOT NULL UNIQUE,
@@ -85,18 +91,24 @@ export class PaymentRepository extends PrismaClient implements OnModuleInit, OnM
     }) as Promise<PaymentEntity[]>;
   }
 
-  async countConfirmedInYear(year: number): Promise<number> {
+  async nextInvoiceSequence(year: number): Promise<number> {
     const startOfYear = new Date(`${year}-01-01T00:00:00.000Z`);
     const endOfYear = new Date(`${year + 1}-01-01T00:00:00.000Z`);
-    return this.payment.count({
-      where: {
-        status: PaymentStatus.SUCCESS,
-        createdAt: {
-          gte: startOfYear,
-          lt: endOfYear,
-        },
-      },
-    });
+    const rows = await this.$queryRawUnsafe<Array<{ last_value: number }>>(
+      `
+        INSERT INTO payment_invoice_sequences (year, last_value)
+        SELECT $1, COUNT(*)::INTEGER + 1
+        FROM payments
+        WHERE status = 'SUCCESS' AND created_at >= $2 AND created_at < $3
+        ON CONFLICT (year) DO UPDATE
+          SET last_value = payment_invoice_sequences.last_value + 1
+        RETURNING last_value
+      `,
+      year,
+      startOfYear,
+      endOfYear,
+    );
+    return Number(rows[0]?.last_value ?? 1);
   }
 
   async findByStripeIntentId(stripeIntentId: string): Promise<PaymentEntity | null> {

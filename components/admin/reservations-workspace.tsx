@@ -1503,6 +1503,7 @@ export function ReservationsWorkspace() {
                       {/* Booking Code */}
                       <td>
                         <strong
+                          className="admin-booking-code-badge"
                           style={{
                             fontFamily: "monospace",
                             fontSize: "11px",

@@ -819,3 +819,124 @@ textarea:focus-visible {
     display: none;
   }
 }
+
+/* Admin dark theme refinements for legacy inline colors and controls. */
+html[data-theme="dark"] .admin-root .admin-topbar .admin-secondary-button,
+html[data-theme="dark"] .admin-root .admin-topbar .admin-icon-button,
+html[data-theme="dark"] .admin-root .admin-sidebar-toggle {
+  border-color: #40564b !important;
+  background: #24332c !important;
+  color: #dce9e2 !important;
+}
+
+html[data-theme="dark"] .admin-root .admin-topbar .admin-secondary-button:hover,
+html[data-theme="dark"] .admin-root .admin-topbar .admin-icon-button:hover,
+html[data-theme="dark"] .admin-root .admin-sidebar-toggle:hover {
+  border-color: #5b796a !important;
+  background: #2b4036 !important;
+}
+
+html[data-theme="dark"] .admin-root .admin-content .admin-table-tools,
+html[data-theme="dark"] .admin-root .admin-content .admin-table-foot,
+html[data-theme="dark"] .admin-root .admin-content .admin-filter-toolbar,
+html[data-theme="dark"] .admin-root .admin-content [style*="background-color: rgb(252, 253, 254)"],
+html[data-theme="dark"] .admin-root .admin-content [style*="#fcfdfe"],
+html[data-theme="dark"] .admin-root .admin-content [style*="#FCFDFE"] {
+  border-color: #344a40 !important;
+  background-color: #19261f !important;
+  color: #d7e4dc !important;
+}
+
+html[data-theme="dark"] .admin-root .admin-content .admin-table td,
+html[data-theme="dark"] .admin-root .admin-content .admin-table td strong,
+html[data-theme="dark"] .admin-root .admin-content .admin-table td span:not(.admin-status),
+html[data-theme="dark"] .admin-root .admin-content .admin-table td small {
+  color: #c8d8cf !important;
+}
+
+html[data-theme="dark"] .admin-root .admin-content .admin-table td small,
+html[data-theme="dark"] .admin-root .admin-content .admin-table td [style*="#77857e"],
+html[data-theme="dark"] .admin-root .admin-content .admin-table td [style*="#8a9690"],
+html[data-theme="dark"] .admin-root .admin-content .admin-table td [style*="#8A9690"] {
+  color: #9fb3a8 !important;
+}
+
+html[data-theme="dark"] .admin-root .admin-content [style*="#f0f5f2"],
+html[data-theme="dark"] .admin-root .admin-content [style*="#F0F5F2"],
+html[data-theme="dark"] .admin-root .admin-content [style*="#f4f6f5"],
+html[data-theme="dark"] .admin-root .admin-content [style*="#F4F6F5"] {
+  border-color: #40564b !important;
+  background-color: #263a30 !important;
+  color: #bce5ce !important;
+}
+
+html[data-theme="dark"] .admin-root .admin-content [style*="#34443e"],
+html[data-theme="dark"] .admin-root .admin-content [style*="#465950"],
+html[data-theme="dark"] .admin-root .admin-content [style*="#34443E"],
+html[data-theme="dark"] .admin-root .admin-content [style*="#465950"] {
+  color: #d6e4dc !important;
+}
+
+html[data-theme="dark"] .admin-root .admin-content .admin-secondary-button,
+html[data-theme="dark"] .admin-root .admin-content .admin-filter-button,
+html[data-theme="dark"] .admin-root .admin-content .admin-select-button,
+html[data-theme="dark"] .admin-root .admin-content .admin-table-foot button {
+  border-color: #40564b !important;
+  background-color: #24332c !important;
+  color: #d6e4dc !important;
+}
+
+html[data-theme="dark"] .admin-root .admin-content .admin-primary-button {
+  border-color: #37866d !important;
+  background-color: #28745d !important;
+  color: #f4fff8 !important;
+}
+
+html[data-theme="dark"] .admin-root .admin-content .admin-table-foot button:disabled {
+  color: #71877b !important;
+}
+
+html[data-theme="dark"] .admin-root .admin-content .status-green {
+  background-color: #1d3b2e !important;
+  color: #91dfb4 !important;
+}
+html[data-theme="dark"] .admin-root .admin-content .status-amber {
+  background-color: #40351e !important;
+  color: #f3cf75 !important;
+}
+html[data-theme="dark"] .admin-root .admin-content .status-rose {
+  background-color: #402a2b !important;
+  color: #f0a49b !important;
+}
+html[data-theme="dark"] .admin-root .admin-content .status-gray {
+  background-color: #303b35 !important;
+  color: #c4d0c9 !important;
+}
+
+html[data-theme="dark"] .admin-root .admin-content input::placeholder,
+html[data-theme="dark"] .admin-root .admin-content textarea::placeholder,
+html[data-theme="dark"] .admin-root .admin-content .admin-table-search input::placeholder {
+  color: #91a79b !important;
+}
+
+html[data-theme="dark"] .theme-toggle {
+  border-color: #40564b !important;
+  background: #1b2922 !important;
+  color: #dce9e2 !important;
+}
+
+html[data-theme="dark"] .admin-root .admin-invoice-badge,
+html[data-theme="dark"] .admin-root .admin-payment-method-badge,
+html[data-theme="dark"] .admin-root .admin-booking-code-badge {
+  border-color: #40584b !important;
+  background-color: #24372e !important;
+  color: #bce5ce !important;
+}
+
+html[data-theme="dark"] .admin-root .admin-invoice-badge:hover,
+html[data-theme="dark"] .admin-root .admin-payment-method-badge:hover,
+html[data-theme="dark"] .admin-root .admin-booking-code-badge:hover {
+  border-color: #5b806b !important;
+  background-color: #2a4336 !important;
+  color: #d5f2e0 !important;
+}

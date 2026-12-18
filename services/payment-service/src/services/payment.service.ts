@@ -13,6 +13,26 @@ function isStaffRole(role?: string): boolean {
   return ["ADMIN", "SUPER_ADMIN", "HOTEL_HEAD", "HOTEL_MANAGER", "MANAGER", "HOTEL_STAFF", "STAFF"].includes(normalized);
 }
 
+function canonicalBillNumber(value: unknown, paymentId: string): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const suffix = `-${paymentId}`;
+  if (!value.toUpperCase().endsWith(suffix.toUpperCase())) return value;
+  const sequentialPart = value.slice(0, -suffix.length);
+  return /\/BILL\/\d{4}\/\d{4,}$/i.test(sequentialPart) ? sequentialPart : value;
+}
+
+function withCanonicalBillNumber<T extends PaymentEntity>(payment: T): T {
+  const metadata = (payment.metadata || {}) as Record<string, unknown>;
+  const original = typeof metadata.billNumber === "string" ? metadata.billNumber : typeof metadata.invoiceNumber === "string" ? metadata.invoiceNumber : undefined;
+  const billNumber = canonicalBillNumber(original, payment.id);
+  if (!original || !billNumber || billNumber === original) return payment;
+  return {
+    ...payment,
+    metadata: { ...metadata, billNumber, invoiceNumber: billNumber },
+    receiptUrl: payment.receiptUrl?.replace(encodeURIComponent(original), encodeURIComponent(billNumber)),
+  };
+}
+
 @Injectable()
 export class PaymentService {
   constructor(
@@ -387,7 +407,7 @@ export class PaymentService {
       return {
         success: true,
         paid: true,
-        billNumber: typeof metadata.billNumber === "string" ? metadata.billNumber : undefined,
+        billNumber: canonicalBillNumber(metadata.billNumber || metadata.invoiceNumber, payment.id),
       };
     }
 
@@ -529,12 +549,13 @@ export class PaymentService {
 
     if (payment.status === PaymentStatus.SUCCESS) {
       const metadata = (payment.metadata || {}) as Record<string, unknown>;
+      const normalizedPayment = withCanonicalBillNumber(payment);
       return {
         success: true,
         message: "Payment was already confirmed",
-        payment,
-        billNumber: typeof metadata.billNumber === "string" ? metadata.billNumber : undefined,
-        receiptUrl: payment.receiptUrl,
+        payment: normalizedPayment,
+        billNumber: canonicalBillNumber(metadata.billNumber || metadata.invoiceNumber, payment.id),
+        receiptUrl: normalizedPayment.receiptUrl,
       };
     }
 
@@ -601,9 +622,9 @@ export class PaymentService {
       hotelShort = "HTL";
     }
 
-    const count = await this.repo.countConfirmedInYear(year);
-    const seq = String(count + 1).padStart(4, "0");
-    const billNumber = `${hotelShort}/BILL/${year}/${seq}-${payment.id.toUpperCase()}`;
+    const sequence = await this.repo.nextInvoiceSequence(year);
+    const seq = String(sequence).padStart(4, "0");
+    const billNumber = `${hotelShort}/BILL/${year}/${seq}`;
     const txnId = (payment as any).razorpayPaymentId || (payment.provider === "STRIPE" ? payment.stripeIntentId : undefined) || `${demoMode ? "DEMO" : "TXN"}-${payment.id.toUpperCase()}`;
 
     const guestFullName = `${authoritativeBooking?.guest_first_name || ""} ${authoritativeBooking?.guest_last_name || ""}`.trim() || "Guest";
@@ -796,14 +817,15 @@ export class PaymentService {
     const payment = invoiceNumber
       ? records.find((record) => {
           const metadata = (record.metadata || {}) as Record<string, unknown>;
-          return metadata.billNumber === invoiceNumber || metadata.invoiceNumber === invoiceNumber;
+          const storedNumber = typeof metadata.billNumber === "string" ? metadata.billNumber : metadata.invoiceNumber;
+          return storedNumber === invoiceNumber || canonicalBillNumber(storedNumber, record.id) === invoiceNumber;
         }) || null
       : records.find((record) => record.status === PaymentStatus.SUCCESS) || records[0] || null;
     if (!payment) return null;
     if (!isStaffRole(role) && payment.userId !== userId) {
       throw new ForbiddenException("Not authorized to access this payment");
     }
-    return payment;
+    return withCanonicalBillNumber(payment);
   }
 
   async getPaymentHistoryByBookingId(bookingId: string, userId: string, role: string, authorization: string) {
@@ -823,13 +845,14 @@ export class PaymentService {
         return Boolean(metadata.billNumber || metadata.invoiceNumber);
       })
       .map((record) => {
-        const metadata = (record.metadata || {}) as Record<string, any>;
-        return { ...record, amount: Number(metadata.totalAmount ?? record.amount) };
+        const normalized = withCanonicalBillNumber(record);
+        const metadata = (normalized.metadata || {}) as Record<string, any>;
+        return { ...normalized, amount: Number(metadata.totalAmount ?? normalized.amount) };
       });
   }
 
   async getAdminPayments(hotelId?: string, authorization?: string) {
-    const payments = await this.repo.findAll();
+    const payments = (await this.repo.findAll()).map(withCanonicalBillNumber);
     if (!hotelId) return payments;
     if (!authorization) throw new UnauthorizedException("Authenticated session is required");
 
