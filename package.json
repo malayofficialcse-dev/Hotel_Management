@@ -19,6 +19,7 @@
     "@fontsource/inter": "^5.2.6",
     "@stripe/react-stripe-js": "^3.6.0",
     "@stripe/stripe-js": "^7.0.0",
+    "@supabase/supabase-js": "^2.120.1",
     "next": "^15.3.0",
     "qrcode.react": "^4.2.0",
     "react": "^19.0.0",

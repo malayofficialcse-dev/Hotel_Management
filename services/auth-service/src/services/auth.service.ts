@@ -15,7 +15,7 @@ export class AuthService {
     @Inject(GoogleOAuthService) private readonly googleOAuth: GoogleOAuthService,
   ) { }
 
-  private async findEmployeeByEmail(email: string): Promise<any | null> {
+  async findEmployeeByEmail(email: string): Promise<any | null> {
     try {
       const headers: Record<string, string> = {};
       if (env.INTERNAL_SERVICE_TOKEN) headers["x-internal-token"] = env.INTERNAL_SERVICE_TOKEN;

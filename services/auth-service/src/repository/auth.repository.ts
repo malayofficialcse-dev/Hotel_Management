@@ -14,6 +14,21 @@ export class AuthRepository {
     return this.prisma.user.findUnique({ where: { email } });
   }
 
+  async createSupabaseUser(data: { id: string; email: string; name: string; phone?: string; avatarUrl?: string; emailVerified: boolean; authProvider: string; role?: string }) {
+    return this.prisma.user.create({ data: {
+      id: data.id, email: data.email, name: data.name, phone: data.phone || null,
+      avatarUrl: data.avatarUrl || null, emailVerified: data.emailVerified,
+      authProvider: data.authProvider, role: data.role || "CUSTOMER", passwordHash: null,
+    } });
+  }
+
+  async updateSupabaseIdentity(id: string, data: { name: string; phone?: string; avatarUrl?: string; emailVerified: boolean; authProvider: string; role?: string }) {
+    return this.prisma.user.update({ where: { id }, data: {
+      name: data.name, phone: data.phone, avatarUrl: data.avatarUrl,
+      emailVerified: data.emailVerified, authProvider: data.authProvider, role: data.role,
+    } });
+  }
+
   async findByGoogleId(googleId: string) {
     return this.prisma.user.findUnique({ where: { googleId } });
   }

@@ -9,6 +9,7 @@ import { GoogleAuthButton } from "@/components/google-auth-button";
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
 import { AuthSplitLayout } from "@/app/auth/auth-split-layout";
+import { authErrorMessage } from "@/lib/auth-errors";
 
 function RegisterForm() {
   const router = useRouter();
@@ -21,27 +22,38 @@ function RegisterForm() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [confirmationMessage, setConfirmationMessage] = useState("");
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setLoading(true);
     setError("");
+    setConfirmationMessage("");
 
     try {
-      await api.register({
+      const result = await api.register({
         name,
         email,
         phone,
         password,
       });
 
+      if (result.confirmationRequired) {
+        setConfirmationMessage(result.message || "Check your email to confirm your account before signing in.");
+        return;
+      }
       if (returnUrl) {
         router.push(returnUrl);
       } else {
         router.push("/");
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Unable to create your account. Please try again.");
+      const message = e instanceof Error ? e.message : "Unable to create your account. Please try again.";
+      if (/already registered|already been registered|account with this email already exists/i.test(message)) {
+        setError("An account with this email already exists. Sign in or use Forgot password.");
+      } else {
+        setError(authErrorMessage(e, "Unable to create your account. Please try again."));
+      }
     } finally {
       setLoading(false);
     }
@@ -77,6 +89,11 @@ function RegisterForm() {
           {error && (
             <div role="alert" className="rounded-lg bg-red-50 border border-red-200 p-3.5 text-xs text-red-700">
               {error}
+            </div>
+          )}
+          {confirmationMessage && (
+            <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3.5 text-xs text-emerald-800">
+              {confirmationMessage} Open the email and click its confirmation link to activate your account.
             </div>
           )}
 

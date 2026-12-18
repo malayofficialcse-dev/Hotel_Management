@@ -35,32 +35,19 @@ function GoogleIcon() {
 
 export function GoogleAuthButton({ mode, returnUrl, disabled, onError }: GoogleAuthButtonProps) {
   const [loading, setLoading] = useState(false);
-  const [configNotice, setConfigNotice] = useState<{ redirectUri: string; message: string } | null>(null);
-
-  async function handleGoogleClick() {
+  async function handleGoogleClick(provider = "google") {
     if (loading || disabled) return;
     setLoading(true);
-    setConfigNotice(null);
     onError?.("");
 
     try {
-      const res = await api.getGoogleAuthUrl(returnUrl || undefined);
-      if (res.configured && res.authUrl) {
-        window.location.assign(res.authUrl);
-        return;
-      }
-      setConfigNotice({
-        redirectUri: res.redirectUri || "http://localhost:3000/auth/google/callback",
-        message:
-          res.message ||
-          "Google OAuth credentials are not configured yet on the auth service.",
-      });
-      setLoading(false);
+      const res = await api.getOAuthUrl(provider, returnUrl || undefined);
+      window.location.assign(res.url);
     } catch (error) {
       const message =
         error instanceof Error
           ? error.message
-          : "Unable to initialize Google authentication. Make sure the auth service is running.";
+          : `Unable to initialize ${provider} authentication.`;
       onError?.(message);
       setLoading(false);
     }
@@ -83,21 +70,14 @@ export function GoogleAuthButton({ mode, returnUrl, disabled, onError }: GoogleA
               : "Continue with Google"}
         </span>
       </button>
-
-      {configNotice && (
-        <div
-          role="status"
-          className="rounded-lg border border-amber-200 bg-amber-50/90 p-3.5 text-[11px] leading-relaxed text-amber-950"
-        >
-          <p className="font-semibold text-amber-900">Google OAuth setup required</p>
-          <p className="mt-1">{configNotice.message}</p>
-          <div className="mt-2 rounded border border-amber-200/80 bg-white/80 px-2.5 py-2 font-mono text-[10px] text-stone-700">
-            <div>GOOGLE_CLIENT_ID=...</div>
-            <div>GOOGLE_CLIENT_SECRET=...</div>
-            <div>GOOGLE_REDIRECT_URI={configNotice.redirectUri}</div>
-          </div>
-        </div>
-      )}
+      <div className="grid grid-cols-2 gap-2">
+        {[{ id: "azure", label: "Microsoft" }, { id: "spotify", label: "Spotify" }, { id: "github", label: "GitHub" }, { id: "apple", label: "Apple" }].map((provider) => (
+          <button key={provider.id} type="button" onClick={() => void handleGoogleClick(provider.id)} disabled={loading || disabled}
+            className="h-10 rounded-lg border border-stone-300 bg-white px-3 text-xs font-semibold text-stone-700 hover:bg-stone-50 disabled:opacity-60">
+            Continue with {provider.label}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

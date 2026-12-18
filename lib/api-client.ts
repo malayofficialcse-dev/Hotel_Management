@@ -1,5 +1,6 @@
 import { Hotel } from "./data";
 import { canPerform } from "./rbac";
+import { getSupabaseBrowserClient } from "./supabase";
 
 const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1").replace(/\/$/, "");
 const isLocalDevelopment = process.env.NODE_ENV === "development";
@@ -637,24 +638,11 @@ function refreshAccessToken(): Promise<string | null> {
       if (!refreshToken) return null;
 
       try {
-        const response = await fetch(`${API_BASE_URL}/auth/refresh`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Accept: "application/json" },
-          body: JSON.stringify({ refreshToken }),
-          cache: "no-store",
-        });
-        if (!response.ok) return null;
-
-        const result = await response.json() as {
-          tokens?: { accessToken?: string; refreshToken?: string };
-          data?: { tokens?: { accessToken?: string; refreshToken?: string } };
-        };
-        const tokens = result.tokens || result.data?.tokens;
-        if (!tokens?.accessToken || !tokens.refreshToken) return null;
-
-        window.localStorage.setItem("stayease-token", tokens.accessToken);
-        window.localStorage.setItem("stayease-refresh-token", tokens.refreshToken);
-        return tokens.accessToken;
+        const { data, error } = await getSupabaseBrowserClient().auth.refreshSession({ refresh_token: refreshToken });
+        if (error || !data.session) return null;
+        window.localStorage.setItem("stayease-token", data.session.access_token);
+        window.localStorage.setItem("stayease-refresh-token", data.session.refresh_token);
+        return data.session.access_token;
       } catch {
         return null;
       }
@@ -859,33 +847,82 @@ export const api = {
   getUser() { return getUser(); },
   async refreshSession() { return Boolean(await refreshAccessToken()); },
   async register(data: { email: string; password: string; name: string; phone?: string }) {
-    const result = await request<{
-      user: UserSession;
-      token?: string;
-      tokens?: { accessToken: string; refreshToken: string };
-    }>("/auth/register", { method: "POST", body: JSON.stringify(data) });
-    const token = persistAuthSession(result);
-    return { ...result, token };
+    const { data: result, error } = await getSupabaseBrowserClient().auth.signUp({ email: data.email.trim().toLowerCase(), password: data.password, options: { emailRedirectTo: `${window.location.origin}/auth/callback`, data: { full_name: data.name.trim(), phone: data.phone || "" } } });
+    if (error || !result.user) throw new Error(error?.message || "Unable to create your account");
+    if (result.user.identities?.length === 0) throw new Error("An account with this email already exists. Sign in or reset your password.");
+    if (!result.session) return { confirmationRequired: true, message: "We sent you an email confirmation link. Click the link to confirm your account and finish signing in." };
+    const synced = await api.syncSupabaseSession(result.session.access_token, result.session.refresh_token);
+    return { ...synced, confirmationRequired: false };
   },
   async login(data: { email: string; password: string }) {
+    const { data: result, error } = await getSupabaseBrowserClient().auth.signInWithPassword({ email: data.email.trim().toLowerCase(), password: data.password });
+    if (error || !result.session) throw new Error(error?.message || "Unable to sign in");
+    const synced = await api.syncSupabaseSession(result.session.access_token, result.session.refresh_token);
+    return { ...synced, token: result.session.access_token };
+  },
+  async adminLogin(data: { email: string; password: string }) {
+    // Staff and administrator credentials are managed by the auth service's
+    // employee directory/PostgreSQL, not by Supabase customer auth.
     const result = await request<{
+      success: boolean;
       user: UserSession;
       token?: string;
       tokens?: { accessToken: string; refreshToken: string };
-    }>("/auth/login", { method: "POST", body: JSON.stringify(data) });
-    const token = persistAuthSession(result);
-    return { ...result, token };
+    }>("/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ email: data.email.trim(), password: data.password }),
+    });
+    persistAuthSession(result);
+    return result;
   },
   async getGoogleAuthUrl(returnUrl?: string) {
-    const query = returnUrl ? `?returnUrl=${encodeURIComponent(returnUrl)}` : "";
-    return request<{
-      configured: boolean;
-      provider: string;
-      authUrl?: string;
-      redirectUri: string;
-      message?: string;
-    }>(`/auth/google/url${query}`);
+    return this.getOAuthUrl("google", returnUrl);
   },
+  async getOAuthUrl(provider: string, returnUrl?: string) {
+    const { data, error } = await getSupabaseBrowserClient().auth.signInWithOAuth({ provider: provider as any, options: { redirectTo: `${window.location.origin}/auth/callback${returnUrl ? `?returnUrl=${encodeURIComponent(returnUrl)}` : ""}` } });
+    if (error || !data.url) throw new Error(error?.message || "Unable to initialize OAuth sign-in");
+    return { success: true, provider, url: data.url };
+  },
+  async sendEmailOtp(email: string) {
+    const { error } = await getSupabaseBrowserClient().auth.signInWithOtp({ email: email.trim().toLowerCase(), options: { emailRedirectTo: `${window.location.origin}/auth/callback`, shouldCreateUser: false } });
+    if (error) throw new Error(error.message);
+    return { success: true, message: "If this account can sign in with email, a one-time code has been sent." };
+  },
+  async verifyEmailOtp(email: string, token: string) {
+    const { data, error } = await getSupabaseBrowserClient().auth.verifyOtp({ email: email.trim().toLowerCase(), token, type: "email" });
+    if (error || !data.session) throw new Error(error?.message || "Unable to verify email code");
+    return api.syncSupabaseSession(data.session.access_token, data.session.refresh_token);
+  },
+  async requestPasswordReset(email: string) {
+    const { error } = await getSupabaseBrowserClient().auth.resetPasswordForEmail(email.trim().toLowerCase(), { redirectTo: `${window.location.origin}/auth/reset-password` });
+    if (error) throw new Error(error.message);
+    return { success: true, message: "If an account exists, a recovery link has been sent." };
+  },
+  async updatePassword(password: string) {
+    const { error } = await getSupabaseBrowserClient().auth.updateUser({ password });
+    if (error) throw new Error(error.message);
+    return { success: true };
+  },
+  async exchangeSupabaseCode(code: string) {
+    const result = await request<{ user: UserSession; tokens: { accessToken: string; refreshToken: string } }>("/auth/supabase/exchange-code", { method: "POST", body: JSON.stringify({ code }) });
+    persistAuthSession(result);
+    return result;
+  },
+  async syncSupabaseSession(accessToken: string, refreshToken?: string) {
+    const result = await request<{ user: UserSession; mfaRequired?: boolean; tokens?: { accessToken: string; refreshToken: string } }>("/auth/supabase/session", { method: "POST", body: JSON.stringify({ accessToken, refreshToken }) });
+    persistAuthSession(result);
+    return result;
+  },
+  async getMfaFactors() { const { data, error } = await getSupabaseBrowserClient().auth.mfa.listFactors(); if (error) throw new Error(error.message); return data; },
+  async enrollMfa() { const { data, error } = await getSupabaseBrowserClient().auth.mfa.enroll({ factorType: "totp" }); if (error) throw new Error(error.message); return data; },
+  async challengeMfa(factorId: string) { const { data, error } = await getSupabaseBrowserClient().auth.mfa.challenge({ factorId }); if (error) throw new Error(error.message); return data; },
+  async verifyMfa(factorId: string, challengeId: string, code: string) {
+    const { data, error } = await getSupabaseBrowserClient().auth.mfa.verify({ factorId, challengeId, code });
+    if (error || !data.access_token) throw new Error(error?.message || "Unable to verify MFA code");
+    await api.syncSupabaseSession(data.access_token, data.refresh_token);
+    return data;
+  },
+  async removeMfa(factorId: string) { const { error } = await getSupabaseBrowserClient().auth.mfa.unenroll({ factorId }); if (error) throw new Error(error.message); return { success: true }; },
   async completeGoogleAuth(code: string, state: string) {
     const result = await request<{
       success: boolean;
@@ -916,6 +953,9 @@ export const api = {
   },
   logout() {
     if (typeof window !== "undefined") {
+      const accessToken = getToken();
+      if (accessToken) void fetch(`${API_BASE_URL}/auth/supabase/logout`, { method: "POST", headers: { Authorization: `Bearer ${accessToken}` } }).catch(() => undefined);
+      try { void getSupabaseBrowserClient().auth.signOut(); } catch { /* local credentials are cleared below */ }
       window.localStorage.removeItem("stayease-token");
       window.localStorage.removeItem("stayease-refresh-token");
       window.localStorage.removeItem("stayease-user");
@@ -931,9 +971,13 @@ export const api = {
     return res.user;
   },
   async updateProfile(data: { name?: string; phone?: string; currentPassword?: string; newPassword?: string }): Promise<UserSession & { phone?: string; createdAt?: string }> {
+    if (data.newPassword) {
+      const { error } = await getSupabaseBrowserClient().auth.updateUser({ password: data.newPassword });
+      if (error) throw new Error(error.message);
+    }
     const res = await request<{ success: boolean; message: string; user: UserSession & { phone?: string; createdAt?: string } }>("/auth/me", {
       method: "PATCH",
-      body: JSON.stringify(data),
+      body: JSON.stringify({ name: data.name, phone: data.phone }),
     });
     if (res.user && typeof window !== "undefined") {
       window.localStorage.setItem("stayease-user", JSON.stringify(res.user));

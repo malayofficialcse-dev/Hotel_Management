@@ -3,10 +3,33 @@ import type { Response } from "express";
 import { AuthService } from "../services/auth.service.js";
 import { RegisterDto, LoginDto, RefreshTokenDto, UpdateProfileDto, GoogleCallbackDto, GoogleTokenDto } from "../models/auth.dto.js";
 import { env } from "../config/env.js";
+import { SupabaseAuthService } from "../services/supabase-auth.service.js";
 
 @Controller()
 export class AuthController {
-  constructor(@Inject(AuthService) private readonly authService: AuthService) { }
+  constructor(@Inject(AuthService) private readonly authService: AuthService, @Inject(SupabaseAuthService) private readonly supabase: SupabaseAuthService) { }
+
+  private bearer(value?: string) {
+    if (!value?.startsWith("Bearer ")) throw new UnauthorizedException("Missing Bearer token");
+    return value.slice(7);
+  }
+
+  @Post("api/v1/auth/supabase/signup") signUp(@Body() body: any) { return this.supabase.signUp(body); }
+  @Post("api/v1/auth/supabase/login") signIn(@Body() body: any) { return this.supabase.signIn(body); }
+  @Post("api/v1/auth/supabase/otp") sendOtp(@Body() body: any) { return this.supabase.sendOtp(body.email, body.redirectTo); }
+  @Post("api/v1/auth/supabase/verify-otp") verifyOtp(@Body() body: any) { return this.supabase.verifyOtp(body); }
+  @Post("api/v1/auth/supabase/exchange-code") exchangeCode(@Body("code") code: string) { return this.supabase.exchangeCode(code); }
+  @Post("api/v1/auth/supabase/session") syncSession(@Body() body: any) { return this.supabase.syncSession(body.accessToken, body.refreshToken); }
+  @Post("api/v1/auth/supabase/oauth") oauth(@Body() body: any) { return this.supabase.oauthUrl(body.provider, body.redirectTo); }
+  @Post("api/v1/auth/supabase/password-reset") passwordReset(@Body() body: any) { return this.supabase.sendPasswordReset(body.email, body.redirectTo); }
+  @Post("api/v1/auth/supabase/password") updatePassword(@Headers("authorization") header: string, @Body("password") password: string) { return this.supabase.updatePassword(this.bearer(header), password); }
+  @Post("api/v1/auth/supabase/refresh") refreshSupabase(@Body("refreshToken") token: string) { return this.supabase.refresh(token); }
+  @Post("api/v1/auth/supabase/logout") logoutSupabase(@Headers("authorization") header: string) { return this.supabase.signOut(this.bearer(header)); }
+  @Get("api/v1/auth/supabase/mfa/factors") listMfa(@Headers("authorization") header: string) { return this.supabase.listFactors(this.bearer(header)); }
+  @Post("api/v1/auth/supabase/mfa/enroll") enrollMfa(@Headers("authorization") header: string) { return this.supabase.enrollTotp(this.bearer(header)); }
+  @Post("api/v1/auth/supabase/mfa/challenge") challengeMfa(@Headers("authorization") header: string, @Body("factorId") factorId: string) { return this.supabase.challengeFactor(this.bearer(header), factorId); }
+  @Post("api/v1/auth/supabase/mfa/verify") verifyMfa(@Headers("authorization") header: string, @Body() body: any) { return this.supabase.verifyFactor(this.bearer(header), body.factorId, body.challengeId, body.code); }
+  @Post("api/v1/auth/supabase/mfa/unenroll") unenrollMfa(@Headers("authorization") header: string, @Body("factorId") factorId: string) { return this.supabase.unenrollFactor(this.bearer(header), factorId); }
 
   @Get("health")
   healthCheck() {
@@ -68,7 +91,7 @@ export class AuthController {
       throw new UnauthorizedException("Missing Bearer token");
     }
     const token = authHeader.split(" ")[1];
-    return this.authService.validateToken(token);
+    return this.supabase.validate(token).then((user) => user ? { valid: true, user } : this.authService.validateToken(token));
   }
 
   // Public/Gateway validation endpoint via POST
@@ -79,7 +102,7 @@ export class AuthController {
     if (!token) {
       throw new UnauthorizedException("Missing token in body or Authorization header");
     }
-    return this.authService.validateToken(token);
+    return this.supabase.validate(token).then((user) => user ? { valid: true, user } : this.authService.validateToken(token));
   }
 
   // Inter-service internal token validation endpoint
@@ -90,6 +113,8 @@ export class AuthController {
     if (!token) {
       throw new UnauthorizedException("Missing token");
     }
+    const supabaseUser = await this.supabase.validate(token);
+    if (supabaseUser) return { valid: true, user: supabaseUser };
     const result = await this.authService.validateToken(token);
     if (!result.valid || !result.user) {
       throw new UnauthorizedException("Invalid or expired token");
@@ -103,6 +128,8 @@ export class AuthController {
       throw new UnauthorizedException("Missing Bearer token");
     }
     const token = authHeader.split(" ")[1];
+    const supabaseUser = await this.supabase.validate(token);
+    if (supabaseUser) return this.authService.getProfile(supabaseUser.id);
     const validation = await this.authService.validateToken(token);
     if (!validation.valid || !validation.user) {
       throw new UnauthorizedException("Invalid or expired token");

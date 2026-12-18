@@ -229,7 +229,7 @@ export default function AccountPage() {
                   Change password
                 </Button>
               </div>
-              <ToggleRow title="Two-step verification" description="Add an extra layer of security with a one-time code." />
+              <MfaManager />
               <div className="flex justify-between pt-4 text-[10px]"><button type="button" className="text-forest">Manage my data</button><button type="button" className="text-muted">Delete account</button></div>
             </Surface>
           </div>
@@ -250,4 +250,14 @@ function ToggleRow({ title, description, defaultChecked = false }: { title: stri
       </button>
     </div>
   );
+}
+
+function MfaManager() {
+  const [factors, setFactors] = useState<any[]>([]); const [enrollment, setEnrollment] = useState<any>(null); const [challengeId, setChallengeId] = useState(""); const [code, setCode] = useState(""); const [message, setMessage] = useState(""); const [busy, setBusy] = useState(false);
+  async function load() { try { const result = await api.getMfaFactors(); setFactors([...(result.totp || []), ...(result.phone || [])]); } catch (e) { setMessage(e instanceof Error ? e.message : "Sign in to manage MFA."); } }
+  useEffect(() => { void load(); }, []);
+  async function begin() { setBusy(true); setMessage(""); try { const result = await api.enrollMfa(); setEnrollment(result); const challenge = await api.challengeMfa(result.id); setChallengeId(challenge.id); } catch (e) { setMessage(e instanceof Error ? e.message : "Unable to start enrollment."); } finally { setBusy(false); } }
+  async function confirm() { setBusy(true); setMessage(""); try { await api.verifyMfa(enrollment.id, challengeId, code); setEnrollment(null); setCode(""); setMessage("Authenticator app enabled."); await load(); } catch (e) { setMessage(e instanceof Error ? e.message : "Code could not be verified."); } finally { setBusy(false); } }
+  async function remove(id: string) { setBusy(true); try { await api.removeMfa(id); setMessage("Authenticator factor removed."); await load(); } catch (e) { setMessage(e instanceof Error ? e.message : "Unable to remove factor."); } finally { setBusy(false); } }
+  return <div className="border-b border-line py-4 text-[10px]"><div className="flex items-center justify-between gap-3"><div><p className="font-semibold">Two-step verification</p><p className="mt-1 text-muted">Use an authenticator app to add a one-time code at sign-in.</p></div>{!enrollment && <Button variant="outline" className="min-h-8" disabled={busy} onClick={() => void begin()}>{factors.length ? "Add authenticator" : "Set up MFA"}</Button>}</div>{factors.map(factor => <div key={factor.id} className="mt-2 flex items-center justify-between rounded bg-mist p-2"><span>{factor.friendly_name || "Authenticator app"} · {factor.status}</span><button className="text-red-700" disabled={busy} onClick={() => void remove(factor.id)}>Remove</button></div>)}{enrollment && <div className="mt-3 space-y-2 rounded border border-line p-3"><p>Scan this QR code in your authenticator app:</p>{enrollment.totp?.qr_code && <img alt="Authenticator setup QR code" src={enrollment.totp.qr_code} className="h-36 w-36" />}<p className="break-all font-mono">{enrollment.totp?.secret}</p><div className="flex gap-2"><input inputMode="numeric" value={code} onChange={e => setCode(e.target.value)} placeholder="6-digit code" className="h-9 min-w-0 rounded border px-2" /><Button className="min-h-9" disabled={busy || code.length < 6} onClick={() => void confirm()}>Verify</Button></div></div>}{message && <p role="status" className="mt-2 text-forest">{message}</p>}</div>;
 }

@@ -7,8 +7,8 @@ import { api } from "@/lib/api-client";
 
 export default function AdminLoginPage() {
   const router = useRouter();
-  const [email, setEmail] = useState("mala@gmail.com");
-  const [password, setPassword] = useState("123456");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -37,7 +37,7 @@ export default function AdminLoginPage() {
     setLoading(true);
 
     try {
-      const response = await api.login({ email, password });
+      const response = await api.adminLogin({ email, password });
       if (response.user.role === "CUSTOMER") {
         api.logout();
         setError("Access restricted: Customer accounts cannot access the administrative staff console.");
@@ -123,9 +123,6 @@ export default function AdminLoginPage() {
             </div>
 
             <div className="rounded-lg bg-emerald-950/40 border border-emerald-800/30 p-3 text-[11px] text-emerald-300/80 space-y-1">
-              <div>
-                <span className="font-semibold text-emerald-300">Admin Account:</span> <code className="text-white">mala@gmail.com</code> &middot; Pass: <code className="text-white">123456</code>
-              </div>
               <div>
                 <span className="font-semibold text-emerald-300">Staff Login:</span> Use your <span className="text-white font-medium">Employee Code</span> (the code shown in Employees, e.g. <code className="text-white">IRB/EMP/0003</code>) or work email. On the first sign-in, enter that same code as the temporary password.
               </div>

@@ -9,6 +9,7 @@ import { GoogleAuthButton } from "@/components/google-auth-button";
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
 import { AuthSplitLayout } from "@/app/auth/auth-split-layout";
+import { authErrorMessage } from "@/lib/auth-errors";
 
 function LoginForm() {
   const router = useRouter();
@@ -21,10 +22,42 @@ function LoginForm() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [emailMessage, setEmailMessage] = useState("");
+  const [mfa, setMfa] = useState<{ factorId: string; challengeId: string } | null>(null);
+  const [mfaCode, setMfaCode] = useState("");
+  const [otpSent, setOtpSent] = useState(false);
+  const [emailCode, setEmailCode] = useState("");
+
+  async function sendMagicLink() {
+    setLoading(true); setError(""); setEmailMessage("");
+    try { const result = await api.sendEmailOtp(email); setEmailMessage(result.message); setOtpSent(true); }
+    catch (e) { setError(authErrorMessage(e, "Unable to send sign-in code.")); }
+    finally { setLoading(false); }
+  }
+
+  async function verifyEmailCode(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setLoading(true); setError("");
+    try { await api.verifyEmailOtp(email, emailCode); router.replace(returnUrl || "/"); }
+    catch (e) { setError(authErrorMessage(e, "Unable to verify email code.")); }
+    finally { setLoading(false); }
+  }
 
   useEffect(() => {
     if (oauthError) setError(oauthError);
   }, [oauthError]);
+
+  useEffect(() => {
+    if (searchParams.get("mfa") !== "required") return;
+    (async () => {
+      try {
+        const factors = await api.getMfaFactors();
+        const factor = [...(factors.totp || []), ...(factors.phone || [])].find((item: any) => item.status === "verified");
+        if (!factor) throw new Error("No verified second factor is available for this account.");
+        const challenge = await api.challengeMfa(factor.id);
+        setMfa({ factorId: factor.id, challengeId: challenge.id });
+      } catch (e) { setError(e instanceof Error ? e.message : "Unable to start MFA challenge."); }
+    })();
+  }, [searchParams]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -32,17 +65,32 @@ function LoginForm() {
     setError("");
 
     try {
-      await api.login({ email, password });
+      const result = await api.login({ email, password });
+      if (result.mfaRequired) {
+        const factors = await api.getMfaFactors();
+        const factor = [...(factors.totp || []), ...(factors.phone || [])].find((item: any) => item.status === "verified");
+        if (!factor) throw new Error("This account requires MFA, but no verified factor was found. Contact support.");
+        const challenge = await api.challengeMfa(factor.id);
+        setMfa({ factorId: factor.id, challengeId: challenge.id });
+        return;
+      }
       if (returnUrl) {
         router.push(returnUrl);
       } else {
         router.push("/");
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Unable to sign in. Please verify your credentials.");
+      setError(authErrorMessage(e, "Unable to sign in. Please verify your credentials."));
     } finally {
       setLoading(false);
     }
+  }
+
+  async function verifyMfa(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); if (!mfa) return; setLoading(true); setError("");
+    try { await api.verifyMfa(mfa.factorId, mfa.challengeId, mfaCode); router.replace(returnUrl || "/"); }
+    catch (e) { setError(e instanceof Error ? e.message : "Unable to verify your code."); }
+    finally { setLoading(false); }
   }
 
   return (
@@ -71,12 +119,25 @@ function LoginForm() {
           </p>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-8 space-y-4">
+        {mfa ? <form onSubmit={verifyMfa} className="p-8 space-y-4">
+          <h2 className="text-lg font-semibold text-stone-900">Two-step verification</h2>
+          <p className="text-xs text-stone-600">Enter the current code from your authenticator app.</p>
+          {error && <div role="alert" className="rounded-lg bg-red-50 border border-red-200 p-3 text-xs text-red-700">{error}</div>}
+          <input autoFocus required inputMode="numeric" pattern="[0-9]{6}" value={mfaCode} onChange={e => setMfaCode(e.target.value)} placeholder="6-digit code" className="h-11 w-full rounded-lg border border-stone-300 px-3 text-center tracking-[0.3em]" />
+          <button disabled={loading} className="h-11 w-full rounded-lg bg-forest text-sm font-semibold text-white disabled:opacity-50">{loading ? "Verifying…" : "Verify and sign in"}</button>
+        </form> : otpSent ? <form onSubmit={verifyEmailCode} className="p-8 space-y-4">
+          <h2 className="text-lg font-semibold text-stone-900">Check your email</h2><p className="text-xs text-stone-600">Enter the six-digit code from your email to finish signing in. This flow uses a code, not an email link.</p>
+          {error && <div role="alert" className="rounded-lg bg-red-50 border border-red-200 p-3 text-xs text-red-700">{error}</div>}
+          <input required inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={emailCode} onChange={e => setEmailCode(e.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="6-digit email code" className="h-11 w-full rounded-lg border border-stone-300 px-3" />
+          <button disabled={loading} className="h-11 w-full rounded-lg bg-forest text-sm font-semibold text-white disabled:opacity-50">{loading ? "Verifying…" : "Verify email code"}</button>
+          <button type="button" onClick={() => setOtpSent(false)} className="w-full text-xs text-stone-600 underline">Back to password sign in</button>
+        </form> : <form onSubmit={handleSubmit} className="p-8 space-y-4">
           {error && (
             <div role="alert" className="rounded-lg bg-red-50 border border-red-200 p-3.5 text-xs text-red-700">
               {error}
             </div>
           )}
+          {emailMessage && <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3.5 text-xs text-emerald-800">{emailMessage}</div>}
 
           <GoogleAuthButton
             mode="signin"
@@ -112,6 +173,7 @@ function LoginForm() {
               <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider">
                 Password
               </label>
+              <Link href="/auth/forgot-password" className="text-xs font-medium text-forest hover:underline">Forgot password?</Link>
             </div>
             <div className="relative">
               <input
@@ -140,6 +202,11 @@ function LoginForm() {
             {loading ? "Signing in…" : "Sign In to StayEase"}
           </button>
 
+          <button type="button" onClick={() => void sendMagicLink()} disabled={loading || !email}
+            className="w-full h-10 rounded-lg border border-stone-300 bg-white text-xs font-semibold text-stone-700 hover:bg-stone-50 disabled:opacity-50">
+            Email me a one-time code
+          </button>
+
           <div className="pt-4 border-t border-stone-100 text-center text-xs text-stone-600">
             Don&apos;t have an account yet?{" "}
             <Link
@@ -149,7 +216,7 @@ function LoginForm() {
               Create free guest account
             </Link>
           </div>
-        </form>
+        </form>}
       </div>
 
       <div className="mt-8 text-center text-xs text-stone-500">
