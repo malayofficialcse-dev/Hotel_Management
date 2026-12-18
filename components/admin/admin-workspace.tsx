@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { api, type AdminBooking, type AdminDepartment, type AdminEmployee, type AdminHotel, type AdminOffer, type AdminPayment, type AdminReview, type AdminRoom, type AdminRoomOccupancyDay, type HousekeepingTask } from "@/lib/api-client";
+import { api, type AdminBooking, type AdminDepartment, type AdminEmployee, type AdminHotel, type AdminOffer, type AdminPayment, type AdminReview, type AdminRoom, type AdminRoomOccupancyDay, type HousekeepingTask, type RestaurantOrder, type RestaurantOrderPaymentRecord } from "@/lib/api-client";
 import { exportToExcel } from "@/lib/export-excel";
 import { DownloadIcon } from "@/components/icons";
 import { AdminPagination } from "./admin-pagination";
@@ -1927,16 +1927,31 @@ function Dashboard() {
 function Reports() {
   const [bookings, setBookings] = useState<AdminBooking[] | null>(null);
   const [payments, setPayments] = useState<AdminPayment[] | null>(null);
+  const [restaurantOrders, setRestaurantOrders] = useState<RestaurantOrder[] | null>(null);
+  const [restaurantPayments, setRestaurantPayments] = useState<RestaurantOrderPaymentRecord[] | null>(null);
+  const [hotels, setHotels] = useState<AdminHotel[] | null>(null);
+  const [rooms, setRooms] = useState<AdminRoom[] | null>(null);
   const [error, setError] = useState("");
   const [periodMonths, setPeriodMonths] = useState<6 | 12>(6);
   const [loading, setLoading] = useState(true);
   useEffect(() => {
     let active = true;
-    Promise.allSettled([api.getAdminReservations(), api.getAdminPayments()]).then(([bookingResult, paymentResult]) => {
+    Promise.allSettled([
+      api.getAdminReservations(),
+      api.getAdminHotelPayments(),
+      api.getAdminRestaurantOrders(),
+      api.getAdminRestaurantOrderPayments(),
+      api.getAdminHotels(),
+      api.getAdminRooms(),
+    ]).then(([bookingResult, paymentResult, restaurantOrderResult, restaurantPaymentResult, hotelResult, roomResult]) => {
       if (!active) return;
       if (bookingResult.status === "fulfilled") setBookings(bookingResult.value.bookings);
       if (paymentResult.status === "fulfilled") setPayments(paymentResult.value);
-      const failures = [bookingResult, paymentResult].filter((result) => result.status === "rejected").length;
+      if (restaurantOrderResult.status === "fulfilled") setRestaurantOrders(restaurantOrderResult.value);
+      if (restaurantPaymentResult.status === "fulfilled") setRestaurantPayments(restaurantPaymentResult.value);
+      if (hotelResult.status === "fulfilled") setHotels(hotelResult.value);
+      if (roomResult.status === "fulfilled") setRooms(roomResult.value);
+      const failures = [bookingResult, paymentResult, restaurantOrderResult, restaurantPaymentResult, hotelResult, roomResult].filter((result) => result.status === "rejected").length;
       if (failures) setError(`${failures} data source${failures === 1 ? "" : "s"} could not be reached.`);
       setLoading(false);
     });
@@ -1962,9 +1977,17 @@ function Reports() {
     () => payments?.filter((payment) => monthKeys.has(reportMonthKey(payment.createdAt))) ?? null,
     [payments, monthKeys],
   );
+  const periodRestaurantOrders = useMemo(
+    () => restaurantOrders?.filter((order) => monthKeys.has(reportMonthKey(order.createdAt))) ?? null,
+    [restaurantOrders, monthKeys],
+  );
+  const periodRestaurantPayments = useMemo(
+    () => restaurantPayments?.filter((payment) => monthKeys.has(reportMonthKey(payment.paidAt || payment.createdAt))) ?? null,
+    [restaurantPayments, monthKeys],
+  );
   const monthlyData = useMemo(() => {
     const monthIndex = new Map(monthBuckets.map((month, index) => [month.key, index]));
-    const rows = monthBuckets.map((month) => ({ ...month, bookings: 0, revenue: 0 }));
+    const rows = monthBuckets.map((month) => ({ ...month, bookings: 0, revenue: 0, foodRevenue: 0 }));
     for (const booking of periodBookings || []) {
       const index = monthIndex.get(reportMonthKey(booking.created_at || booking.check_in_date));
       if (index !== undefined) rows[index].bookings += 1;
@@ -1973,8 +1996,12 @@ function Reports() {
       const index = monthIndex.get(reportMonthKey(payment.createdAt));
       if (index !== undefined) rows[index].revenue += netCollectedPayment(payment);
     }
+    for (const payment of periodRestaurantPayments || []) {
+      const index = monthIndex.get(reportMonthKey(payment.paidAt || payment.createdAt));
+      if (index !== undefined && payment.status.toUpperCase() === "SUCCESS") rows[index].foodRevenue += Number(payment.amount) || 0;
+    }
     return rows;
-  }, [monthBuckets, periodBookings, periodPayments]);
+  }, [monthBuckets, periodBookings, periodPayments, periodRestaurantPayments]);
 
   const netRevenue = periodPayments?.reduce((sum, payment) => sum + netCollectedPayment(payment), 0);
   const averageBookingValue = periodBookings?.length
@@ -2032,6 +2059,106 @@ function Reports() {
       .sort((a, b) => b.value - a.value)
       .slice(0, 6);
   }, [periodBookings]);
+  const hotelRevenue = useMemo(() => {
+    const names = new Map<string, string>();
+    for (const booking of periodBookings || []) {
+      names.set(booking.hotel_id, booking.hotel_name);
+      names.set(booking.hotel_name, booking.hotel_name);
+    }
+    const bookingByReference = new Map<string, AdminBooking>();
+    for (const booking of periodBookings || []) {
+      bookingByReference.set(booking.id.toLowerCase(), booking);
+      bookingByReference.set(booking.booking_code.toLowerCase(), booking);
+    }
+    const totals = new Map<string, { label: string; revenue: number; bookings: number }>();
+    for (const booking of periodBookings || []) {
+      const row = totals.get(booking.hotel_id) || { label: booking.hotel_name, revenue: 0, bookings: 0 };
+      row.bookings += 1;
+      totals.set(booking.hotel_id, row);
+    }
+    for (const payment of periodPayments || []) {
+      const booking = bookingByReference.get(payment.bookingId?.toLowerCase() || "") || bookingByReference.get(payment.bookingCode.toLowerCase());
+      const label = booking?.hotel_name || payment.metadata?.hotelName || names.get(payment.hotelId || "");
+      if (!label) continue;
+      const key = booking?.hotel_id || label;
+      const row = totals.get(key) || { label, revenue: 0, bookings: 0 };
+      row.revenue += netCollectedPayment(payment);
+      totals.set(key, row);
+    }
+    return Array.from(totals.values()).sort((a, b) => b.revenue - a.revenue).slice(0, 7);
+  }, [periodBookings, periodPayments]);
+  const hotelPaymentMethods = useMemo(() => paymentMethodSegments(periodPayments || []), [periodPayments]);
+  const foodPaymentMethods = useMemo(() => paymentMethodSegments(periodRestaurantPayments || []), [periodRestaurantPayments]);
+  const restaurantProducts = useMemo(() => {
+    const products = new Map<string, { label: string; quantity: number; revenue: number }>();
+    let ledgerItemCount = 0;
+    for (const payment of periodRestaurantPayments || []) {
+      if (payment.status.toUpperCase() !== "SUCCESS") continue;
+      for (const item of payment.items || []) {
+        ledgerItemCount += item.quantity;
+        const row = products.get(item.name) || { label: item.name, quantity: 0, revenue: 0 };
+        row.quantity += item.quantity;
+        row.revenue += item.lineTotal;
+        products.set(item.name, row);
+      }
+    }
+    if (!ledgerItemCount) {
+      for (const order of periodRestaurantOrders || []) {
+        if (order.paymentStatus !== "PAID") continue;
+        for (const item of order.items) {
+          const row = products.get(item.name) || { label: item.name, quantity: 0, revenue: 0 };
+          row.quantity += item.quantity;
+          row.revenue += item.lineTotal;
+          products.set(item.name, row);
+        }
+      }
+    }
+    return Array.from(products.values()).sort((a, b) => b.revenue - a.revenue).slice(0, 7);
+  }, [periodRestaurantPayments, periodRestaurantOrders]);
+  const restaurantMix = useMemo(() => {
+    const totals = new Map<string, { label: string; orders: number; revenue: number }>();
+    for (const order of periodRestaurantOrders || []) {
+      const row = totals.get(order.restaurantName) || { label: order.restaurantName, orders: 0, revenue: 0 };
+      row.orders += 1;
+      totals.set(order.restaurantName, row);
+    }
+    for (const payment of periodRestaurantPayments || []) {
+      if (payment.status.toUpperCase() !== "SUCCESS") continue;
+      const label = payment.restaurantName || "Restaurant";
+      const row = totals.get(label) || { label, orders: 0, revenue: 0 };
+      row.revenue += Number(payment.amount) || 0;
+      totals.set(label, row);
+    }
+    return Array.from(totals.values()).sort((a, b) => b.revenue - a.revenue).slice(0, 7);
+  }, [periodRestaurantOrders, periodRestaurantPayments]);
+  const roomInventory = useMemo(() => {
+    const grouped = new Map<string, number>();
+    for (const room of rooms || []) grouped.set(room.name, (grouped.get(room.name) || 0) + room.totalInventory);
+    return Array.from(grouped, ([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value).slice(0, 7);
+  }, [rooms]);
+  const roomPricing = useMemo(() => {
+    const grouped = new Map<string, { total: number; count: number }>();
+    for (const room of rooms || []) {
+      const row = grouped.get(room.name) || { total: 0, count: 0 };
+      row.total += room.price;
+      row.count += 1;
+      grouped.set(room.name, row);
+    }
+    return Array.from(grouped, ([label, row]) => ({ label, value: row.total / row.count }))
+      .sort((a, b) => b.value - a.value).slice(0, 7);
+  }, [rooms]);
+  const hotelRatings = useMemo(() => (hotels || []).map((hotel) => ({ label: hotel.name, value: hotel.rating }))
+    .sort((a, b) => b.value - a.value).slice(0, 7), [hotels]);
+  const hotelCategories = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const hotel of hotels || []) {
+      const category = hotel.category?.trim() || "Uncategorized";
+      counts.set(category, (counts.get(category) || 0) + 1);
+    }
+    return Array.from(counts, ([label, value], index) => ({ label, value, color: reportStatusColor(label, index) }));
+  }, [hotels]);
+  const hotelCount = hotels?.length;
+  const roomCount = rooms?.reduce((sum, room) => sum + room.totalInventory, 0);
   const currentUser = api.getUser();
   const isPortfolioAdmin = currentUser?.role === "ADMIN" || currentUser?.email?.toLowerCase() === "mala@gmail.com";
 
@@ -2053,6 +2180,38 @@ function Reports() {
       sheetName: "Summary Report",
       headers,
       rows,
+      sheets: [
+        {
+          sheetName: "Hotel Payments",
+          headers: ["Payment ID", "Booking Code", "Status", "Method", "Provider", "Amount (INR)", "Created At"],
+          rows: (periodPayments || []).map((payment) => [payment.id, payment.bookingCode, payment.status, payment.paymentMethod || "Unspecified", payment.provider, payment.amount, payment.createdAt]),
+        },
+        {
+          sheetName: "Restaurant Orders",
+          headers: ["Order Number", "Restaurant", "Status", "Payment Status", "Total (INR)", "Created At"],
+          rows: (periodRestaurantOrders || []).map((order) => [order.orderNumber, order.restaurantName, order.status, order.paymentStatus, order.total, order.createdAt]),
+        },
+        {
+          sheetName: "Food Payments",
+          headers: ["Payment ID", "Booking Code", "Restaurant", "Status", "Method", "Amount (INR)", "Paid At"],
+          rows: (periodRestaurantPayments || []).map((payment) => [payment.id, payment.bookingCode, payment.restaurantName || "", payment.status, payment.paymentMethod || payment.provider, payment.amount, payment.paidAt || payment.createdAt]),
+        },
+        {
+          sheetName: "Menu Item Sales",
+          headers: ["Menu Item", "Units Sold", "Sales (INR)"],
+          rows: restaurantProducts.map((item) => [item.label, item.quantity, item.revenue]),
+        },
+        {
+          sheetName: "Room Inventory",
+          headers: ["Room Type", "Inventory"],
+          rows: roomInventory.map((room) => [room.label, room.value]),
+        },
+        {
+          sheetName: "Hotels",
+          headers: ["Hotel", "City", "Category", "Rating", "Active"],
+          rows: (hotels || []).map((hotel) => [hotel.name, hotel.city, hotel.category, hotel.rating, hotel.isActive]),
+        },
+      ],
     });
   }
 
@@ -2076,6 +2235,13 @@ function Reports() {
       <ReportMetric label="Net collected revenue" value={netRevenue === undefined ? loading ? "Loading…" : "Unavailable" : formatReportCurrency(netRevenue)} detail="Successful payments less refunds" />
       <ReportMetric label="Payment records" value={periodPayments ? formatNumber(periodPayments.length) : loading ? "Loading…" : "Unavailable"} detail={`${periodMonths}-month period`} />
       <ReportMetric label="Average booking value" value={averageBookingValue === null ? periodBookings ? "—" : loading ? "Loading…" : "Unavailable" : formatReportCurrency(averageBookingValue)} detail="Reservation value per booking" />
+    </div>
+
+    <div className="reports-kpi-grid reports-kpi-grid-secondary">
+      <ReportMetric label="Restaurant orders" value={periodRestaurantOrders ? formatNumber(periodRestaurantOrders.length) : loading ? "Loading…" : "Unavailable"} detail="Food orders created in this period" />
+      <ReportMetric label="Restaurant revenue" value={periodRestaurantPayments ? formatReportCurrency(periodRestaurantPayments.reduce((sum, payment) => sum + (payment.status.toUpperCase() === "SUCCESS" ? Number(payment.amount) || 0 : 0), 0)) : loading ? "Loading…" : "Unavailable"} detail="Successful restaurant payments" />
+      <ReportMetric label="Hotels in scope" value={hotelCount === undefined ? loading ? "Loading…" : "Unavailable" : formatNumber(hotelCount)} detail="Available hotel records" />
+      <ReportMetric label="Room inventory" value={roomCount === undefined ? loading ? "Loading…" : "Unavailable" : formatNumber(roomCount)} detail="Rooms across available room types" />
     </div>
 
     <div className="reports-chart-grid">
@@ -2123,8 +2289,55 @@ function Reports() {
             ? <ReportHorizontalBars items={roomTypeDemand} formatValue={formatNumber} />
             : <div className="admin-empty">No room type demand is available for this period.</div>}
       </section>
+      <section className="admin-panel reports-panel reports-panel-wide">
+        <div className="admin-panel-heading"><div><h2>Hotel performance</h2><p>Net collected revenue and booking volume by property</p></div></div>
+        {periodBookings === null || periodPayments === null
+          ? <div className="admin-empty">{loading ? "Loading hotel performance…" : "Hotel performance data is unavailable."}</div>
+          : hotelRevenue.length ? <ReportGroupedBars items={hotelRevenue.map((item) => ({ label: item.label, primary: item.revenue, secondary: item.bookings }))} primaryLabel="Revenue" secondaryLabel="Bookings" primaryFormat={formatReportCurrency} secondaryFormat={formatNumber} />
+            : <div className="admin-empty">No hotel performance data is available for this period.</div>}
+      </section>
+      <section className="admin-panel reports-panel">
+        <div className="admin-panel-heading"><div><h2>Hotel payment methods</h2><p>Successful and pending transactions by method</p></div></div>
+        {periodPayments === null ? <div className="admin-empty">{loading ? "Loading hotel payments…" : "Hotel payment data is unavailable."}</div> : <ReportDonut segments={hotelPaymentMethods} centerLabel="Methods" />}
+      </section>
+      <section className="admin-panel reports-panel">
+        <div className="admin-panel-heading"><div><h2>Room inventory mix</h2><p>Available inventory grouped by room type</p></div></div>
+        {rooms === null ? <div className="admin-empty">{loading ? "Loading room inventory…" : "Room inventory is unavailable."}</div> : roomInventory.length ? <ReportHorizontalBars items={roomInventory} formatValue={formatNumber} /> : <div className="admin-empty">No room inventory is available.</div>}
+      </section>
+      <section className="admin-panel reports-panel">
+        <div className="admin-panel-heading"><div><h2>Average room pricing</h2><p>Listed nightly price by room type</p></div></div>
+        {rooms === null ? <div className="admin-empty">{loading ? "Loading room prices…" : "Room pricing is unavailable."}</div> : roomPricing.length ? <ReportHorizontalBars items={roomPricing} formatValue={formatReportCurrency} /> : <div className="admin-empty">No room pricing is available.</div>}
+      </section>
+      <section className="admin-panel reports-panel">
+        <div className="admin-panel-heading"><div><h2>Hotel guest ratings</h2><p>Current average rating by property</p></div></div>
+        {hotels === null ? <div className="admin-empty">{loading ? "Loading hotel ratings…" : "Hotel ratings are unavailable."}</div> : hotelRatings.length ? <ReportHorizontalBars items={hotelRatings} formatValue={(value) => `${value.toFixed(1)} / 5`} /> : <div className="admin-empty">No hotel ratings are available.</div>}
+      </section>
+      <section className="admin-panel reports-panel">
+        <div className="admin-panel-heading"><div><h2>Hotel portfolio mix</h2><p>Hotels by category</p></div></div>
+        {hotels === null ? <div className="admin-empty">{loading ? "Loading hotel categories…" : "Hotel category data is unavailable."}</div> : <ReportDonut segments={hotelCategories} centerLabel="Hotels" />}
+      </section>
+      <div className="reports-section-heading"><span>Restaurant analytics</span><p>Food orders, menu item sales, and restaurant payments</p></div>
+      <section className="admin-panel reports-panel reports-panel-wide">
+        <div className="admin-panel-heading"><div><h2>Restaurant performance</h2><p>Successful payment revenue compared with order volume</p></div></div>
+        {periodRestaurantOrders === null || periodRestaurantPayments === null
+          ? <div className="admin-empty">{loading ? "Loading restaurant performance…" : "Restaurant performance data is unavailable."}</div>
+          : restaurantMix.length ? <ReportGroupedBars items={restaurantMix.map((item) => ({ label: item.label, primary: item.revenue, secondary: item.orders }))} primaryLabel="Revenue" secondaryLabel="Orders" primaryFormat={formatReportCurrency} secondaryFormat={formatNumber} />
+            : <div className="admin-empty">No restaurant orders or payments are available for this period.</div>}
+      </section>
+      <section className="admin-panel reports-panel">
+        <div className="admin-panel-heading"><div><h2>Restaurant payment methods</h2><p>Food order transactions by method</p></div></div>
+        {periodRestaurantPayments === null ? <div className="admin-empty">{loading ? "Loading restaurant payments…" : "Restaurant payment data is unavailable."}</div> : <ReportDonut segments={foodPaymentMethods} centerLabel="Payments" />}
+      </section>
+      <section className="admin-panel reports-panel reports-panel-wide">
+        <div className="admin-panel-heading"><div><h2>Best selling menu items</h2><p>Paid item quantities and sales value</p></div></div>
+        {periodRestaurantPayments === null ? <div className="admin-empty">{loading ? "Loading menu sales…" : "Menu sales data is unavailable."}</div> : restaurantProducts.length ? <ReportGroupedBars items={restaurantProducts.map((item) => ({ label: item.label, primary: item.revenue, secondary: item.quantity }))} primaryLabel="Sales" secondaryLabel="Units" primaryFormat={formatReportCurrency} secondaryFormat={formatNumber} /> : <div className="admin-empty">No paid menu item sales are available for this period.</div>}
+      </section>
+      <section className="admin-panel reports-panel reports-panel-wide">
+        <div className="admin-panel-heading"><div><h2>Hotel and restaurant revenue mix</h2><p>Monthly successful collection comparison across both businesses</p></div></div>
+        {periodPayments === null || periodRestaurantPayments === null ? <div className="admin-empty">{loading ? "Loading revenue comparison…" : "Revenue comparison data is unavailable."}</div> : <ReportRevenueMixChart data={monthlyData} />}
+      </section>
     </div>
-    <p className="reports-footnote">All charts use live records from the reservation and payment services. Failed sources are marked unavailable; no sample values are added.</p>
+    <p className="reports-footnote">Reports use live reservation, hotel payment, restaurant order, and restaurant payment records. Failed sources are marked unavailable; no sample values are added.</p>
   </>;
 }
 
@@ -2181,9 +2394,80 @@ function ReportMetric({ label, value, detail }: { label: string; value: string; 
   );
 }
 
-type ReportMonthlyDatum = { key: string; label: string; bookings: number; revenue: number };
+type ReportMonthlyDatum = { key: string; label: string; bookings: number; revenue: number; foodRevenue: number };
 type ReportSegment = { label: string; value: number; color: string };
 type ReportBarItem = { label: string; value: number };
+
+function paymentMethodSegments(payments: Array<AdminPayment | RestaurantOrderPaymentRecord>): ReportSegment[] {
+  const counts = new Map<string, number>();
+  for (const payment of payments) {
+    const method = payment.paymentMethod?.trim() || payment.provider?.trim() || "Unspecified";
+    counts.set(method, (counts.get(method) || 0) + 1);
+  }
+  return Array.from(counts, ([label, value], index) => ({ label, value, color: reportStatusColor(label, index) }));
+}
+
+function ReportGroupedBars({ items, primaryLabel, secondaryLabel, primaryFormat, secondaryFormat }: {
+  items: Array<{ label: string; primary: number; secondary: number }>;
+  primaryLabel: string;
+  secondaryLabel: string;
+  primaryFormat: (value: number) => string;
+  secondaryFormat: (value: number) => string;
+}) {
+  const primaryMax = Math.max(...items.map((item) => item.primary), 1);
+  const secondaryMax = Math.max(...items.map((item) => item.secondary), 1);
+  return (
+    <div className="reports-grouped-chart">
+      <div className="reports-chart-legend"><span><i className="is-green" />{primaryLabel}</span><span><i className="is-blue" />{secondaryLabel}</span></div>
+      {items.map((item) => <div className="reports-grouped-row" key={item.label}>
+        <div className="reports-grouped-label" title={item.label}>{item.label}</div>
+        <div className="reports-grouped-bars">
+          <div className="reports-grouped-track" title={`${primaryLabel}: ${primaryFormat(item.primary)}`}><span className="is-green" style={{ width: `${item.primary / primaryMax * 100}%` }} /></div>
+          <div className="reports-grouped-track" title={`${secondaryLabel}: ${secondaryFormat(item.secondary)}`}><span className="is-blue" style={{ width: `${item.secondary / secondaryMax * 100}%` }} /></div>
+        </div>
+        <div className="reports-grouped-values"><strong>{primaryFormat(item.primary)}</strong><strong>{secondaryFormat(item.secondary)}</strong></div>
+      </div>)}
+    </div>
+  );
+}
+
+function ReportRevenueMixChart({ data }: { data: ReportMonthlyDatum[] }) {
+  const width = 760;
+  const height = 250;
+  const left = 48;
+  const right = 18;
+  const top = 18;
+  const bottom = 38;
+  const plotWidth = width - left - right;
+  const plotHeight = height - top - bottom;
+  const maximum = Math.max(...data.flatMap((item) => [item.revenue, item.foodRevenue]), 1);
+  const slot = plotWidth / Math.max(data.length, 1);
+  const barWidth = Math.min(24, slot * .32);
+  const points = data.map((item, index) => ({
+    ...item,
+    x: left + slot * index + slot / 2,
+    y: top + plotHeight - (item.foodRevenue / maximum) * plotHeight,
+  }));
+  const linePath = points.map((point, index) => `${index === 0 ? "M" : "L"} ${point.x} ${point.y}`).join(" ");
+  const areaPath = `${linePath} L ${points[points.length - 1]?.x || left} ${top + plotHeight} L ${points[0]?.x || left} ${top + plotHeight} Z`;
+  return <div className="reports-area-chart reports-mix-chart">
+    <div className="reports-chart-legend"><span><i className="is-green" />Hotel payments (bars)</span><span><i className="is-blue" />Restaurant payments (area)</span></div>
+    <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Monthly hotel and restaurant revenue comparison">
+      {[0, .25, .5, .75, 1].map((ratio) => {
+        const y = top + plotHeight - ratio * plotHeight;
+        return <g key={ratio}><line x1={left} x2={width - right} y1={y} y2={y} stroke="#e9efec" strokeDasharray="3 4" /><text x={left - 7} y={y + 3} textAnchor="end" className="reports-axis-label">{formatCompactCurrency(maximum * ratio)}</text></g>;
+      })}
+      {data.map((item, index) => {
+        const x = left + slot * index + slot / 2;
+        const barHeight = item.revenue / maximum * plotHeight;
+        return <rect key={item.key} x={x - barWidth / 2} y={top + plotHeight - barHeight} width={barWidth} height={barHeight} rx="3" fill="#17836a"><title>{item.label}: hotel {formatReportCurrency(item.revenue)}</title></rect>;
+      })}
+      <path d={areaPath} fill="#648da4" fillOpacity=".16" />
+      <path d={linePath} fill="none" stroke="#648da4" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+      {points.map((point, index) => <g key={point.key}><circle cx={point.x} cy={point.y} r="3.5" fill="#fff" stroke="#648da4" strokeWidth="2"><title>{point.label}: restaurant {formatReportCurrency(point.foodRevenue)}</title></circle><text x={point.x} y={height - 8} textAnchor="middle" className="reports-axis-label">{index % (data.length > 8 ? 2 : 1) === 0 ? point.label : ""}</text></g>)}
+    </svg>
+  </div>;
+}
 
 function RevenueAreaChart({ data, labelInterval = 1 }: { data: ReportMonthlyDatum[]; labelInterval?: number }) {
   const width = 720;

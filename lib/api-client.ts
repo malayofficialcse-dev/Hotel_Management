@@ -1154,8 +1154,21 @@ export const api = {
       );
     });
   },
-  getAdminRestaurantOrderPayments() {
-    return paymentRequest<RestaurantOrderPaymentRecord[]>("/payments/restaurant-orders/admin/ledger");
+  async getAdminHotelPayments() {
+    const rows = await paymentRequest<AdminPayment[]>("/payments/admin");
+    const scope = getAdminDataScope();
+    if (!scope) return rows;
+    if (!scope.hotelId) return [];
+    const bookings = await api.getAdminReservations();
+    const scopedBookingIds = new Set(bookings.bookings.flatMap((booking) => [booking.id, booking.booking_code]).map((reference) => reference.trim().toLowerCase()));
+    return rows.filter((payment) => {
+      const paymentHotelId = payment.hotelId || (typeof payment.metadata?.hotelId === "string" ? payment.metadata.hotelId : undefined);
+      return paymentHotelId === scope.hotelId || scopedBookingIds.has((payment.bookingId || "").trim().toLowerCase()) || scopedBookingIds.has(payment.bookingCode.trim().toLowerCase());
+    });
+  },
+  async getAdminRestaurantOrderPayments() {
+    const rows = await paymentRequest<RestaurantOrderPaymentRecord[]>("/payments/restaurant-orders/admin/ledger");
+    return scopeByHotel(rows, (payment) => payment.hotelId);
   },
   async getAdminReviews() {
     const rows = await request<AdminReview[]>("/reviews/admin");
@@ -1213,8 +1226,9 @@ export const api = {
       body: JSON.stringify(data),
     });
   },
-  getAdminRestaurantOrders() {
-    return request<RestaurantOrder[]>("/restaurants/admin/orders");
+  async getAdminRestaurantOrders() {
+    const rows = await request<RestaurantOrder[]>("/restaurants/admin/orders");
+    return scopeByHotel(rows, (order) => order.hotelId);
   },
   updateRestaurantOrderStatus(id: string, status: RestaurantOrder["status"], staffNote?: string) {
     return request<RestaurantOrder>(`/restaurants/admin/orders/${encodeURIComponent(id)}/status`, {
