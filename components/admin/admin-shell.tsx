@@ -51,6 +51,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const current = pathname.split("/")[2] || "dashboard";
   const [adminUser, setAdminUser] = useState<UserSession | null>(null);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
   const [searchOpen, setSearchOpen] = useState(false);
   const [hrExpanded, setHrExpanded] = useState(["employees", "payroll", "holidays", "leave", "attendance", "letters"].includes(current));
   const [employeeExpanded, setEmployeeExpanded] = useState(["my-attendance", "my-leave", "my-letters", "my-payslips"].includes(current));
@@ -228,7 +229,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
   }
 
   return (
-    <div className="admin-root">
+    <div className={`admin-root ${sidebarOpen ? "" : "is-sidebar-collapsed"}`}>
       <aside className="admin-sidebar">
         <Link href="/admin" className="admin-brand">
           <span className="admin-brand-mark">S</span>
@@ -312,6 +313,16 @@ export function AdminShell({ children }: { children: ReactNode }) {
       </aside>
       <div className="admin-main">
         <header className="admin-topbar">
+          <button
+            type="button"
+            className="admin-sidebar-toggle"
+            aria-label={sidebarOpen ? "Close sidebar" : "Open sidebar"}
+            aria-expanded={sidebarOpen}
+            title={sidebarOpen ? "Close sidebar" : "Open sidebar"}
+            onClick={() => setSidebarOpen((open) => !open)}
+          >
+            <span aria-hidden="true">{sidebarOpen ? "‹" : "›"}</span>
+          </button>
           <div className="admin-breadcrumb"><span>Workspace</span><span className="admin-crumb-sep">/</span><strong>Portfolio</strong></div>
           <div className="admin-top-actions">
             <button type="button" className="admin-search-global" aria-label="Search workspace" onClick={() => setSearchOpen(true)}>⌕ <span>Search anything...</span><kbd>⌘ K</kbd></button>
