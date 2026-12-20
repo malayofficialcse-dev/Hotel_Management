@@ -228,9 +228,9 @@ export class RestaurantController {
     const { rating, title, comment } = req.body;
     const numericRating = Number(rating);
     if (!Number.isInteger(numericRating) || numericRating < 1 || numericRating > 5 ||
-        typeof comment !== "string" || !comment.trim() || comment.length > 3000 ||
+        (comment !== undefined && (typeof comment !== "string" || comment.length > 3000)) ||
         (title !== undefined && (typeof title !== "string" || title.length > 160))) {
-      return res.status(400).json({ message: "Provide a rating from 1 to 5, a review up to 3,000 characters, and an optional title up to 160 characters." });
+      return res.status(400).json({ message: "Provide a rating from 1 to 5, optional review text up to 3,000 characters, and an optional title up to 160 characters." });
     }
     const restaurant = await RestaurantModel.findOne({ _id: req.params.id, isActive: true }).select("hotelId").lean();
     if (!restaurant) return res.status(404).json({ message: "Restaurant not found." });
@@ -242,7 +242,7 @@ export class RestaurantController {
         userName: String(user.name || user.email || "Guest").trim().slice(0, 120),
         rating: numericRating,
         title: typeof title === "string" ? title.trim() : "",
-        comment: comment.trim(),
+        comment: typeof comment === "string" ? comment.trim() : "",
       });
       return res.status(201).json(review);
     } catch (error) {

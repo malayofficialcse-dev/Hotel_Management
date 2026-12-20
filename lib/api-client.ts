@@ -452,7 +452,7 @@ export interface RestaurantReview {
   userName: string;
   rating: number;
   title?: string;
-  comment: string;
+  comment?: string;
   isApproved: boolean;
   isHidden: boolean;
   createdAt: string;
@@ -1318,7 +1318,7 @@ export const api = {
       body: JSON.stringify({ status, staffNote }),
     });
   },
-  createRestaurantReview(restaurantId: string, data: { rating: number; title?: string; comment: string }) {
+  createRestaurantReview(restaurantId: string, data: { rating: number; title?: string; comment?: string }) {
     return request<RestaurantReview>(`/restaurants/${encodeURIComponent(restaurantId)}/reviews`, {
       method: "POST",
       body: JSON.stringify(data),

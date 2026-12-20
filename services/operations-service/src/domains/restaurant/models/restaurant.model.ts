@@ -41,7 +41,7 @@ const restaurantReviewSchema = new mongoose.Schema(
     userName: { type: String, required: true, maxlength: 120 },
     rating: { type: Number, required: true, min: 1, max: 5 },
     title: { type: String, default: "", trim: true, maxlength: 160 },
-    comment: { type: String, required: true, trim: true, maxlength: 3000 },
+    comment: { type: String, default: "", trim: true, maxlength: 3000 },
     isApproved: { type: Boolean, default: false, index: true },
     isHidden: { type: Boolean, default: false },
   },

@@ -41,6 +41,12 @@ export default function DiningReservationDetailsPage() {
   const [placing, setPlacing] = useState(false);
   const [error, setError] = useState("");
   const [paidOrder, setPaidOrder] = useState("");
+  const [reviewRating, setReviewRating] = useState(0);
+  const [reviewComment, setReviewComment] = useState("");
+  const [reviewSubmitting, setReviewSubmitting] = useState(false);
+  const [reviewDismissed, setReviewDismissed] = useState(false);
+  const [reviewMessage, setReviewMessage] = useState("");
+  const [reviewError, setReviewError] = useState("");
   const [orderNotice, setOrderNotice] = useState("");
   const [bills, setBills] = useState<Record<string, RestaurantOrderBill>>({});
   const [selectedBillOrderId, setSelectedBillOrderId] = useState("");
@@ -176,6 +182,47 @@ export default function DiningReservationDetailsPage() {
       return sum + (item.isAvailable ? item.price * quantity : 0);
     }, 0);
   }, [cart, restaurant]);
+  const paidReviewOrder = paidOrder
+    ? orders.find((order) => order.order_code === paidOrder && Boolean(order.paid_at))
+    : undefined;
+
+  useEffect(() => {
+    if (!paidReviewOrder) return;
+    setReviewDismissed(window.localStorage.getItem(`stayease-restaurant-review-dismissed:${paidReviewOrder.id}`) === "true");
+  }, [paidReviewOrder?.id]);
+
+  async function submitRestaurantReview(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!reservation || !paidReviewOrder || reviewRating < 1 || reviewSubmitting) return;
+    setReviewSubmitting(true);
+    setReviewError("");
+    try {
+      await api.createRestaurantReview(reservation.restaurant_id, {
+        rating: reviewRating,
+        comment: reviewComment.trim(),
+      });
+      window.localStorage.setItem(`stayease-restaurant-review-dismissed:${paidReviewOrder.id}`, "true");
+      setReviewDismissed(true);
+      setReviewMessage("Thanks for sharing your feedback.");
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : "Could not submit your review. Please try again.";
+      if (message.toLowerCase().includes("already reviewed")) {
+        window.localStorage.setItem(`stayease-restaurant-review-dismissed:${paidReviewOrder.id}`, "true");
+        setReviewDismissed(true);
+        setReviewMessage("You’ve already reviewed this restaurant. Thanks for your feedback.");
+      } else {
+        setReviewError(message);
+      }
+    } finally {
+      setReviewSubmitting(false);
+    }
+  }
+
+  function skipRestaurantReview() {
+    if (!paidReviewOrder) return;
+    window.localStorage.setItem(`stayease-restaurant-review-dismissed:${paidReviewOrder.id}`, "true");
+    setReviewDismissed(true);
+  }
   const availableMenuItems = useMemo(
     () => restaurant?.menuItems.filter((item): item is typeof item & { _id: string } => item.isAvailable && Boolean(item._id)) || [],
     [restaurant],
@@ -291,6 +338,34 @@ export default function DiningReservationDetailsPage() {
                   </div>
                 )}
                 {paidOrder && <p role="status" className="mt-4 rounded-lg bg-mint p-3 text-xs font-semibold text-forest">Payment complete for order {paidOrder}.</p>}
+                {reviewMessage && <p role="status" className="mt-3 rounded-lg bg-mint p-3 text-xs font-semibold text-forest">{reviewMessage}</p>}
+                {paidReviewOrder && currentUser?.role === "CUSTOMER" && reservation.user_id === currentUser.id && !reviewDismissed && (
+                  <form onSubmit={(event) => void submitRestaurantReview(event)} className="mt-4 rounded-xl border border-line bg-white p-4">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <h3 className="text-sm font-semibold">How was your dining experience?</h3>
+                        <p className="mt-1 text-[10px] text-muted">Your payment is complete. Leave a rating, with an optional comment.</p>
+                      </div>
+                      <span className="rounded-full bg-mint px-2.5 py-1 text-[9px] font-bold text-forest">ORDER PAID</span>
+                    </div>
+                    <div className="mt-3 flex gap-1" role="group" aria-label="Rating">
+                      {[1, 2, 3, 4, 5].map((rating) => (
+                        <button key={rating} type="button" aria-label={`${rating} star${rating === 1 ? "" : "s"}`} aria-pressed={reviewRating === rating} onClick={() => setReviewRating(rating)} className={`rounded-md px-1.5 py-1 text-2xl leading-none ${rating <= reviewRating ? "text-amber-500" : "text-slate-300"}`}>
+                          ★
+                        </button>
+                      ))}
+                    </div>
+                    <label className="mt-3 block text-[10px] font-semibold text-muted">
+                      TELL US MORE (OPTIONAL)
+                      <textarea value={reviewComment} onChange={(event) => setReviewComment(event.target.value)} maxLength={3000} rows={3} placeholder="What did you enjoy about the food or service?" className="mt-1.5 w-full rounded-lg border border-line bg-white px-3 py-2 text-xs text-ink" />
+                    </label>
+                    {reviewError && <p role="alert" className="mt-3 rounded-lg bg-blush p-3 text-xs text-red-800">{reviewError}</p>}
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <Button type="submit" loading={reviewSubmitting} disabled={reviewRating < 1 || reviewSubmitting}>Submit review</Button>
+                      <button type="button" onClick={skipRestaurantReview} disabled={reviewSubmitting} className="rounded-lg border border-line px-4 py-2 text-xs font-semibold text-muted disabled:opacity-60">Skip for now</button>
+                    </div>
+                  </form>
+                )}
               </Surface>
 
               {editing && (
