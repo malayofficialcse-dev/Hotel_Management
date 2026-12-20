@@ -76,6 +76,12 @@ export class InternalUserController {
     return this.userService.syncProfile(dto);
   }
 
+  @Delete(":userId")
+  deleteAccount(@Headers("x-internal-token") internalToken: string | undefined, @Param("userId") userId: string) {
+    this.assertInternalAuth(internalToken);
+    return this.userService.deleteAccountProfile(userId);
+  }
+
   @Get("topology")
   getTopology(@Headers("x-internal-token") internalToken: string | undefined) {
     this.assertInternalAuth(internalToken);

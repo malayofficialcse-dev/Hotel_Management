@@ -147,5 +147,9 @@ export class AuthRepository {
   async deleteRefreshToken(rawToken: string) {
           return this.prisma.refreshToken.delete({ where: { tokenHash: hashRefreshToken(rawToken) } }).catch(() => null);
         }
-      }
+
+  async deleteUser(id: string) {
+    return this.prisma.user.deleteMany({ where: { id } });
+  }
+}
 

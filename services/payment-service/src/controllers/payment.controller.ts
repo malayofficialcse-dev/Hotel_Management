@@ -1,4 +1,4 @@
-import { Controller, Post, Body, Get, Param, Req, ForbiddenException, UnauthorizedException, Inject } from "@nestjs/common";
+import { Controller, Post, Body, Get, Delete, Headers, Param, Req, ForbiddenException, UnauthorizedException, Inject } from "@nestjs/common";
 import { PaymentService } from "../services/payment.service.js";
 import { RestaurantPaymentService } from "../services/restaurant-payment.service.js";
 import { CreatePaymentIntentDto, ConfirmPaymentDto, RefundDto } from "../models/payment.dto.js";
@@ -14,6 +14,7 @@ export class PaymentController {
     @Inject(PaymentService) private readonly paymentService: PaymentService,
     @Inject(RestaurantPaymentService) private readonly restaurantPaymentService: RestaurantPaymentService,
   ) { }
+
 
   private getAuthContext(request: AuthenticatedRequest) {
     const userId = request.user?.id;
@@ -197,5 +198,18 @@ export class PaymentController {
       throw new ForbiddenException("Hotel assignment required to view payments");
     }
     return this.paymentService.getAdminPayments(role === "HOTEL_HEAD" ? hotelId : undefined, authorization);
+  }
+}
+
+@Controller()
+export class InternalPaymentController {
+  constructor(@Inject(PaymentService) private readonly paymentService: PaymentService) {}
+
+  @Delete("internal/users/:userId/anonymize")
+  anonymizeUser(@Param("userId") userId: string, @Headers("x-internal-service-secret") secret?: string) {
+    if (!process.env.INTERNAL_SERVICE_SECRET || secret !== process.env.INTERNAL_SERVICE_SECRET) {
+      throw new ForbiddenException("Internal service access required");
+    }
+    return this.paymentService.anonymizeUser(userId);
   }
 }

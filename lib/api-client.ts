@@ -987,6 +987,9 @@ export const api = {
     }
     return res.user;
   },
+  async deleteAccount(): Promise<{ success: boolean; message: string }> {
+    return request<{ success: boolean; message: string }>("/auth/me", { method: "DELETE" });
+  },
   async getHotels(filters?: { city?: string; category?: string; search?: string; minPrice?: number; maxPrice?: number }): Promise<Hotel[]> { const params = new URLSearchParams(); Object.entries(filters || {}).forEach(([key, value]) => { if (value && value !== "All" && value !== "All Stays") params.set(key, String(value)); }); return (await request<AdminHotel[]>(`/hotels?${params}`)).map(toPublicHotel); },
   async getHotel(identifier: string): Promise<Hotel> { return toPublicHotel(await request<AdminHotel>(`/hotels/${encodeURIComponent(identifier)}`)); },
   async getAdminHotels() {

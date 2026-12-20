@@ -123,7 +123,8 @@ export async function operationsAccessControl(req: Request, res: Response, next:
   const internalToken = process.env.INTERNAL_SERVICE_TOKEN?.trim() ||
     (process.env.NODE_ENV === "production" ? "" : LOCAL_INTERNAL_SERVICE_TOKEN);
   const isEmployeeLookup = req.method === "GET" && /^\/api\/v1\/employees(?:\/[^/]+)?\/?$/.test(req.path);
-  if (isEmployeeLookup && internalToken && req.header("x-internal-token") === internalToken) {
+  const isAccountCleanup = req.method === "DELETE" && /^\/internal\/users\/[a-f\d-]{36}\/?$/i.test(req.path);
+  if ((isEmployeeLookup || isAccountCleanup) && internalToken && req.header("x-internal-token") === internalToken) {
     return next();
   }
 

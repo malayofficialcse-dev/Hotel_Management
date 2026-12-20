@@ -59,6 +59,14 @@ export class PaymentRepository extends PrismaClient implements OnModuleInit, OnM
     }) as Promise<PaymentEntity | null>;
   }
 
+  async anonymizeUser(userId: string) {
+    const [bookings, restaurants] = await Promise.all([
+      this.$executeRaw`UPDATE payments SET user_id = NULL, receipt_url = NULL, metadata = NULL WHERE user_id = ${userId}::uuid`,
+      this.$executeRaw`UPDATE restaurant_payments SET user_id = NULL, receipt_url = NULL, metadata = NULL WHERE user_id = ${userId}::uuid`,
+    ]);
+    return { anonymizedPayments: Number(bookings) + Number(restaurants) };
+  }
+
   async findByBookingId(bookingId: string): Promise<PaymentEntity | null> {
     return this.payment.findFirst({
       where: { bookingId },

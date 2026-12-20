@@ -236,5 +236,15 @@ export class UserRepository {
   async getTopologyHealth() {
     return this.router.getTopologyHealth();
   }
+
+  async deleteProfileEverywhere(userId: string) {
+    const results = await Promise.all(this.router.getAllShards().map(async (shard) => {
+      const deleted = await shard.primaryClient.userProfile.deleteMany({ where: { id: userId } });
+      await shard.primaryClient.wishlistItem.deleteMany({ where: { userId } });
+      await shard.primaryClient.userPreference.deleteMany({ where: { userId } });
+      return deleted.count;
+    }));
+    return { deletedProfiles: results.reduce((sum, count) => sum + count, 0) };
+  }
 }
 

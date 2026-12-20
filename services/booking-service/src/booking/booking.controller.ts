@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
   Headers,
   HttpCode,
@@ -96,6 +97,12 @@ export class BookingController {
       engine: "NestJS + PostgreSQL",
       port: Number(process.env.PORT ?? 8005),
     };
+  }
+
+  @Delete("internal/users/:userId/anonymize")
+  async anonymizeUser(@Param("userId") userId: string, @Headers("x-internal-service-secret") secret?: string) {
+    if (!internalSecretMatches(secret)) throw new ForbiddenException("Internal service access required");
+    return this.bookingService.anonymizeUser(userId);
   }
 
   @Get("api/v1/bookings/availability")

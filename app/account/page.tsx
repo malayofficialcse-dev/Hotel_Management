@@ -27,6 +27,10 @@ export default function AccountPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [active, setActive] = useState("Personal information");
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deletePhrase, setDeletePhrase] = useState("");
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
 
   useEffect(() => {
     let activeEffect = true;
@@ -88,6 +92,20 @@ export default function AccountPage() {
   function handleSignOut() {
     api.logout();
     router.push("/auth/login");
+  }
+
+  async function handleDeleteAccount() {
+    if (deletePhrase !== "DELETE") return;
+    setDeleting(true);
+    setDeleteError("");
+    try {
+      await api.deleteAccount();
+      api.logout();
+      router.replace("/auth/login?accountDeleted=1");
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : "Account deletion could not be completed.");
+      setDeleting(false);
+    }
   }
 
   const initials = user?.name
@@ -230,12 +248,14 @@ export default function AccountPage() {
                 </Button>
               </div>
               <MfaManager />
-              <div className="flex justify-between pt-4 text-[10px]"><button type="button" className="text-forest">Manage my data</button><button type="button" className="text-muted">Delete account</button></div>
+              <div className="flex justify-between pt-4 text-[10px]"><button type="button" className="text-forest" onClick={() => document.getElementById("account-data-notice")?.scrollIntoView({ behavior: "smooth" })}>Manage my data</button><button type="button" className="font-semibold text-red-700" onClick={() => { setDeleteOpen(true); setDeletePhrase(""); setDeleteError(""); }}>Delete account</button></div>
+              <p id="account-data-notice" className="sr-only">Account profile data, saved wishlists and reviews will be removed. Booking and payment history will remain with personal details anonymized.</p>
             </Surface>
           </div>
         </div>
       </main>
       <SiteFooter />
+      {deleteOpen && <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 p-4" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !deleting) setDeleteOpen(false); }}><section role="dialog" aria-modal="true" aria-labelledby="delete-account-title" className="w-full max-w-lg rounded-lg border border-line bg-white p-6 text-ink shadow-xl"><h2 id="delete-account-title" className="text-lg font-semibold text-red-700">Delete your account?</h2><p className="mt-3 text-sm">This removes your profile, saved wishlist, and reviews, then signs you out.</p><p className="mt-2 text-sm">Booking and payment records will remain for transaction history, with your personal details anonymized. Staff accounts will be deactivated and employee identity details anonymized.</p><label className="mt-4 block text-xs font-semibold">Type DELETE to confirm<TextField label="Confirmation" value={deletePhrase} onChange={(event) => setDeletePhrase(event.target.value)} placeholder="DELETE" className="mt-2" disabled={deleting} /></label>{deleteError && <p role="alert" className="mt-3 text-xs text-red-700">{deleteError}</p>}<div className="mt-5 flex justify-end gap-2"><Button variant="outline" disabled={deleting} onClick={() => setDeleteOpen(false)}>Cancel</Button><Button className="bg-red-700 text-white hover:bg-red-800" disabled={deletePhrase !== "DELETE" || deleting} onClick={() => void handleDeleteAccount()}>{deleting ? "Deleting…" : "Permanently delete"}</Button></div></section></div>}
     </>
   );
 }

@@ -15,6 +15,11 @@ export class AuthService {
     @Inject(GoogleOAuthService) private readonly googleOAuth: GoogleOAuthService,
   ) { }
 
+  async deleteAccountIdentity(userId: string) {
+    await this.repo.deleteUser(userId);
+    return { success: true };
+  }
+
   async findEmployeeByEmail(email: string): Promise<any | null> {
     try {
       const headers: Record<string, string> = {};

@@ -193,6 +193,23 @@ export class BookingService implements OnModuleInit, OnModuleDestroy {
     if (this.expiryTimer) clearInterval(this.expiryTimer);
   }
 
+  async anonymizeUser(userId: string) {
+    const client = await this.database.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("DELETE FROM guest_notifications WHERE user_id = $1", [userId]);
+      await client.query("DELETE FROM guest_service_requests WHERE user_id = $1", [userId]);
+      const bookings = await client.query("UPDATE bookings SET user_id = NULL, guest_first_name = 'Deleted', guest_last_name = 'account', guest_email = 'deleted@account.invalid', guest_phone = '', special_requests = NULL, updated_at = NOW() WHERE user_id = $1", [userId]);
+      await client.query("UPDATE restaurant_dining_reservations SET user_id = NULL, guest_name = 'Deleted account', guest_email = 'deleted@account.invalid', guest_phone = '', note = '' WHERE user_id = $1", [userId]);
+      await client.query("UPDATE restaurant_dining_orders SET user_id = NULL WHERE user_id = $1", [userId]);
+      await client.query("COMMIT");
+      return { success: true, anonymizedBookings: bookings.rowCount || 0 };
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally { client.release(); }
+  }
+
   private async fetchInventory(roomTypeId: string): Promise<InventoryResponse> {
     try {
       const response = await axios.get<InventoryResponse>(

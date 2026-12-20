@@ -41,6 +41,8 @@ export class PaymentService {
     @Inject(StripeService) private readonly stripe: StripeService,
   ) { }
 
+  anonymizeUser(userId: string) { return this.repo.anonymizeUser(userId); }
+
   private async fetchAuthorizedBooking(bookingId: string, authorization: string) {
     const response = await axios.get(`${env.BOOKING_SERVICE_URL}/api/v1/bookings/${encodeURIComponent(bookingId)}`, {
       headers: {

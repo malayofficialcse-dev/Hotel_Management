@@ -165,4 +165,14 @@ export class SupabaseAuthService {
   async verifyFactor(accessToken: string, factorId: string, challengeId: string, code: string) { const { data, error } = await this.client(accessToken).auth.mfa.verify({ factorId, challengeId, code }); if (error) throw new UnauthorizedException(error.message); return { success: true, accessToken: data.access_token, refreshToken: data.refresh_token }; }
   async unenrollFactor(accessToken: string, factorId: string) { const { error } = await this.client(accessToken).auth.mfa.unenroll({ factorId }); if (error) throw new BadRequestException(error.message); return { success: true }; }
   async signOut(accessToken: string) { const { error } = await this.client(accessToken).auth.signOut({ scope: "global" }); if (error) throw new BadRequestException(error.message); return { success: true }; }
+
+  async deleteIdentity(userId: string) {
+    if (!env.SUPABASE_URL || !env.SUPABASE_SECRET_KEY) return { deleted: false };
+    const admin = createClient(env.SUPABASE_URL, env.SUPABASE_SECRET_KEY, {
+      auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
+    });
+    const { error } = await admin.auth.admin.deleteUser(userId);
+    if (error && !/not found|user.*missing/i.test(error.message)) throw new BadRequestException(`Could not delete Supabase identity: ${error.message}`);
+    return { deleted: true };
+  }
 }

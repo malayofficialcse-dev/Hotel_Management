@@ -12,6 +12,8 @@ import { reviewRoutes } from "./domains/review/routes/review.routes.js";
 import { prisma } from "./domains/employee/config/database.js";
 import { attachWebSocketGateway } from "./domains/housekeeping/websocket/ws-gateway.js";
 import { catalogDb, departmentDb, housekeepingDb, reviewDb, restaurantDb } from "./config/databases.js";
+import { ReviewModel } from "./domains/review/models/review.model.js";
+import { RestaurantOrderModel, RestaurantReviewModel, TableReservationModel } from "./domains/restaurant/models/restaurant.model.js";
 import { restaurantRoutes } from "./domains/restaurant/routes/restaurant.routes.js";
 import { operationsAccessControl } from "./middleware/access-control.js";
 
@@ -37,6 +39,22 @@ export async function createApp() {
   app.use(cors({ origin: [...allowedClientOrigins], credentials: true }));
   app.use(express.json({ limit: "2mb" }));
   app.use(operationsAccessControl);
+  app.delete("/internal/users/:userId", async (req, res, next) => {
+    try {
+      const { userId } = req.params;
+      const [hotelReviews, restaurantReviews] = await Promise.all([
+        ReviewModel.deleteMany({ userId }),
+        RestaurantReviewModel.deleteMany({ userId }),
+      ]);
+      const anonymousId = `deleted-${userId}`;
+      await Promise.all([
+        RestaurantOrderModel.updateMany({ userId }, { $set: { userId: anonymousId, customerName: "Deleted account", customerEmail: "deleted@account.invalid", customerPhone: "", note: "" } }),
+        TableReservationModel.updateMany({ userId }, { $set: { userId: anonymousId, customerName: "Deleted account", customerEmail: "deleted@account.invalid", customerPhone: "", note: "" } }),
+        prisma.employee.updateMany({ where: { userId }, data: { name: "Former employee", email: `deleted-${userId}@account.invalid`, phone: null, isActive: false } }),
+      ]);
+      return res.json({ success: true, deletedReviews: hotelReviews.deletedCount + restaurantReviews.deletedCount });
+    } catch (error) { return next(error); }
+  });
   app.get("/health", async (_req, res) => {
     try {
       await prisma.$queryRaw`SELECT 1`;

@@ -1,4 +1,4 @@
-import { Controller, Post, Body, Get, Patch, Headers, Query, Res, UnauthorizedException, HttpCode, HttpStatus, Inject } from "@nestjs/common";
+import { Controller, Post, Body, Get, Patch, Delete, Headers, Query, Res, UnauthorizedException, HttpCode, HttpStatus, Inject, ServiceUnavailableException } from "@nestjs/common";
 import type { Response } from "express";
 import { AuthService } from "../services/auth.service.js";
 import { RegisterDto, LoginDto, RefreshTokenDto, UpdateProfileDto, GoogleCallbackDto, GoogleTokenDto } from "../models/auth.dto.js";
@@ -151,5 +151,33 @@ export class AuthController {
       throw new UnauthorizedException("Invalid or expired token");
     }
     return this.authService.updateProfile(validation.user.id, dto);
+  }
+
+  @Delete("api/v1/auth/me")
+  async deleteMyAccount(@Headers("authorization") authHeader?: string) {
+    const token = this.bearer(authHeader);
+    const supabaseUser = await this.supabase.validate(token);
+    const validation = supabaseUser ? { valid: true, user: supabaseUser } : await this.authService.validateToken(token);
+    if (!validation.valid || !validation.user) throw new UnauthorizedException("Session expired. Sign in again to delete your account.");
+    const user = validation.user as any;
+    const userId = String(user.id);
+    const headers = { "x-internal-token": env.INTERNAL_SERVICE_TOKEN };
+    const cleanup = [
+      { base: env.USER_SERVICE_URL, path: `/internal/users/${encodeURIComponent(userId)}`, headers },
+      { base: env.OPERATIONS_SERVICE_URL, path: `/internal/users/${encodeURIComponent(userId)}`, headers },
+      { base: env.BOOKING_SERVICE_URL, path: `/internal/users/${encodeURIComponent(userId)}/anonymize`, headers: { "x-internal-service-secret": env.INTERNAL_SERVICE_SECRET } },
+      { base: env.PAYMENT_SERVICE_URL, path: `/internal/users/${encodeURIComponent(userId)}/anonymize`, headers: { "x-internal-service-secret": env.INTERNAL_SERVICE_SECRET } },
+    ];
+    for (const { base, path, headers: serviceHeaders } of cleanup) {
+      try {
+        const response = await fetch(`${base.replace(/\/$/, "")}${path}`, { method: "DELETE", headers: serviceHeaders, signal: AbortSignal.timeout(10000) });
+        if (!response.ok) throw new Error(`service returned ${response.status}`);
+      } catch {
+        throw new ServiceUnavailableException("Account data cleanup could not finish. Your sign-in account is still active; retry deletion shortly.");
+      }
+    }
+    if (supabaseUser) await this.supabase.deleteIdentity(userId);
+    await this.authService.deleteAccountIdentity(userId);
+    return { success: true, message: "Account deleted. Booking and payment records were retained with personal details anonymized." };
   }
 }

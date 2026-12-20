@@ -10,6 +10,10 @@ export class UserService {
     return this.repo.getTopologyHealth();
   }
 
+  async deleteAccountProfile(userId: string) {
+    return this.repo.deleteProfileEverywhere(userId);
+  }
+
   async migrateUser(userId: string) {
     return this.repo.ensureMigratedToTargetShard(userId);
   }
