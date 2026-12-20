@@ -17,17 +17,75 @@ const policies = [{ title: "Check-in", lines: ["From 3:00 PM IST", "A government
 const mapLink = (query: string) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
 const stars = (rating: number) => "★".repeat(Math.round(rating)) + "☆".repeat(5 - Math.round(rating));
 
-export function HotelDetailsExperience({ hotel, gallery, showGallery = false }: { hotel: Hotel; gallery: string[]; showGallery?: boolean }) {
+function HotelReviewAvatar({ review }: { review: PublicReview }) {
+  const [failed, setFailed] = useState(false);
+  const initials = review.userName.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "G";
+  return review.userAvatar && !failed ? (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={review.userAvatar} alt={`${review.userName}'s profile`} onError={() => setFailed(true)} className="h-10 w-10 shrink-0 rounded-full object-cover" />
+  ) : <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-forest/10 text-xs font-bold text-forest">{initials}</span>;
+}
+
+function HotelReviewsDialog({ hotel, reviews, reviewStats, reviewsError, reviewsLoading, onClose }: { hotel: Hotel; reviews: PublicReview[]; reviewStats: HotelReviewStats | null; reviewsError: boolean; reviewsLoading: boolean; onClose: () => void }) {
+  useEffect(() => {
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => {
+      window.removeEventListener("keydown", closeOnEscape);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [onClose]);
+
+  const latestReviews = reviews.slice(0, 10);
+  return <div role="dialog" aria-modal="true" aria-labelledby="hotel-review-dialog-title" className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4" onClick={onClose}>
+    <div className="w-full max-w-2xl rounded-2xl border border-line bg-white p-5 shadow-2xl sm:p-6" onClick={(event) => event.stopPropagation()}>
+      <div className="flex items-start justify-between gap-4 border-b border-line pb-4">
+        <div>
+          <p className="text-[10px] font-bold tracking-[1.3px] text-forest">GUEST FEEDBACK</p>
+          <h2 id="hotel-review-dialog-title" className="mt-1 text-lg font-semibold">Latest reviews for {hotel.name}</h2>
+          <p className="mt-1 text-xs text-muted">Showing {latestReviews.length} of {reviewStats?.totalReviews ?? hotel.reviews} reviews</p>
+        </div>
+        <button type="button" autoFocus onClick={onClose} aria-label="Close reviews" className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-line text-lg text-muted hover:bg-mist">×</button>
+      </div>
+      <div className="mt-4 max-h-[65vh] space-y-3 overflow-y-auto pr-2">
+        {reviewsLoading ? <p className="rounded-lg bg-mist p-4 text-xs text-muted">Loading reviews…</p> : reviewsError ? <p role="alert" className="rounded-lg bg-blush p-4 text-xs text-red-800">Reviews are unavailable right now. Please try again later.</p> : latestReviews.length ? latestReviews.map((review) => (
+          <article key={review._id} className="rounded-xl border border-line bg-mist/40 p-4">
+            <div className="flex items-start gap-3">
+              <HotelReviewAvatar review={review} />
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="truncate text-xs font-semibold">{review.userName}</p>
+                  {review.verifiedBooking && <span className="rounded-full bg-mint px-2 py-1 text-[9px] font-semibold text-forest">✓ Verified stay</span>}
+                </div>
+                <p className="mt-1 text-[11px] tracking-wide text-amber-600">{stars(review.rating)} <span className="ml-1 text-muted">{review.rating} / 5</span></p>
+                <p className="mt-1 text-[10px] text-muted">{review.createdAt ? new Date(review.createdAt).toLocaleDateString("en-IN", { year: "numeric", month: "short", day: "numeric" }) : "Guest review"}</p>
+              </div>
+            </div>
+            {review.title && <h3 className="mt-3 text-xs font-semibold">{review.title}</h3>}
+            <p className="mt-1 whitespace-pre-wrap break-words text-xs leading-5 text-muted">{review.comment}</p>
+            {review.ratingsBreakdown && <div className="mt-3 flex flex-wrap gap-2">{Object.entries(review.ratingsBreakdown).filter((entry): entry is [string, number] => typeof entry[1] === "number").map(([label, value]) => <span key={label} className="rounded-full bg-white px-2.5 py-1 text-[9px] text-muted">{label.replaceAll("ForMoney", " for money")}: {value}/5</span>)}</div>}
+          </article>
+        )) : <p className="rounded-lg bg-mist p-4 text-xs text-muted">No guest reviews are available yet.</p>}
+      </div>
+    </div>
+  </div>;
+}
+
+export function HotelDetailsExperience({ hotel, gallery, showGallery = false, reviewsOpen = false, onCloseReviews }: { hotel: Hotel; gallery: string[]; showGallery?: boolean; reviewsOpen?: boolean; onCloseReviews?: () => void }) {
   const [galleryOpen, setGalleryOpen] = useState(false); const [imageIndex, setImageIndex] = useState(0);
   const [reviews, setReviews] = useState<PublicReview[]>([]); const [reviewsError, setReviewsError] = useState(false);
   const [reviewStats, setReviewStats] = useState<HotelReviewStats | null>(null);
+  const [reviewsLoading, setReviewsLoading] = useState(!showGallery);
   const [selectedPlace, setSelectedPlace] = useState<Place | null>(null);
   const places = useMemo(() => placesByCity[hotel.city] || defaultPlaces, [hotel.city]);
   const mapQuery = selectedPlace ? `${selectedPlace.query}, ${hotel.city}` : `${hotel.name}, ${hotel.location}`;
-  useEffect(() => { if (showGallery) return; let active = true; Promise.all([api.getHotelReviews(hotel.id), api.getHotelReviewStats(hotel.id)]).then(([items, stats]) => { if (active) { setReviews(items); setReviewStats(stats); } }).catch(() => { if (active) setReviewsError(true); }); return () => { active = false; }; }, [hotel.id, showGallery]);
+  useEffect(() => { if (showGallery) return; let active = true; setReviewsLoading(true); Promise.all([api.getHotelReviews(hotel.id), api.getHotelReviewStats(hotel.id)]).then(([items, stats]) => { if (active) { setReviews(items); setReviewStats(stats); } }).catch(() => { if (active) setReviewsError(true); }).finally(() => { if (active) setReviewsLoading(false); }); return () => { active = false; }; }, [hotel.id, showGallery]);
   useEffect(() => { if (!galleryOpen) return; const close = (event: KeyboardEvent) => { if (event.key === "Escape") setGalleryOpen(false); }; window.addEventListener("keydown", close); return () => window.removeEventListener("keydown", close); }, [galleryOpen]);
 
   return <>
+    {reviewsOpen && !showGallery && <HotelReviewsDialog hotel={hotel} reviews={reviews} reviewStats={reviewStats} reviewsError={reviewsError} reviewsLoading={reviewsLoading} onClose={onCloseReviews || (() => undefined)} />}
     {showGallery && <section aria-label="Photo gallery" className="relative grid h-[290px] gap-2 overflow-hidden rounded-[8px] sm:h-[420px] sm:grid-cols-[1.45fr_1fr] lg:h-[470px] 2xl:h-[510px]">
       <button type="button" onClick={() => { setImageIndex(0); setGalleryOpen(true); }} className="group overflow-hidden text-left">{/* eslint-disable-next-line @next/next/no-img-element */}<img src={gallery[0]} alt={`${hotel.name} exterior`} className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.02]" /></button>
       <div className="hidden grid-cols-2 grid-rows-2 gap-2 sm:grid">{Array.from({ length: 4 }, (_, i) => gallery[(i + 1) % gallery.length]).map((src, index) => <button key={`${src}-${index}`} type="button" onClick={() => { setImageIndex(index + 1); setGalleryOpen(true); }} className="group overflow-hidden text-left">{/* eslint-disable-next-line @next/next/no-img-element */}<img src={src} alt={`${hotel.name} photo ${index + 2}`} className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.03]" /></button>)}</div>

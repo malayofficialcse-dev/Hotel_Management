@@ -405,9 +405,11 @@ export interface PublicReview {
   _id: string;
   hotelId: string;
   userName: string;
+  userAvatar?: string;
   rating: number;
   title?: string;
   comment: string;
+  ratingsBreakdown?: { cleanliness?: number; comfort?: number; location?: number; service?: number; valueForMoney?: number };
   stayDate?: string;
   verifiedBooking?: boolean;
   helpfulCount?: number;
@@ -450,6 +452,8 @@ export interface RestaurantReview {
   hotelId: string;
   userId: string;
   userName: string;
+  avatarUrl?: string;
+  isDemo?: boolean;
   rating: number;
   title?: string;
   comment?: string;

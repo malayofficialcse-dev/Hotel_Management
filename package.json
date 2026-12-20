@@ -11,6 +11,7 @@
     "seed:departments-employees": "node scripts/seed-departments-employees.mjs",
     "seed:restaurants": "node services/infra/seed-restaurants.js",
     "seed:restaurant-layouts": "node services/infra/seed-restaurant-layouts.js",
+    "seed:restaurant-reviews": "node services/infra/seed-restaurant-reviews.js",
     "seed:reservations": "node services/infra/seed-reservations.js",
     "services:up": "powershell -NoProfile -ExecutionPolicy Bypass -File .\\start-services.ps1",
     "services:down": "powershell -NoProfile -ExecutionPolicy Bypass -File .\\stop-services.ps1"

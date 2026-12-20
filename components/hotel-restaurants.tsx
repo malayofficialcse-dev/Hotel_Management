@@ -31,6 +31,17 @@ function DiningImage({ src, fallback, alt, className }: { src?: string; fallback
   );
 }
 
+function ReviewerAvatar({ review }: { review: RestaurantReview }) {
+  const [failed, setFailed] = useState(false);
+  const initials = review.userName.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "G";
+  return review.avatarUrl && !failed ? (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={review.avatarUrl} alt={`${review.userName}'s profile`} onError={() => setFailed(true)} className="h-10 w-10 shrink-0 rounded-full object-cover ring-2 ring-white" />
+  ) : (
+    <span aria-label={`${review.userName}'s profile`} className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-forest/10 text-xs font-bold text-forest ring-2 ring-white">{initials}</span>
+  );
+}
+
 function FoodCarousel({ dishes, restaurantName, featured }: { dishes: RestaurantMenuItem[]; restaurantName: string; featured: boolean }) {
   const [activeIndex, setActiveIndex] = useState(0);
   const [paused, setPaused] = useState(false);
@@ -191,7 +202,7 @@ export function HotelRestaurants({
       await api.createRestaurantReview(restaurantId, { rating, title: title.trim(), comment: comment.trim() });
       setTitle("");
       setComment("");
-      setNotice("Thank you — your restaurant review was submitted and will appear after moderation.");
+      setNotice("Thank you — your review is now visible on the restaurant page.");
     } catch (cause) {
       setReviewError(cause instanceof Error ? cause.message : "Could not submit your restaurant review.");
     } finally {
@@ -333,13 +344,6 @@ export function HotelRestaurants({
                   <FoodCarousel dishes={featuredDishes} restaurantName={restaurant.name} featured={isFeatured} />
                 ) : <p className="mt-3 text-[10px] text-muted">Open the restaurant to explore its menu.</p>}
 
-                {restaurantFeedback?.reviews[0] && (
-                  <p className="mt-3 truncate border-t border-line pt-3 text-[9px] text-muted">
-                    <span className="mr-1 text-amber-600">{stars(restaurantFeedback.reviews[0].rating)}</span>
-                    “{restaurantFeedback.reviews[0].comment}”
-                  </p>
-                )}
-
                 <Link
                   href={`/restaurants/reserve?restaurantId=${encodeURIComponent(restaurant._id)}`}
                   className="mt-4 flex min-h-10 items-center justify-between rounded-lg bg-forest px-3.5 text-[10px] font-semibold text-white transition hover:bg-[#344d40]"
@@ -351,6 +355,51 @@ export function HotelRestaurants({
           );
         })}
       </div>
+
+      {restaurants.some((restaurant) => (feedback[restaurant._id]?.reviews.length || 0) > 0) && (
+        <section aria-labelledby="restaurant-feedback-heading" className="mt-8">
+          <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <p className="text-[10px] font-bold tracking-[1.4px] text-forest">GUEST VOICES</p>
+              <h2 id="restaurant-feedback-heading" className="mt-1 text-xl font-semibold">What diners are saying</h2>
+            </div>
+            <p className="text-xs text-muted">Ratings and feedback from restaurant guests</p>
+          </div>
+          <div className="space-y-5">
+            {restaurants.map((restaurant) => {
+              const restaurantFeedback = feedback[restaurant._id];
+              if (!restaurantFeedback?.reviews.length) return null;
+              return (
+                <Surface key={restaurant._id} className="p-4 sm:p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
+                    <h3 className="text-sm font-semibold">{restaurant.name}</h3>
+                    <p className="text-xs font-semibold text-ink"><span className="text-amber-600">{stars(restaurantFeedback.stats.averageRating)}</span> {restaurantFeedback.stats.averageRating.toFixed(1)} <span className="font-normal text-muted">· {restaurantFeedback.stats.totalReviews} {restaurantFeedback.stats.totalReviews === 1 ? "review" : "reviews"}</span></p>
+                  </div>
+                  <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                    {restaurantFeedback.reviews.map((review) => (
+                      <article key={review._id} className="rounded-xl border border-line bg-mist/40 p-4">
+                        <div className="flex items-center gap-3">
+                          <ReviewerAvatar review={review} />
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <p className="truncate text-xs font-semibold">{review.userName}</p>
+                              {review.isDemo && <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-wide text-amber-800">Demo</span>}
+                            </div>
+                            <p className="mt-0.5 text-[10px] text-muted">{new Date(review.createdAt).toLocaleDateString("en-IN", { year: "numeric", month: "short", day: "numeric" })}</p>
+                          </div>
+                        </div>
+                        <p className="mt-3 text-sm tracking-wide text-amber-600" aria-label={`${review.rating} out of 5 stars`}>{stars(review.rating)}</p>
+                        {review.title && <h4 className="mt-2 text-xs font-semibold">{review.title}</h4>}
+                        <p className="mt-1 whitespace-pre-wrap break-words text-xs leading-5 text-muted">{review.comment || "Left a rating without a written comment."}</p>
+                      </article>
+                    ))}
+                  </div>
+                </Surface>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {!!restaurants.length && (
         <Surface className="mt-5 p-5">

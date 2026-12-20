@@ -10,7 +10,7 @@ import {
 } from "../models/restaurant.model.js";
 import { isValidImageBuffer } from "../../shared/image-validation.js";
 
-type AuthUser = { id: string; role?: string; hotelId?: string; name?: string; email?: string; phone?: string };
+type AuthUser = { id: string; role?: string; hotelId?: string; name?: string; email?: string; phone?: string; avatarUrl?: string };
 
 type OrderStatus = "NEW" | "ACCEPTED" | "PREPARING" | "READY" | "COMPLETED" | "REJECTED" | "CANCELLED";
 type ReservationStatus = "PENDING" | "CONFIRMED" | "DECLINED" | "CANCELLED";
@@ -240,9 +240,13 @@ export class RestaurantController {
         hotelId: restaurant.hotelId,
         userId: user.id,
         userName: String(user.name || user.email || "Guest").trim().slice(0, 120),
+        avatarUrl: typeof user.avatarUrl === "string" && /^https?:\/\//i.test(user.avatarUrl.trim())
+          ? user.avatarUrl.trim().slice(0, 2048)
+          : "",
         rating: numericRating,
         title: typeof title === "string" ? title.trim() : "",
         comment: typeof comment === "string" ? comment.trim() : "",
+        isApproved: true,
       });
       return res.status(201).json(review);
     } catch (error) {

@@ -156,7 +156,7 @@ export class SupabaseAuthService {
     const user = await this.localUser(data.user);
     const local = await this.repo.findById(user.id);
     if (!local || local.isActive === false) return null;
-    return { id: user.id, email: user.email, name: user.name, role: local.role, sub: user.id };
+    return { id: user.id, email: user.email, name: user.name, role: local.role, avatarUrl: local.avatarUrl || undefined, sub: user.id };
   }
 
   async listFactors(accessToken: string) { const { data, error } = await this.client(accessToken).auth.mfa.listFactors(); if (error) throw new BadRequestException(error.message); return data; }

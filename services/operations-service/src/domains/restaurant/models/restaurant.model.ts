@@ -39,6 +39,8 @@ const restaurantReviewSchema = new mongoose.Schema(
     hotelId: { type: String, required: true, index: true },
     userId: { type: String, required: true },
     userName: { type: String, required: true, maxlength: 120 },
+    avatarUrl: { type: String, default: "", trim: true, maxlength: 2048 },
+    isDemo: { type: Boolean, default: false, index: true },
     rating: { type: Number, required: true, min: 1, max: 5 },
     title: { type: String, default: "", trim: true, maxlength: 160 },
     comment: { type: String, default: "", trim: true, maxlength: 3000 },

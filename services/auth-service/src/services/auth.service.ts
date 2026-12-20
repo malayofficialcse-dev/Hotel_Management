@@ -319,7 +319,7 @@ export class AuthService {
       if (!dbUser || dbUser.isActive === false) {
         return { valid: false, user: null };
       }
-      return { valid: true, user: payload };
+      return { valid: true, user: { ...payload, avatarUrl: dbUser.avatarUrl || payload.avatarUrl || undefined } };
     } catch {
       return { valid: false, user: null };
     }

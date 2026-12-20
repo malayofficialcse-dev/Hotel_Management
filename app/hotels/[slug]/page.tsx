@@ -29,6 +29,7 @@ export default function HotelDetailsPage() {
   const [error, setError] = useState("");
   const [openingRooms, setOpeningRooms] = useState(false);
   const [openingRoomId, setOpeningRoomId] = useState<string | null>(null);
+  const [reviewsOpen, setReviewsOpen] = useState(false);
   const navigationInFlight = useRef(false);
 
   useEffect(() => {
@@ -162,10 +163,11 @@ export default function HotelDetailsPage() {
                 </section>
 
                 <section id="facilities" className="grid gap-4 md:grid-cols-2">
-                  <Surface className="bg-butter p-4">
+                  <Surface role="button" tabIndex={0} onClick={() => setReviewsOpen(true)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setReviewsOpen(true); } }} aria-label={`Read the latest reviews for ${hotel.name}`} className="cursor-pointer bg-butter p-4 transition hover:-translate-y-0.5 hover:shadow-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest focus-visible:ring-offset-2">
                     <h2 className="text-sm font-semibold">A stay at {hotel.name}</h2>
                     <p className="mt-3 text-lg font-semibold">{hotel.rating} / 5 <span className="text-xs font-normal text-muted"> · {hotel.reviews} reviews</span></p>
                     <p className="mt-3 text-xs leading-5 text-muted">{hotel.offer || "Contact the property for current offers."}</p>
+                    <p className="mt-3 text-[10px] font-semibold text-forest">View latest reviews →</p>
                   </Surface>
                   <Surface className="bg-sky p-4">
                     <h2 className="text-sm font-semibold">Book with confidence</h2>
@@ -175,7 +177,7 @@ export default function HotelDetailsPage() {
                 <section id="location">
                   <HotelDiscoveryMap hotels={[hotel]} />
                 </section>
-                <HotelDetailsExperience hotel={hotel} gallery={gallery} />
+                <HotelDetailsExperience hotel={hotel} gallery={gallery} reviewsOpen={reviewsOpen} onCloseReviews={() => setReviewsOpen(false)} />
               </div>
               <div className="xl:sticky xl:top-24 xl:h-fit"><BookingSummary /></div>
             </div>
