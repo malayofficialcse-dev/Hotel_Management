@@ -1,7 +1,7 @@
 import { Injectable, BadRequestException, ConflictException, ForbiddenException, Inject, NotFoundException, ServiceUnavailableException, UnauthorizedException } from "@nestjs/common";
 import { PaymentRepository } from "../repository/payment.repository.js";
 import { CreatePaymentIntentDto, ConfirmPaymentDto, RefundDto } from "../models/payment.dto.js";
-import { PaymentStatus } from "../models/payment.entity.js";
+import { PaymentStatus, type PaymentEntity } from "../models/payment.entity.js";
 import { RabbitMQService } from "./rabbitmq.service.js";
 import { StripeService } from "./stripe.service.js";
 import { env } from "../config/env.js";

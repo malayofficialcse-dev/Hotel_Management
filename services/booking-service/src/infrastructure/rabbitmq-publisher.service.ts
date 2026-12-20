@@ -45,12 +45,7 @@ export class RabbitMqPublisherService implements OnModuleInit, OnModuleDestroy {
 
   async publish(routingKey: string, payload: Record<string, unknown>): Promise<void> {
     const body: Record<string, unknown> = { ...payload, event_type: payload.event_type || routingKey, timestamp: new Date().toISOString() };
-    const configuredNotificationUrl = process.env.NOTIFICATION_SERVICE_URL || (process.env.MAILER_FUNCTION_TOKEN && process.env.SUPABASE_URL ? `${process.env.SUPABASE_URL}/functions/v1/mailer` : "http://127.0.0.1:8010");
-    const notificationUrl = configuredNotificationUrl.replace(/\/+$/, "");
-    void axios.post(`${notificationUrl}/events`, body, { timeout: 10000, headers: process.env.MAILER_FUNCTION_TOKEN ? { "x-notification-secret": process.env.MAILER_FUNCTION_TOKEN } : undefined }).catch((error) => {
-      const detail = axios.isAxiosError(error) ? error.message : String(error);
-      this.logger.warn(`Email notification service unavailable for ${routingKey}: ${detail}`);
-    });
+    void this.deliverEmail(body, routingKey);
 
     if (!this.channel) {
       return;
@@ -70,6 +65,39 @@ export class RabbitMqPublisherService implements OnModuleInit, OnModuleDestroy {
         `Failed to publish booking event ${routingKey}`,
         error instanceof Error ? error.stack : String(error),
       );
+    }
+  }
+
+  private async deliverEmail(body: Record<string, unknown>, routingKey: string): Promise<void> {
+    const configuredUrl = process.env.MAILER_FUNCTION_URL ||
+      (process.env.SUPABASE_URL ? `${process.env.SUPABASE_URL.replace(/\/+$/, "")}/functions/v1/mailer/events` : "");
+    const token = process.env.MAILER_FUNCTION_TOKEN;
+    if (!configuredUrl || !token) {
+      this.logger.warn(`Email for ${routingKey} skipped: set MAILER_FUNCTION_URL (or SUPABASE_URL) and MAILER_FUNCTION_TOKEN`);
+      return;
+    }
+
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      try {
+        const response = await axios.post(configuredUrl, body, {
+          timeout: 10000,
+          headers: { "x-notification-secret": token },
+        });
+        if (response.data?.accepted === false || response.data?.sent === false) {
+          this.logger.warn(`Mailer accepted ${routingKey} without sending: ${response.data?.reason || "no recipient or unsupported event"}`);
+        }
+        return;
+      } catch (error) {
+        const retryable = !axios.isAxiosError(error) || !error.response || error.response.status === 429 || error.response.status >= 500;
+        const detail = axios.isAxiosError(error)
+          ? error.response ? `HTTP ${error.response.status}` : error.message
+          : String(error);
+        if (!retryable || attempt === 3) {
+          this.logger.error(`Mailer delivery failed for ${routingKey} after ${attempt} attempt(s): ${detail}`);
+          return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, attempt * 750));
+      }
     }
   }
 

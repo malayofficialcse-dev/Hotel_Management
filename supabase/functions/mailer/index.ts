@@ -183,8 +183,8 @@ Deno.serve(async (request) => {
     const mail = emailFor(event);
     if (!mail) return Response.json({ accepted: true, sent: false }, { status: 202, headers: corsHeaders });
     if (!transporter) {
-      console.warn(`[email preview] ${mail.to} | ${mail.subject}`);
-      return Response.json({ accepted: true, sent: false, reason: "SMTP is not configured" }, { status: 202, headers: corsHeaders });
+      console.error("Mailer SMTP is not configured; refusing to acknowledge notification delivery");
+      return Response.json({ accepted: false, error: "Email delivery is not configured" }, { status: 503, headers: corsHeaders });
     }
     const qrDataUrl = typeof event.qrToken === "string" && event.qrToken ? await QRCode.toDataURL(event.qrToken, { width: 420, margin: 2, errorCorrectionLevel: "M" }) : "";
     const qrContent = qrDataUrl ? Uint8Array.from(atob(qrDataUrl.split(",")[1]), (character) => character.charCodeAt(0)) : undefined;

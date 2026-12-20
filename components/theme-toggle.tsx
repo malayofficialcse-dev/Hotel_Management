@@ -1,31 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
-
-type Theme = "light" | "dark";
-
-function applyTheme(theme: Theme) {
-  document.documentElement.dataset.theme = theme;
-  document.documentElement.style.colorScheme = theme;
-  localStorage.setItem("stayease-theme", theme);
-}
+import { useTheme } from "@/components/theme-provider";
 
 export function ThemeToggle() {
   const pathname = usePathname();
-  const [theme, setTheme] = useState<Theme>("light");
+  const { theme, toggleTheme } = useTheme();
   const isAdminWorkspace = pathname.startsWith("/admin") && pathname !== "/admin/login";
-
-  useEffect(() => {
-    const current = document.documentElement.dataset.theme === "dark" ? "dark" : "light";
-    setTheme(current);
-  }, []);
-
-  function toggleTheme() {
-    const next = theme === "dark" ? "light" : "dark";
-    applyTheme(next);
-    setTheme(next);
-  }
 
   return (
     <button

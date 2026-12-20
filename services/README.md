@@ -184,17 +184,18 @@ from scratch, run `docker compose -f services/docker-compose.booking-payment.yml
 
 ## Free email notifications without Docker
 
-Email delivery can run through the Supabase `mailer` Edge Function or the
-existing local Node.js notification service. Booking and payment continue
-their main operation if notification delivery is unavailable.
+Email delivery uses the Supabase `mailer` Edge Function. Booking and payment
+continue their main operation if notification delivery is unavailable, and
+retry transient delivery failures up to three times.
 
 ### Supabase Edge Function email delivery
 
 The Edge Function is at `supabase/functions/mailer`. Its SMTP settings and
-`MAILER_FUNCTION_TOKEN` are read from Supabase secrets. The booking and payment
-services automatically use `${SUPABASE_URL}/functions/v1/mailer/events` when
-their environment has both `SUPABASE_URL` and `MAILER_FUNCTION_TOKEN`; otherwise
-they keep using the local notification service.
+`MAILER_FUNCTION_TOKEN` are read from Supabase secrets. Booking and payment use
+`MAILER_FUNCTION_URL` (or derive the URL from `SUPABASE_URL`) and require the
+same `MAILER_FUNCTION_TOKEN` configured as a Supabase secret. There is no local
+SMTP microservice fallback: missing configuration is logged instead of silently
+routing to another service.
 
 1. Keep the SMTP settings in `supabase/.env` and make sure the same
    `MAILER_FUNCTION_TOKEN` is set in that file and in both service `.env` files.
@@ -206,26 +207,14 @@ they keep using the local notification service.
 
 For local development, run `supabase start` and
 `supabase functions serve mailer --env-file supabase/.env`. Set
-`NOTIFICATION_SERVICE_URL=http://127.0.0.1:54321/functions/v1/mailer` in both
-service `.env` files for that local session. The local Node notification
-service remains available at port 8010.
+`MAILER_FUNCTION_URL=http://127.0.0.1:54321/functions/v1/mailer/events` and the
+same `MAILER_FUNCTION_TOKEN` in both booking and payment service environments.
 
-1. Install Node.js if it is not already installed.
-2. In a terminal, go to `services/notification-service` and run `npm install`.
-3. Add `SMTP_USER`, `SMTP_PASS`, and `MAIL_FROM` from `.env.example` to the
-   existing `.env` file. Do not replace that file if it already has settings.
-   A free Gmail account can send through Gmail SMTP with a Google
-   App Password (create one after enabling 2-Step Verification). Do not use
-   your regular Gmail password.
-4. Run `npm start` in that folder. Keep it running alongside the booking,
-   payment, and frontend services.
-5. If the service uses a different port or address, set
-   `NOTIFICATION_SERVICE_URL` in the booking and payment service environments.
-
-The microservice sends booking updates, restaurant reservation and order
+The mailer sends booking updates, restaurant reservation and order
 confirmations, and payment receipts when a recipient email is present. Without
-SMTP credentials it logs an email preview instead of delivering it. Gmail may
-apply sending limits or account security restrictions.
+SMTP credentials, the function returns an error and the calling service logs
+the failed delivery after its retries. Gmail may apply sending limits or
+account security restrictions.
 
 ## Build and deploy the two images to Kubernetes
 

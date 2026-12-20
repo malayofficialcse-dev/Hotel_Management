@@ -4,6 +4,7 @@ import { BookingProvider } from "@/components/booking-provider";
 import { AiConcierge } from "@/components/ai-concierge";
 import { CookieBanner } from "@/components/cookie-banner";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { ThemeProvider } from "@/components/theme-provider";
 
 export const metadata: Metadata = {
   title: "StayEase — Effortless getaways",
@@ -17,13 +18,15 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       <head>
         <script dangerouslySetInnerHTML={{ __html: `(()=>{try{const saved=localStorage.getItem('stayease-theme');const theme=saved==='dark'||saved==='light'?saved:(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');document.documentElement.dataset.theme=theme;document.documentElement.style.colorScheme=theme}catch{}})()` }} />
       </head>
-      <body>
-        <BookingProvider>
-          {children}
-          <AiConcierge />
-          <CookieBanner />
-          <ThemeToggle />
-        </BookingProvider>
+      <body className="bg-base-100 text-base-content">
+        <ThemeProvider>
+          <BookingProvider>
+            {children}
+            <AiConcierge />
+            <CookieBanner />
+            <ThemeToggle />
+          </BookingProvider>
+        </ThemeProvider>
       </body>
     </html>
   );

@@ -22,7 +22,7 @@ export const env = {
   BOOKING_SERVICE_URL: process.env.BOOKING_SERVICE_URL || "http://localhost:8005",
   RABBITMQ_URL: process.env.RABBITMQ_URL || "",
   MAILER_FUNCTION_TOKEN: process.env.MAILER_FUNCTION_TOKEN || "",
-  NOTIFICATION_SERVICE_URL: process.env.NOTIFICATION_SERVICE_URL || (process.env.MAILER_FUNCTION_TOKEN && process.env.SUPABASE_URL ? `${process.env.SUPABASE_URL.replace(/\/+$/, "")}/functions/v1/mailer` : "http://127.0.0.1:8010"),
+  MAILER_FUNCTION_URL: process.env.MAILER_FUNCTION_URL || (process.env.SUPABASE_URL ? `${process.env.SUPABASE_URL.replace(/\/+$/, "")}/functions/v1/mailer/events` : ""),
   STRIPE_SECRET_KEY: process.env.STRIPE_SECRET_KEY || "",
   STRIPE_WEBHOOK_SECRET: process.env.STRIPE_WEBHOOK_SECRET || "",
   RAZORPAY_KEY_ID: process.env.RAZORPAY_KEY_ID || "",
