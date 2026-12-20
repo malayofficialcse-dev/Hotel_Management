@@ -953,9 +953,7 @@ export const api = {
   },
   logout() {
     if (typeof window !== "undefined") {
-      const accessToken = getToken();
-      if (accessToken) void fetch(`${API_BASE_URL}/auth/supabase/logout`, { method: "POST", headers: { Authorization: `Bearer ${accessToken}` } }).catch(() => undefined);
-      try { void getSupabaseBrowserClient().auth.signOut(); } catch { /* local credentials are cleared below */ }
+      try { void getSupabaseBrowserClient().auth.signOut({ scope: "global" }); } catch { /* local credentials are cleared below */ }
       window.localStorage.removeItem("stayease-token");
       window.localStorage.removeItem("stayease-refresh-token");
       window.localStorage.removeItem("stayease-user");
