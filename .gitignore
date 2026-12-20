@@ -13,3 +13,4 @@ public
 figma
 dist
 /services/operations-service/dist/generated/
+.env.example

@@ -489,6 +489,7 @@ export class RestaurantDiningService {
         event_type: "restaurant.reservation.created",
         reservationId: reservation.id,
         reservationCode: reservation.reservation_code,
+        qrToken: this.qrToken(reservation),
         guest_email: reservation.guest_email,
         guest_phone: reservation.guest_phone,
         guest_name: reservation.guest_name,

@@ -22,7 +22,7 @@ export class RabbitMQService implements OnModuleInit, OnModuleDestroy {
 
   async publish(routingKey: string, payload: any) {
     const event = { ...payload, event_type: payload.event_type || routingKey, timestamp: new Date().toISOString() };
-    void axios.post(`${env.NOTIFICATION_SERVICE_URL.replace(/\/+$/, "")}/events`, event, { timeout: 10000 }).catch((err: any) => {
+    void axios.post(`${env.NOTIFICATION_SERVICE_URL.replace(/\/+$/, "")}/events`, event, { timeout: 10000, headers: env.MAILER_FUNCTION_TOKEN ? { "x-notification-secret": env.MAILER_FUNCTION_TOKEN } : undefined }).catch((err: any) => {
       this.logger.warn(`Email notification service unavailable for ${routingKey}: ${err.message}`);
     });
 

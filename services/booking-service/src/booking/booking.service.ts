@@ -242,6 +242,9 @@ export class BookingService implements OnModuleInit, OnModuleDestroy {
       }
     }
 
+    const qrToken = booking.status === "CONFIRMED"
+      ? (await this.generateQrPass(booking.id)).token
+      : undefined;
     await this.publisher.publish(eventType, {
       event_type: eventType,
       booking_id: booking.id,
@@ -258,6 +261,7 @@ export class BookingService implements OnModuleInit, OnModuleDestroy {
       room_count: booking.room_count,
       total_price: booking.total_price,
       status: booking.status,
+      ...(qrToken ? { qrToken } : {}),
       message,
     });
   }

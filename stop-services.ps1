@@ -11,27 +11,52 @@ $ErrorActionPreference = "Stop"
 $RegistryPath = Join-Path $env:LOCALAPPDATA "StayEase\local-service-processes.json"
 $RunnerPath = Join-Path $PSScriptRoot "start-local-service.ps1"
 
+function ConvertTo-ManagedProcessId {
+    param(
+        [Parameter(Mandatory = $true)][object]$Value,
+        [Parameter(Mandatory = $true)][string]$Description,
+        [int]$Minimum = 1
+    )
+
+    $Values = @($Value)
+    if ($Values.Count -ne 1) {
+        throw "$Description must contain exactly one process ID; found $($Values.Count) values."
+    }
+
+    $ParsedId = 0
+    if (-not [int]::TryParse([string]$Values[0], [ref]$ParsedId) -or $ParsedId -lt $Minimum) {
+        throw "$Description does not contain a valid process ID."
+    }
+
+    return $ParsedId
+}
+
 if (-not (Test-Path -LiteralPath $RegistryPath -PathType Leaf)) {
     Write-Host "No managed service terminals were found. Close any service windows manually if needed." -ForegroundColor Yellow
     return
 }
 
-$Registry = @(Get-Content -LiteralPath $RegistryPath -Raw | ConvertFrom-Json)
+$Registry = Get-Content -LiteralPath $RegistryPath -Raw | ConvertFrom-Json
 $Processes = @(Get-CimInstance -ClassName Win32_Process -ErrorAction Stop)
 $ProcessesById = @{}
 $ChildrenByParentId = @{}
 foreach ($Process in $Processes) {
-    $ProcessesById[[int]$Process.ProcessId] = $Process
-    $ParentId = [int]$Process.ParentProcessId
+    if ($Process.Name -eq "System Idle Process") {
+        continue
+    }
+
+    $ProcessId = ConvertTo-ManagedProcessId -Value $Process.ProcessId -Description "ProcessId for '$($Process.Name)'"
+    $ProcessesById[$ProcessId] = $Process
+    $ParentId = ConvertTo-ManagedProcessId -Value $Process.ParentProcessId -Description "ParentProcessId for '$($Process.Name)'" -Minimum 0
     if (-not $ChildrenByParentId.ContainsKey($ParentId)) {
         $ChildrenByParentId[$ParentId] = New-Object 'System.Collections.Generic.List[int]'
     }
-    $ChildrenByParentId[$ParentId].Add([int]$Process.ProcessId)
+    $ChildrenByParentId[$ParentId].Add($ProcessId)
 }
 
 $ValidRoots = @()
 foreach ($Entry in $Registry) {
-    $ProcessId = [int]$Entry.ProcessId
+    $ProcessId = ConvertTo-ManagedProcessId -Value $Entry.ProcessId -Description "Tracked PID for '$($Entry.ServiceName)'"
     if (-not $ProcessesById.ContainsKey($ProcessId)) {
         Write-Host "Terminal for $($Entry.ServiceName) is no longer running." -ForegroundColor Gray
         continue
@@ -69,11 +94,12 @@ while ($Queue.Count -gt 0) {
 
 $StopErrors = @()
 foreach ($Managed in $ManagedProcesses.GetEnumerator() | Sort-Object { $_.Value } -Descending) {
+    $ManagedProcessId = ConvertTo-ManagedProcessId -Value $Managed.Key -Description "Managed process key"
     try {
-        Stop-Process -Id ([int]$Managed.Key) -Force -ErrorAction Stop
+        Stop-Process -Id $ManagedProcessId -Force -ErrorAction Stop
     } catch {
-        if (Get-Process -Id ([int]$Managed.Key) -ErrorAction SilentlyContinue) {
-            $StopErrors += "Could not stop PID $($Managed.Key): $($_.Exception.Message)"
+        if (Get-Process -Id $ManagedProcessId -ErrorAction SilentlyContinue) {
+            $StopErrors += "Could not stop PID $ManagedProcessId`: $($_.Exception.Message)"
         }
     }
 }

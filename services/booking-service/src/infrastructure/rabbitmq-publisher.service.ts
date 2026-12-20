@@ -44,9 +44,10 @@ export class RabbitMqPublisherService implements OnModuleInit, OnModuleDestroy {
   }
 
   async publish(routingKey: string, payload: Record<string, unknown>): Promise<void> {
-    const body = { ...payload, event_type: payload.event_type || routingKey, timestamp: new Date().toISOString() };
-    const notificationUrl = (process.env.NOTIFICATION_SERVICE_URL || "http://127.0.0.1:8010").replace(/\/+$/, "");
-    void axios.post(`${notificationUrl}/events`, body, { timeout: 10000 }).catch((error) => {
+    const body: Record<string, unknown> = { ...payload, event_type: payload.event_type || routingKey, timestamp: new Date().toISOString() };
+    const configuredNotificationUrl = process.env.NOTIFICATION_SERVICE_URL || (process.env.MAILER_FUNCTION_TOKEN && process.env.SUPABASE_URL ? `${process.env.SUPABASE_URL}/functions/v1/mailer` : "http://127.0.0.1:8010");
+    const notificationUrl = configuredNotificationUrl.replace(/\/+$/, "");
+    void axios.post(`${notificationUrl}/events`, body, { timeout: 10000, headers: process.env.MAILER_FUNCTION_TOKEN ? { "x-notification-secret": process.env.MAILER_FUNCTION_TOKEN } : undefined }).catch((error) => {
       const detail = axios.isAxiosError(error) ? error.message : String(error);
       this.logger.warn(`Email notification service unavailable for ${routingKey}: ${detail}`);
     });
@@ -55,7 +56,8 @@ export class RabbitMqPublisherService implements OnModuleInit, OnModuleDestroy {
       return;
     }
     try {
-      const eventBody = Buffer.from(JSON.stringify(body));
+      const { qrToken: _qrToken, ...rabbitBody } = body;
+      const eventBody = Buffer.from(JSON.stringify(rabbitBody));
       const accepted = this.channel.publish("hotel_events", routingKey, eventBody, {
         contentType: "application/json",
         persistent: true,

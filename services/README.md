@@ -184,10 +184,31 @@ from scratch, run `docker compose -f services/docker-compose.booking-payment.yml
 
 ## Free email notifications without Docker
 
-Email delivery runs as a normal Node.js process. It does not require Docker or
-RabbitMQ. Booking and payment services send notification events to
-`http://127.0.0.1:8010` and continue their main operation if that process is
-offline.
+Email delivery can run through the Supabase `mailer` Edge Function or the
+existing local Node.js notification service. Booking and payment continue
+their main operation if notification delivery is unavailable.
+
+### Supabase Edge Function email delivery
+
+The Edge Function is at `supabase/functions/mailer`. Its SMTP settings and
+`MAILER_FUNCTION_TOKEN` are read from Supabase secrets. The booking and payment
+services automatically use `${SUPABASE_URL}/functions/v1/mailer/events` when
+their environment has both `SUPABASE_URL` and `MAILER_FUNCTION_TOKEN`; otherwise
+they keep using the local notification service.
+
+1. Keep the SMTP settings in `supabase/.env` and make sure the same
+   `MAILER_FUNCTION_TOKEN` is set in that file and in both service `.env` files.
+2. Link the CLI to your project with `supabase link --project-ref <project-ref>`.
+3. Upload the Edge Function settings with
+   `supabase secrets set --env-file supabase/.env`.
+4. Deploy with `supabase functions deploy mailer`.
+5. Restart the booking and payment services so they reload their `.env` files.
+
+For local development, run `supabase start` and
+`supabase functions serve mailer --env-file supabase/.env`. Set
+`NOTIFICATION_SERVICE_URL=http://127.0.0.1:54321/functions/v1/mailer` in both
+service `.env` files for that local session. The local Node notification
+service remains available at port 8010.
 
 1. Install Node.js if it is not already installed.
 2. In a terminal, go to `services/notification-service` and run `npm install`.

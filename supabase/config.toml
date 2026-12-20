@@ -1,0 +1,2 @@
+﻿[functions.mailer]
+verify_jwt = false
