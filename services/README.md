@@ -83,7 +83,7 @@ Run from the repository root or the `services` directory:
 ```
 
 The script opens a separate PowerShell window for each active Node service.
-Booking runs locally as a NestJS service on port 8055 (Docker uses port 8005). The script installs missing
+Booking runs locally as a NestJS service on port 8010 (Docker uses port 8005). The script installs missing
 Node dependencies locally, loads each service's `.env`, and never creates or
 starts Docker images or containers. Close the service windows or run
 `.\stop-services.ps1` to stop the managed service processes; local database

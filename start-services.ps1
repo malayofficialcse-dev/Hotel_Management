@@ -15,8 +15,8 @@ $Services = @(
     @{ Name = "auth-service";         Runtime = "Node"; Port = 8001; Script = "dev" },
     @{ Name = "user-service";         Runtime = "Node"; Port = 8002; Script = "dev" },
     @{ Name = "operations-service";   Runtime = "Node"; Port = 8020; Script = "dev" },
-    # The booking service's local .env uses 8055; Docker and deployed environments use 8005.
-    @{ Name = "booking-service";      Runtime = "Node"; Port = 8055; Script = "dev" },
+    # The booking service's local .env uses 8010; Docker and deployed environments use 8005.
+    @{ Name = "booking-service";      Runtime = "Node"; Port = 8010; Script = "dev" },
     @{ Name = "payment-service";      Runtime = "Node"; Port = 8006; Script = "dev" },
     @{ Name = "ai-service";           Runtime = "Node"; Port = 8013; Script = "dev" },
     @{ Name = "api-gateway";          Runtime = "Node"; Port = 8000; Script = "dev" }

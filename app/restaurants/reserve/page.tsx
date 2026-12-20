@@ -107,8 +107,9 @@ export default function ReserveRestaurantTablePage() {
     setError("");
     setSelectedTableId("");
     let inFlight = false;
+    let availabilityUnavailable = false;
     const refreshAvailability = async () => {
-      if (!active || inFlight || document.visibilityState === "hidden") return;
+      if (!active || availabilityUnavailable || inFlight || document.visibilityState === "hidden") return;
       inFlight = true;
       try {
         const rows = await api.getDiningTables(restaurant._id, startsAt, 90, partySize);
@@ -120,19 +121,26 @@ export default function ReserveRestaurantTablePage() {
           setError(cause instanceof Error ? cause.message : "Could not load table availability.");
           setLoadingTables(false);
         }
+        availabilityUnavailable = true;
       } finally {
         inFlight = false;
       }
     };
+    const retryAvailability = () => {
+      availabilityUnavailable = false;
+      void refreshAvailability();
+    };
     void refreshAvailability();
     const interval = window.setInterval(() => void refreshAvailability(), 3000);
-    window.addEventListener("focus", refreshAvailability);
-    document.addEventListener("visibilitychange", refreshAvailability);
+    window.addEventListener("focus", retryAvailability);
+    window.addEventListener("online", retryAvailability);
+    document.addEventListener("visibilitychange", retryAvailability);
     return () => {
       active = false;
       window.clearInterval(interval);
-      window.removeEventListener("focus", refreshAvailability);
-      document.removeEventListener("visibilitychange", refreshAvailability);
+      window.removeEventListener("focus", retryAvailability);
+      window.removeEventListener("online", retryAvailability);
+      document.removeEventListener("visibilitychange", retryAvailability);
     };
   }, [restaurant, startsAt, partySize, user]);
 

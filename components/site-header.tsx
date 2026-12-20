@@ -40,27 +40,40 @@ export function SiteHeader({ active = "explore" }: SiteHeaderProps) {
     if (!user || !api.getToken()) { setNotifications([]); return; }
     let active = true;
     let notificationsRouteMissing = false;
+    let notificationsUnavailable = false;
     const syncNotifications = async () => {
-      if (!active || notificationsRouteMissing) return;
+      if (!active || notificationsRouteMissing || notificationsUnavailable) return;
       try {
         const rows = await api.getMyNotifications();
         if (active) setNotifications(rows);
       } catch (error) {
         // An older running booking-service may not have the notifications route yet.
         // Stop hammering that known-missing route until the page is reloaded after deployment.
-        if (error instanceof Error && error.message.includes("(404)")) notificationsRouteMissing = true;
+        if (error instanceof Error && error.message.includes("(404)")) {
+          notificationsRouteMissing = true;
+        } else {
+          // A stopped local service should not generate a new failed request every five seconds.
+          // Focus or network recovery lets the user retry without a page reload.
+          notificationsUnavailable = true;
+        }
       }
+    };
+    const retryNotifications = () => {
+      notificationsUnavailable = false;
+      void syncNotifications();
     };
     void syncNotifications();
     const timer = window.setInterval(() => void syncNotifications(), 5000);
-    window.addEventListener("focus", syncNotifications);
+    window.addEventListener("focus", retryNotifications);
+    window.addEventListener("online", retryNotifications);
     window.addEventListener("stayease-reservations-updated", syncNotifications);
     const handleStorage = (event: StorageEvent) => { if (event.key === "stayease-reservations-updated-at") void syncNotifications(); };
     window.addEventListener("storage", handleStorage);
     return () => {
       active = false;
       window.clearInterval(timer);
-      window.removeEventListener("focus", syncNotifications);
+      window.removeEventListener("focus", retryNotifications);
+      window.removeEventListener("online", retryNotifications);
       window.removeEventListener("stayease-reservations-updated", syncNotifications);
       window.removeEventListener("storage", handleStorage);
     };
