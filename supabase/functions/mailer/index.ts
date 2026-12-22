@@ -20,7 +20,7 @@ function escapeHtml(value) {
 
 function money(value, currency = "INR") {
   const amount = Number(value);
-  if (!Number.isFinite(amount)) return "—";
+  if (!Number.isFinite(amount)) return "-";
   try {
     return new Intl.NumberFormat("en-IN", { style: "currency", currency, maximumFractionDigits: 2 }).format(amount);
   } catch {
@@ -29,7 +29,7 @@ function money(value, currency = "INR") {
 }
 
 function displayDate(value) {
-  if (!value) return "—";
+  if (!value) return "-";
   const parsed = new Date(value);
   return Number.isNaN(parsed.getTime()) ? String(value) : new Intl.DateTimeFormat("en-IN", { dateStyle: "medium" }).format(parsed);
 }
@@ -56,7 +56,7 @@ function detailSection(leftTitle, leftRows, rightTitle, rightRows) {
 function invoiceEmail(event, restaurant = false) {
   const name = event.guest_name || event.guestName || "Guest";
   const currency = event.currency || "INR";
-  const billNumber = event.billNumber || event.bookingCode || event.orderCode || "—";
+  const billNumber = event.billNumber || event.bookingCode || event.orderCode || "-";
   const issued = displayDate(event.invoiceDate || event.paidAt || new Date());
   const subtotal = Number(event.subtotal);
   const taxes = Number(event.taxesAndFees);
@@ -65,26 +65,26 @@ function invoiceEmail(event, restaurant = false) {
   const items = Array.isArray(event.items) ? event.items : [];
   const itemRows = restaurant
     ? items.map((item) => `<tr><td style="padding:12px 10px;border-bottom:1px solid ${palette.line};font-size:12px;color:${palette.ink}"><strong>${escapeHtml(item.name || "Menu item")}</strong></td><td align="center" style="padding:12px 10px;border-bottom:1px solid ${palette.line};font-size:12px;color:${palette.muted}">${escapeHtml(item.quantity || 1)}</td><td align="right" style="padding:12px 10px;border-bottom:1px solid ${palette.line};font-size:12px;color:${palette.ink}">${money(item.lineTotal ?? item.amount, currency)}</td></tr>`).join("")
-    : `<tr><td style="padding:13px 10px;border-bottom:1px solid ${palette.line};font-size:12px"><strong>${escapeHtml(event.invoiceKind === "RESERVATION_UPDATE" ? "Additional reservation payment" : `${event.roomTypeName || "Room"} accommodation`)}</strong><div style="margin-top:4px;color:${palette.muted};font-size:11px">Standard hospitality room tariff</div></td><td align="center" style="padding:13px 10px;border-bottom:1px solid ${palette.line};font-size:11px;color:${palette.muted}">${money(event.roomPricePerNight, currency)}</td><td align="center" style="padding:13px 10px;border-bottom:1px solid ${palette.line};font-size:11px;color:${palette.muted}">${Number(event.totalNights) || 1} × ${Number(event.roomCount) || 1}</td><td align="right" style="padding:13px 10px;border-bottom:1px solid ${palette.line};font-size:12px">${money(Number.isFinite(subtotal) ? subtotal : finalTotal - (Number.isFinite(taxes) ? taxes : 0), currency)}</td></tr>`;
+    : `<tr><td style="padding:13px 10px;border-bottom:1px solid ${palette.line};font-size:12px"><strong>${escapeHtml(event.invoiceKind === "RESERVATION_UPDATE" ? "Additional reservation payment" : `${event.roomTypeName || "Room"} accommodation`)}</strong><div style="margin-top:4px;color:${palette.muted};font-size:11px">Standard hospitality room tariff</div></td><td align="center" style="padding:13px 10px;border-bottom:1px solid ${palette.line};font-size:11px;color:${palette.muted}">${money(event.roomPricePerNight, currency)}</td><td align="center" style="padding:13px 10px;border-bottom:1px solid ${palette.line};font-size:11px;color:${palette.muted}">${Number(event.totalNights) || 1} x ${Number(event.roomCount) || 1}</td><td align="right" style="padding:13px 10px;border-bottom:1px solid ${palette.line};font-size:12px">${money(Number.isFinite(subtotal) ? subtotal : finalTotal - (Number.isFinite(taxes) ? taxes : 0), currency)}</td></tr>`;
   const taxRows = !restaurant && Number.isFinite(taxes) && taxes > 0
     ? `<tr><td colspan="3" style="padding:8px 10px;color:${palette.muted};font-size:11px">Central GST (CGST)</td><td align="right" style="padding:8px 10px;color:${palette.muted};font-size:11px">${money(taxes / 2, currency)}</td></tr><tr><td colspan="3" style="padding:8px 10px;color:${palette.muted};font-size:11px">State GST (SGST)</td><td align="right" style="padding:8px 10px;color:${palette.muted};font-size:11px">${money(taxes / 2, currency)}</td></tr>`
     : "";
   const primaryRows = restaurant
     ? [["Restaurant", event.restaurant_name], ["Order reference", event.orderCode], ["Date", issued]]
-    : [["Hotel", event.hotel_name], ["Room", event.roomTypeName], ["Check-in", displayDate(event.checkInDate)], ["Check-out", displayDate(event.checkOutDate)], ["Stay", `${Number(event.totalNights) || 1} night(s) · ${Number(event.roomCount) || 1} room(s)`]];
+    : [["Hotel", event.hotel_name], ["Room", event.roomTypeName], ["Check-in", displayDate(event.checkInDate)], ["Check-out", displayDate(event.checkOutDate)], ["Stay", `${Number(event.totalNights) || 1} night(s) - ${Number(event.roomCount) || 1} room(s)`]];
   const guestRows = [["Guest", name], ["Email", event.guest_email], ["Phone", event.guestPhone]];
   const paymentRows = [["Invoice number", billNumber], ["Transaction ID", event.transactionId], ["Payment method", event.paymentMethod], ["Date issued", issued], ["Status", event.paymentMode === "DEMO" ? "DEMO RECEIPT" : "PAID"]];
   const columns = restaurant ? 3 : 4;
   const headings = restaurant
     ? `<th align="left" style="padding:10px;font-size:10px;color:${palette.muted}">ITEM</th><th align="center" style="padding:10px;font-size:10px;color:${palette.muted}">QTY</th><th align="right" style="padding:10px;font-size:10px;color:${palette.muted}">AMOUNT (${escapeHtml(currency)})</th>`
-    : `<th align="left" style="padding:10px;font-size:10px;color:${palette.muted}">DESCRIPTION</th><th align="center" style="padding:10px;font-size:10px;color:${palette.muted}">RATE / NIGHT</th><th align="center" style="padding:10px;font-size:10px;color:${palette.muted}">NIGHTS × ROOMS</th><th align="right" style="padding:10px;font-size:10px;color:${palette.muted}">AMOUNT (${escapeHtml(currency)})</th>`;
+    : `<th align="left" style="padding:10px;font-size:10px;color:${palette.muted}">DESCRIPTION</th><th align="center" style="padding:10px;font-size:10px;color:${palette.muted}">RATE / NIGHT</th><th align="center" style="padding:10px;font-size:10px;color:${palette.muted}">NIGHTS &times; ROOMS</th><th align="right" style="padding:10px;font-size:10px;color:${palette.muted}">AMOUNT (${escapeHtml(currency)})</th>`;
   const totalLabelSpan = columns - 1;
-  const content = `${detailSection("Billed to", guestRows, restaurant ? "Order details" : "Reservation details", primaryRows)}${detailSection("Payment", paymentRows.slice(0, 3), "Invoice", paymentRows.slice(3))}<tr><td style="padding:20px 34px 0"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border:1px solid ${palette.line};border-radius:8px;overflow:hidden"><tr><td colspan="${columns}" style="padding:14px 12px;background:${palette.mint};color:${palette.forest};font-size:10px;font-weight:700;letter-spacing:1px">${restaurant ? "ORDER RECEIPT" : "ITEMISED TAX INVOICE"}</td></tr><tr style="background:${palette.cream}">${headings}</tr>${itemRows}${taxRows}<tr><td colspan="${totalLabelSpan}" style="padding:13px 10px;border-top:2px solid ${palette.deep};font-size:12px;font-weight:700;color:${palette.deep}">TOTAL AMOUNT PAID</td><td align="right" style="padding:13px 10px;border-top:2px solid ${palette.deep};font-size:17px;font-weight:800;color:${palette.forest}">${money(finalTotal, currency)}</td></tr></table></td></tr>${!restaurant ? `<tr><td style="padding:15px 34px 0;color:${palette.muted};font-size:10px;line-height:1.6">Candolim Beach Road, North Goa, Goa 403515<br>GSTIN: 30AABCS1429B1Z8 · Contact: billing@stayease.com</td></tr>` : ""}<tr><td style="padding:12px 34px 0;color:${palette.muted};font-size:10px;line-height:1.6">${event.paymentMode === "DEMO" ? "Demo payment only. No money was transferred. This is not a tax invoice." : "Payment received in full. This email contains your itemised bill for your records; no PDF is attached."}</td></tr>`;
-  const text = `${restaurant ? "Restaurant receipt" : "StayEase tax invoice"}\n${billNumber}\n\nGuest: ${name}\n${primaryRows.map(([label, value]) => `${label}: ${value || "—"}`).join("\n")}\nTransaction ID: ${event.transactionId || "—"}\nPayment method: ${event.paymentMethod || "—"}\nSubtotal: ${money(Number.isFinite(subtotal) ? subtotal : finalTotal - (Number.isFinite(taxes) ? taxes : 0), currency)}\nTaxes and fees: ${money(Number.isFinite(taxes) ? taxes : 0, currency)}\nTotal paid: ${money(finalTotal, currency)}\n\nThis email contains your itemised bill; no PDF is attached.`;
+  const content = `${detailSection("Billed to", guestRows, restaurant ? "Order details" : "Reservation details", primaryRows)}${detailSection("Payment", paymentRows.slice(0, 3), "Invoice", paymentRows.slice(3))}<tr><td style="padding:20px 34px 0"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border:1px solid ${palette.line};border-radius:8px;overflow:hidden"><tr><td colspan="${columns}" style="padding:14px 12px;background:${palette.mint};color:${palette.forest};font-size:10px;font-weight:700;letter-spacing:1px">${restaurant ? "ORDER RECEIPT" : "ITEMISED TAX INVOICE"}</td></tr><tr style="background:${palette.cream}">${headings}</tr>${itemRows}${taxRows}<tr><td colspan="${totalLabelSpan}" style="padding:13px 10px;border-top:2px solid ${palette.deep};font-size:12px;font-weight:700;color:${palette.deep}">TOTAL AMOUNT PAID</td><td align="right" style="padding:13px 10px;border-top:2px solid ${palette.deep};font-size:17px;font-weight:800;color:${palette.forest}">${money(finalTotal, currency)}</td></tr></table></td></tr>${!restaurant ? `<tr><td style="padding:15px 34px 0;color:${palette.muted};font-size:10px;line-height:1.6">Candolim Beach Road, North Goa, Goa 403515<br>GSTIN: 30AABCS1429B1Z8 &middot; Contact: billing@stayease.com</td></tr>` : ""}<tr><td style="padding:12px 34px 0;color:${palette.muted};font-size:10px;line-height:1.6">${event.paymentMode === "DEMO" ? "Demo payment only. No money was transferred. This is not a tax invoice." : "Payment received in full. This email contains your itemised bill for your records; no PDF is attached."}</td></tr>`;
+  const text = `${restaurant ? "Restaurant receipt" : "StayEase tax invoice"}\n${billNumber}\n\nGuest: ${name}\n${primaryRows.map(([label, value]) => `${label}: ${value || "-"}`).join("\n")}\nTransaction ID: ${event.transactionId || "-"}\nPayment method: ${event.paymentMethod || "-"}\nSubtotal: ${money(Number.isFinite(subtotal) ? subtotal : finalTotal - (Number.isFinite(taxes) ? taxes : 0), currency)}\nTaxes and fees: ${money(Number.isFinite(taxes) ? taxes : 0, currency)}\nTotal paid: ${money(finalTotal, currency)}\n\nThis email contains your itemised bill; no PDF is attached.`;
   return {
-    subject: `${restaurant ? "Restaurant receipt" : "StayEase tax invoice"} · ${billNumber}`,
+    subject: `${restaurant ? "Restaurant receipt" : "StayEase tax invoice"} - ${billNumber}`,
     text,
-    html: emailShell({ preheader: `${restaurant ? "Restaurant receipt" : "Tax invoice"} ${billNumber} · ${money(finalTotal, currency)} paid`, eyebrow: event.paymentMode === "DEMO" ? "Demo receipt" : "Payment receipt", title: restaurant ? "Your restaurant bill" : "Your StayEase invoice", intro: `Hello ${name}, your payment has been received. Here is the itemised ${restaurant ? "order receipt" : "invoice"} for your records.`, content, actionUrl: event.receiptUrl, actionLabel: "Open full bill", qrImageCid: event.qrToken ? "stayease-qr" : undefined }),
+    html: emailShell({ preheader: `${restaurant ? "Restaurant receipt" : "Tax invoice"} ${billNumber} - ${money(finalTotal, currency)} paid`, eyebrow: event.paymentMode === "DEMO" ? "Demo receipt" : "Payment receipt", title: restaurant ? "Your restaurant bill" : "Your StayEase invoice", intro: `Hello ${name}, your payment has been received. Here is the itemised ${restaurant ? "order receipt" : "invoice"} for your records.`, content, actionUrl: event.receiptUrl, actionLabel: "Open full bill", qrImageCid: event.qrToken ? "stayease-qr" : undefined }),
   };
 }
 
@@ -106,7 +106,7 @@ function emailFor(event) {
     case "booking.confirmed":
       subject = `Reservation ${event.booking_code || "update"}`;
       eyebrow = event.event_type === "booking.confirmed" ? "Reservation confirmed" : "Reservation received";
-      title = event.event_type === "booking.confirmed" ? "Your stay is confirmed" : "We’ve received your reservation";
+      title = event.event_type === "booking.confirmed" ? "Your stay is confirmed" : "We've received your reservation";
       message = event.message || "Your hotel reservation has been updated.";
       leftTitle = "Booking reference";
       leftRows = [["Reference", event.booking_code], ["Hotel", event.hotel_name], ["Room", event.room_type]];
@@ -145,7 +145,7 @@ function emailFor(event) {
       leftTitle = "Order reference";
       leftRows = [["Order", event.orderCode], ["Restaurant", event.restaurant_name]];
       rightTitle = "Order summary";
-      rightRows = [["Items", (event.items || []).map((item) => `${item.quantity} × ${item.name}`).join(", ")], ["Order total", money(event.total, event.currency)]];
+      rightRows = [["Items", (event.items || []).map((item) => `${item.quantity} x ${item.name}`).join(", ")], ["Order total", money(event.total, event.currency)]];
       break;
     case "restaurant.bill.paid":
       return { to, ...invoiceEmail(event, true) };
@@ -189,7 +189,13 @@ Deno.serve(async (request) => {
     const qrDataUrl = typeof event.qrToken === "string" && event.qrToken ? await QRCode.toDataURL(event.qrToken, { width: 420, margin: 2, errorCorrectionLevel: "M" }) : "";
     const qrContent = qrDataUrl ? Uint8Array.from(atob(qrDataUrl.split(",")[1]), (character) => character.charCodeAt(0)) : undefined;
     const attachments = qrContent ? [{ filename: "stayease-check-in-qr.png", content: qrContent, contentType: "image/png", cid: "stayease-qr" }] : [];
-    const result = await transporter.sendMail({ from: Deno.env.get("MAIL_FROM"), ...mail, attachments });
+    const result = await transporter.sendMail({
+      from: Deno.env.get("MAIL_FROM"),
+      ...mail,
+      text: { content: mail.text, contentType: "text/plain; charset=utf-8" },
+      html: { content: mail.html, contentType: "text/html; charset=utf-8" },
+      attachments,
+    });
     console.log(`Email sent: ${result.messageId}`);
     return Response.json({ accepted: true, sent: true }, { headers: corsHeaders });
   } catch (error) {
