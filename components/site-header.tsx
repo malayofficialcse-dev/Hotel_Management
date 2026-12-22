@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FigmaIcon } from "@/components/figma-icon";
+import { PushNotificationButton } from "@/components/push-notification-button";
 import { api, type UserNotification, type UserSession } from "@/lib/api-client";
 
 type SiteHeaderProps = {
@@ -138,6 +139,7 @@ export function SiteHeader({ active = "explore" }: SiteHeaderProps) {
                   <span className="block text-xs font-semibold text-charcoal">{item.title}</span><span className="mt-1 block text-[10px] leading-4 text-muted">{item.message}</span><span className="mt-1 block text-[9px] text-muted">{new Date(item.createdAt).toLocaleString("en-IN")}</span>
                 </button>) : <p className="px-4 py-6 text-center text-xs text-muted">You’re all caught up.</p>}
               </div>
+              <PushNotificationButton />
             </div>}
           </div>}
 

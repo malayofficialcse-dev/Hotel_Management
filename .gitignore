@@ -14,3 +14,4 @@ figma
 dist
 /services/operations-service/dist/generated/
 .env.example
+services/notification-service/secrets/
