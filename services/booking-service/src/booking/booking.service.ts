@@ -251,6 +251,7 @@ export class BookingService implements OnModuleInit, OnModuleDestroy {
           title,
           message,
         );
+        await this.publisher.publishGuestNotificationUpdate(booking.user_id);
       } catch (error) {
         this.logger.error(
           `Could not persist guest booking notification for ${booking.id}`,

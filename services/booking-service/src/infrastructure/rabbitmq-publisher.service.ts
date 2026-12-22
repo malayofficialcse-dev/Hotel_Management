@@ -68,6 +68,26 @@ export class RabbitMqPublisherService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  async publishGuestNotificationUpdate(userId: string): Promise<void> {
+    const url = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const apiKey = process.env.SUPABASE_SECRET_KEY;
+    if (!url || !apiKey) return;
+
+    const topic = `guest-notifications:${userId}`;
+    try {
+      const response = await axios.post(
+        `${url.replace(/\/+$/, "")}/realtime/v1/api/broadcast/${encodeURIComponent(topic)}/events/notification_updated?private=true`,
+        { updatedAt: new Date().toISOString() },
+        { timeout: 5000, headers: { apikey: apiKey, "Content-Type": "application/json" } },
+      );
+      if (response.status < 200 || response.status >= 300) {
+        this.logger.warn(`Realtime notification broadcast returned HTTP ${response.status}`);
+      }
+    } catch (error) {
+      this.logger.warn(`Realtime notification broadcast failed: ${axios.isAxiosError(error) ? error.message : String(error)}`);
+    }
+  }
+
   private async deliverEmail(body: Record<string, unknown>, routingKey: string): Promise<void> {
     const configuredUrl = process.env.MAILER_FUNCTION_URL ||
       (process.env.SUPABASE_URL ? `${process.env.SUPABASE_URL.replace(/\/+$/, "")}/functions/v1/mailer/events` : "");

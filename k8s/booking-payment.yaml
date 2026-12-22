@@ -72,6 +72,18 @@ spec:
                 secretKeyRef:
                   name: booking-payment-secrets
                   key: HOTEL_SERVICE_URL
+            - name: SUPABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: booking-payment-secrets
+                  key: SUPABASE_URL
+                  optional: true
+            - name: SUPABASE_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: booking-payment-secrets
+                  key: SUPABASE_SECRET_KEY
+                  optional: true
           resources:
             requests:
               cpu: 100m

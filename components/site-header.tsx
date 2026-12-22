@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FigmaIcon } from "@/components/figma-icon";
 import { api, type UserNotification, type UserSession } from "@/lib/api-client";
+import { getSupabaseBrowserClient } from "@/lib/supabase";
 
 type SiteHeaderProps = {
   active?: "explore" | "bookings" | "wishlist" | "dining" | "restaurants";
@@ -63,7 +64,24 @@ export function SiteHeader({ active = "explore" }: SiteHeaderProps) {
       void syncNotifications();
     };
     void syncNotifications();
-    const timer = window.setInterval(() => void syncNotifications(), 5000);
+    // Realtime delivers booking updates immediately; this slower refresh recovers
+    // notifications if the browser was offline when a broadcast was sent.
+    const timer = window.setInterval(() => void syncNotifications(), 60000);
+    let channel: ReturnType<ReturnType<typeof getSupabaseBrowserClient>["channel"]> | undefined;
+    void (async () => {
+      try {
+        const supabase = getSupabaseBrowserClient();
+        const { data } = await supabase.auth.getSession();
+        if (!active || !data.session) return;
+        await supabase.realtime.setAuth(data.session.access_token);
+        channel = supabase
+          .channel(`guest-notifications:${user.id}`, { config: { private: true } })
+          .on("broadcast", { event: "notification_updated" }, () => void syncNotifications())
+          .subscribe();
+      } catch (error) {
+        console.warn("Could not subscribe to guest notification updates", error);
+      }
+    })();
     window.addEventListener("focus", retryNotifications);
     window.addEventListener("online", retryNotifications);
     window.addEventListener("stayease-reservations-updated", syncNotifications);
@@ -71,6 +89,7 @@ export function SiteHeader({ active = "explore" }: SiteHeaderProps) {
     window.addEventListener("storage", handleStorage);
     return () => {
       active = false;
+      if (channel) void getSupabaseBrowserClient().removeChannel(channel);
       window.clearInterval(timer);
       window.removeEventListener("focus", retryNotifications);
       window.removeEventListener("online", retryNotifications);

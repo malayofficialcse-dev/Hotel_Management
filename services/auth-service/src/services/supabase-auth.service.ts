@@ -1,4 +1,4 @@
-import { BadRequestException, Inject, Injectable, UnauthorizedException } from "@nestjs/common";
+import { BadRequestException, Inject, Injectable, Logger, UnauthorizedException } from "@nestjs/common";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { AuthRepository } from "../repository/auth.repository.js";
 import { env } from "../config/env.js";
@@ -6,7 +6,10 @@ import { AuthService } from "./auth.service.js";
 
 @Injectable()
 export class SupabaseAuthService {
+  private readonly logger = new Logger(SupabaseAuthService.name);
   private readonly configured = Boolean(env.SUPABASE_URL && env.SUPABASE_PUBLISHABLE_KEY);
+  private identityAdmin?: SupabaseClient;
+  private readonly mappedRealtimeUsers = new Set<string>();
   private client(accessToken?: string): SupabaseClient {
     if (!this.configured) throw new BadRequestException("Supabase auth is not configured on the auth service");
     return createClient(env.SUPABASE_URL, env.SUPABASE_PUBLISHABLE_KEY, {
@@ -37,19 +40,38 @@ export class SupabaseAuthService {
     const name = String(metadata.full_name || metadata.name || existing?.name || email.split("@")[0]).slice(0, 120);
     const providers = (supabaseUser.app_metadata?.providers || [supabaseUser.app_metadata?.provider || "email"])
       .map((provider: string) => provider.toUpperCase()).join(",");
-    if (existing) {
-      return this.repo.updateSupabaseIdentity(existing.id, {
+    const localUser = existing
+      ? await this.repo.updateSupabaseIdentity(existing.id, {
         name, phone: metadata.phone || existing.phone || undefined,
         avatarUrl: metadata.avatar_url || existing.avatarUrl || undefined,
         emailVerified: Boolean(supabaseUser.email_confirmed_at || supabaseUser.confirmed_at),
         authProvider: providers || existing.authProvider || "EMAIL",
         role: employee?.role || existing.role,
+      })
+      : await this.repo.createSupabaseUser({
+        id: supabaseUser.id, email, name, phone: metadata.phone, avatarUrl: metadata.avatar_url,
+        emailVerified: Boolean(supabaseUser.email_confirmed_at || supabaseUser.confirmed_at), authProvider: providers || "EMAIL", role: employee?.role || "CUSTOMER",
       });
+
+    // Existing StayEase accounts can keep a different UUID from their Supabase
+    // Auth identity. Store the mapping so Realtime RLS can authorize their channel.
+    const identityCacheKey = `${localUser.id}:${supabaseUser.id}`;
+    if (env.SUPABASE_SECRET_KEY && !this.mappedRealtimeUsers.has(identityCacheKey)) {
+      this.identityAdmin ||= createClient(env.SUPABASE_URL, env.SUPABASE_SECRET_KEY, {
+        auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
+      });
+      try {
+        const { error } = await this.identityAdmin.from("stayease_realtime_identities").upsert(
+          { app_user_id: localUser.id, supabase_user_id: supabaseUser.id },
+          { onConflict: "app_user_id" },
+        );
+        if (error) throw error;
+        this.mappedRealtimeUsers.add(identityCacheKey);
+      } catch (error) {
+        this.logger.error(`Could not sync Realtime identity for user ${localUser.id}: ${error instanceof Error ? error.message : String(error)}`);
+      }
     }
-    return this.repo.createSupabaseUser({
-      id: supabaseUser.id, email, name, phone: metadata.phone, avatarUrl: metadata.avatar_url,
-      emailVerified: Boolean(supabaseUser.email_confirmed_at || supabaseUser.confirmed_at), authProvider: providers || "EMAIL", role: employee?.role || "CUSTOMER",
-    });
+    return localUser;
   }
 
   private async payload(user: any, session?: any, extra: Record<string, unknown> = {}) {
